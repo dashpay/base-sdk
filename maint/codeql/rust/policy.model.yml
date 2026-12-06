@@ -47,6 +47,7 @@ extensions:
       - ["dash-pkc",         "__deps",    "ed25519_dalek",     ""]
       - ["dash-pkc",         "__deps",    "ff",                ""]
       - ["dash-pkc",         "__deps",    "group",             ""]
+      - ["dash-pkc",         "__deps",    "ml_kem",            ""]
       - ["dash-pkc",         "__deps",    "rand_core",         ""]
       - ["dash-pkc",         "__deps",    "secp256k1",         ""]
       - ["dash-pkc",         "__deps",    "subtle",            ""]
