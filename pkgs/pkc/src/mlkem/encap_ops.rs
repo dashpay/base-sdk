@@ -6,6 +6,7 @@
 
 //! ML-KEM-768 encapsulation key.
 
+use super::capsule::{MlKemCapsule, MlKemShared};
 use super::encap_bytes::{MlKemEkBytes, MLKEM_EK_LEN};
 use super::error::MlKemError;
 
@@ -14,7 +15,9 @@ use dash_types::type_id::Unencodable;
 use dash_types::{qtypestr, type_cvrt};
 use hex_conservative::DisplayHex;
 use ml_kem::array::Array;
-use ml_kem::{EncapsulationKey, KeyExport, MlKem768};
+use ml_kem::{Encapsulate, EncapsulationKey, KeyExport, MlKem768};
+use rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::hash::{Hash, Hasher};
@@ -45,6 +48,13 @@ impl MlKemEncapKey {
   /// Emits the encoding.
   pub fn to_bytes(&self) -> [u8; MLKEM_EK_LEN] {
     self.0.to_bytes().0
+  }
+
+  /// Encapsulates a fresh shared secret to this key.
+  pub fn encapsulate(&self, rng: &mut impl CryptoRng) -> (MlKemShared, MlKemCapsule) {
+    let (capsule, shared) = self.0.encapsulate_with_rng(rng);
+    let shared = Zeroizing::new(shared);
+    (MlKemShared::from_bytes(shared.0), MlKemCapsule::from_bytes(capsule.0))
   }
 }
 
@@ -89,11 +99,55 @@ type_cvrt!(From<EncapsulationKey<MlKem768>> for MlKemEncapKey, |inner| {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::prelude::*;
   use crate::tests::mlkem::*;
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;
+  use dash_dev::{vec_from_hex, WycheExpected};
   use rstest::rstest;
+  use serde::Deserialize;
+
+  #[derive(Deserialize)]
+  struct EncapCase {
+    #[serde(rename = "tcId")]
+    tc_id: u32,
+    ek: String,
+    m: String,
+    c: String,
+    #[serde(rename = "K")]
+    k: String,
+    result: WycheExpected,
+  }
+
+  /// The invalid cases carry a key of the wrong length, or a coefficient at
+  /// or past the modulus. Each vector's `m` is replayed as the randomness.
+  #[rstest]
+  fn wycheproof_encapsulate() {
+    for case in wycheproof_cases::<EncapCase>("mlkem_768_encaps") {
+      let ek = <[u8; MLKEM_EK_LEN]>::try_from(vec_from_hex(&case.ek).as_slice())
+        .ok()
+        .and_then(|bytes| MlKemEncapKey::from_bytes(&bytes).ok());
+      let Some(ek) = ek else {
+        assert_eq!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
+        continue;
+      };
+      assert_ne!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
+      let (shared, capsule) = ek.encapsulate(&mut ReplayRng(&vec_from_hex(&case.m)));
+      assert_eq!(
+        capsule.to_bytes().as_slice(),
+        vec_from_hex(&case.c),
+        "tcId {}",
+        case.tc_id
+      );
+      assert_eq!(
+        shared.as_bytes().as_slice(),
+        vec_from_hex(&case.k),
+        "tcId {}",
+        case.tc_id
+      );
+    }
+  }
 
   #[rstest]
   fn encap_key_round_trips(alice_ek: MlKemEncapKey) {

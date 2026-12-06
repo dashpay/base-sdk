@@ -6,6 +6,7 @@
 
 //! ML-KEM-768 decapsulation key.
 
+use super::capsule::{MlKemCapsule, MlKemShared};
 use super::decap_bytes::{MlKemDkBytes, MLKEM_DK_LEN};
 use super::encap_ops::MlKemEncapKey;
 use super::error::MlKemError;
@@ -13,7 +14,7 @@ use crate::prelude::*;
 
 use dash_types::{qtypestr, type_cvrt};
 use ml_kem::array::Array;
-use ml_kem::{DecapsulationKey, KeyInit, MlKem768};
+use ml_kem::{Decapsulate, DecapsulationKey, KeyInit, MlKem768};
 use rand_core::CryptoRng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -63,6 +64,15 @@ impl MlKemDecapKey {
   /// Verifies that an encapsulation key matches this decapsulation key.
   pub fn verify_encap_key(&self, encap_key: &MlKemEncapKey) -> bool {
     self.encap_key() == *encap_key
+  }
+
+  /// Recovers the shared secret a capsule carries.
+  ///
+  /// A capsule made for another key yields a pseudorandom secret, so
+  /// decapsulation always succeeds.
+  pub fn decapsulate(&self, capsule: &MlKemCapsule) -> MlKemShared {
+    let shared = Zeroizing::new(self.inner.decapsulate(&Array::from(capsule.to_bytes())));
+    MlKemShared::from_bytes(shared.0)
   }
 }
 
@@ -129,16 +139,11 @@ mod tests {
   use crate::mlkem::MLKEM_EK_LEN;
   use crate::tests::mlkem::*;
 
-  use dash_dev::{arr_from_hex, Corpus};
+  use dash_dev::{arr_from_hex, vec_from_hex, WycheExpected};
   use getrandom::SysRng;
   use rand_core::UnwrapErr;
   use rstest::rstest;
   use serde::Deserialize;
-
-  #[derive(Deserialize)]
-  struct Group<T> {
-    tests: Vec<T>,
-  }
 
   #[derive(Deserialize)]
   struct KeygenCase {
@@ -148,18 +153,21 @@ mod tests {
     ek: String,
   }
 
-  fn cases<T: serde::de::DeserializeOwned>(name: &str) -> Vec<T> {
-    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), name);
-    corpus
-      .vectors::<Group<T>>("testGroups")
-      .into_iter()
-      .flat_map(|g| g.tests)
-      .collect()
+  #[derive(Deserialize)]
+  struct DecapCase {
+    #[serde(rename = "tcId")]
+    tc_id: u32,
+    seed: String,
+    ek: Option<String>,
+    c: String,
+    #[serde(rename = "K")]
+    k: String,
+    result: WycheExpected,
   }
 
   #[rstest]
   fn wycheproof_derive_encap_key() {
-    for case in cases::<KeygenCase>("mlkem_768_keygen_seed") {
+    for case in wycheproof_cases::<KeygenCase>("mlkem_768_keygen_seed") {
       let dk = MlKemDecapKey::from_bytes(&arr_from_hex(&case.seed));
       let ek = arr_from_hex::<MLKEM_EK_LEN>(&case.ek);
       assert_eq!(dk.encap_key().to_bytes(), ek, "tcId {}", case.tc_id);
@@ -172,15 +180,49 @@ mod tests {
     }
   }
 
+  /// Random, bit-flipped and malleable capsules decapsulate to the secret
+  /// implicit rejection derives from `z`. The invalid cases carry a seed or
+  /// capsule of the wrong length, which the types refuse.
+  #[rstest]
+  fn wycheproof_decapsulate() {
+    for case in wycheproof_cases::<DecapCase>("mlkem_768") {
+      let seed = <[u8; MLKEM_DK_LEN]>::try_from(vec_from_hex(&case.seed).as_slice());
+      let capsule = MlKemCapsule::try_from(vec_from_hex(&case.c).as_slice());
+      let (Ok(seed), Ok(capsule)) = (seed, capsule) else {
+        assert_eq!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
+        continue;
+      };
+      assert_ne!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
+      let dk = MlKemDecapKey::from_bytes(&seed);
+      if let Some(ek) = case.ek {
+        assert_eq!(
+          dk.encap_key().to_bytes().as_slice(),
+          vec_from_hex(&ek),
+          "tcId {}",
+          case.tc_id
+        );
+      }
+      let shared = dk.decapsulate(&capsule);
+      assert_eq!(
+        shared.as_bytes().as_slice(),
+        vec_from_hex(&case.k),
+        "tcId {}",
+        case.tc_id
+      );
+    }
+  }
+
   #[rstest]
   fn reference_key_round_trips(alice_dk: MlKemDecapKey) {
     assert_eq!(MlKemDecapKey::from(MlKemDkBytes::from(alice_dk.clone())), alice_dk);
   }
 
   #[rstest]
-  fn generate_yields_a_fresh_key() {
+  fn generate_yields_a_working_key() {
     let dk = MlKemDecapKey::generate(&mut UnwrapErr(SysRng));
-    assert_eq!(MlKemDecapKey::from_bytes(&dk.to_bytes()), dk);
+    let (shared, capsule) = dk.encap_key().encapsulate(&mut UnwrapErr(SysRng));
+
+    assert_eq!(dk.decapsulate(&capsule), shared);
     assert_ne!(dk, MlKemDecapKey::generate(&mut UnwrapErr(SysRng)));
   }
 
