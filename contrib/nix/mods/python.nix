@@ -44,11 +44,37 @@ let
     });
   };
 
+  # uv2nix gives each package a Darwin sandbox profile for `configd`, which
+  # Nix rejects unless the sandbox is relaxed. uv builds without `configd`
+  # and only loses system proxy discovery.
+  #
+  # A profile inherited from a dependency survives the override. Such a
+  # package fails evaluation by name, so it can be cleared at its source or
+  # dropped.
+  strictSandbox =
+    _: prev:
+    let
+      profile = p: p.drvAttrs.__sandboxProfile or "";
+      strip =
+        name: p:
+        let
+          stripped = p.overrideAttrs (_: {
+            sandboxProfile = "";
+          });
+        in
+        if profile stripped == "" then
+          stripped
+        else
+          throw "python.nix: ${name} keeps a Darwin sandbox profile after strictSandbox";
+    in
+    lib.mapAttrs (name: p: if lib.isDerivation p && profile p != "" then strip name p else p) prev;
+
   pythonSet = (pkgs.callPackage pyproject-nix.build.packages { inherit python; }).overrideScope (
     lib.composeManyExtensions [
       pyproject-build-systems.overlays.default
       overlay
       overrides
+      strictSandbox
     ]
   );
 
