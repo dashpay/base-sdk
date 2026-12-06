@@ -4,12 +4,14 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! Unpadded AES-256-CBC.
+//! AES-256-CBC in unpadded and PKCS#7 padded modes.
 
 use crate::prelude::*;
 
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes256;
+#[cfg(feature = "ecdsa")]
+use subtle::{ConstantTimeEq, ConstantTimeLess};
 use zeroize::{Zeroize, Zeroizing};
 
 /// AES block length in bytes.
@@ -20,11 +22,16 @@ pub(crate) const AES_KEY_LEN: usize = 32;
 
 /// Encrypts under unpadded AES-256-CBC, or `None` when the input is not a
 /// whole number of blocks.
+#[cfg(feature = "bls")]
 pub(crate) fn encrypt(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plaintext: &[u8]) -> Option<Vec<u8>> {
   if !plaintext.len().is_multiple_of(AES_BLOCK_LEN) {
     return None;
   }
+  Some(encrypt_blocks(key, iv, plaintext))
+}
 
+/// Encrypts whole blocks under AES-256-CBC, dropping a partial trailing one.
+fn encrypt_blocks(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plaintext: &[u8]) -> Vec<u8> {
   let cipher = Aes256::new(key.into());
   let mut output = Vec::with_capacity(plaintext.len());
   let mut chain = *iv;
@@ -39,7 +46,7 @@ pub(crate) fn encrypt(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plainte
     output.extend_from_slice(&block); // nosemgrep: codec-no-raw-extend
   }
 
-  Some(output)
+  output
 }
 
 /// Decrypts under unpadded AES-256-CBC, or `None` when the input is not a
@@ -71,12 +78,66 @@ pub(crate) fn decrypt(
   Some(output)
 }
 
+/// Encrypts under AES-256-CBC, padding the input to whole blocks with PKCS#7.
+#[cfg(feature = "ecdsa")]
+pub(crate) fn encrypt_pkcs7(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plaintext: &[u8]) -> Vec<u8> {
+  let pad = AES_BLOCK_LEN - plaintext.len() % AES_BLOCK_LEN;
+  let mut padded = Zeroizing::new(Vec::with_capacity(plaintext.len() + pad));
+  padded.extend_from_slice(plaintext); // nosemgrep: codec-no-raw-extend
+  padded.resize(plaintext.len() + pad, pad as u8);
+  encrypt_blocks(key, iv, &padded)
+}
+
+/// Decrypts under AES-256-CBC and strips PKCS#7 padding, or `None` when the
+/// input is empty, not a whole number of blocks, or badly padded.
+#[cfg(feature = "ecdsa")]
+pub(crate) fn decrypt_pkcs7(
+  key: &[u8; AES_KEY_LEN],
+  iv: &[u8; AES_BLOCK_LEN],
+  ciphertext: &[u8],
+) -> Option<Zeroizing<Vec<u8>>> {
+  let mut plaintext = decrypt(key, iv, ciphertext)?;
+  let (&pad, _) = plaintext.split_last()?;
+  let tail = &plaintext[plaintext.len() - AES_BLOCK_LEN..];
+  let mut valid = !pad.ct_eq(&0) & !(AES_BLOCK_LEN as u8).ct_lt(&pad);
+  for (back, byte) in (0u8..).zip(tail.iter().rev()) {
+    let in_pad = back.ct_lt(&pad);
+    valid &= !in_pad | byte.ct_eq(&pad);
+  }
+  if !bool::from(valid) {
+    return None;
+  }
+  let len = plaintext.len() - usize::from(pad);
+  plaintext.truncate(len);
+  Some(plaintext)
+}
+
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
 
+  use dash_dev::{vec_from_hex, Corpus, WycheExpected};
   use rstest::rstest;
+  use serde::Deserialize;
+
+  #[derive(Deserialize)]
+  struct Group {
+    #[serde(rename = "keySize")]
+    key_size: usize,
+    tests: Vec<Case>,
+  }
+
+  #[derive(Deserialize)]
+  struct Case {
+    #[serde(rename = "tcId")]
+    tc_id: u32,
+    key: String,
+    iv: String,
+    msg: String,
+    ct: String,
+    result: WycheExpected,
+  }
 
   fn key_and_iv() -> ([u8; AES_KEY_LEN], [u8; AES_BLOCK_LEN]) {
     let mut key = [0u8; AES_KEY_LEN];
@@ -90,6 +151,7 @@ mod tests {
   #[case::empty(vec![])]
   #[case::one_block(vec![0x11; 16])]
   #[case::many_blocks(vec![0x22; 64])]
+  #[cfg(feature = "bls")]
   fn cbc_roundtrips(#[case] plaintext: Vec<u8>) {
     let (key, iv) = key_and_iv();
     let ciphertext = encrypt(&key, &iv, &plaintext).unwrap();
@@ -98,6 +160,7 @@ mod tests {
 
   /// Identical plaintext blocks must not encrypt alike.
   #[rstest]
+  #[cfg(feature = "bls")]
   fn cbc_chains_ciphertext_blocks() {
     let (key, iv) = key_and_iv();
     let ciphertext = encrypt(&key, &iv, &[0x11u8; 32]).unwrap();
@@ -108,10 +171,68 @@ mod tests {
   #[rstest]
   #[case::one_over(17)]
   #[case::under_a_block(15)]
+  #[cfg(feature = "bls")]
   fn cbc_rejects_a_partial_trailing_block(#[case] len: usize) {
     let (key, iv) = key_and_iv();
     let input = vec![0x11u8; len];
     assert!(encrypt(&key, &iv, &input).is_none());
     assert!(decrypt(&key, &iv, &input).is_none());
+  }
+
+  /// Every AES-256 case. A valid case encrypts and decrypts, and an invalid
+  /// one carries padding that decryption refuses.
+  #[rstest]
+  #[cfg(feature = "ecdsa")]
+  fn wycheproof_pkcs7() {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "aes_cbc_pkcs5");
+    let mut seen = 0;
+    for group in corpus.vectors::<Group>("testGroups") {
+      if group.key_size != 8 * AES_KEY_LEN {
+        continue;
+      }
+      for case in group.tests {
+        let key = vec_from_hex(&case.key).try_into().unwrap();
+        let iv = vec_from_hex(&case.iv).try_into().unwrap();
+        let (msg, ct) = (vec_from_hex(&case.msg), vec_from_hex(&case.ct));
+        match decrypt_pkcs7(&key, &iv, &ct) {
+          Some(pt) => {
+            assert_ne!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
+            assert_eq!(*pt, msg, "tcId {}", case.tc_id);
+            assert_eq!(encrypt_pkcs7(&key, &iv, &msg), ct, "tcId {}", case.tc_id);
+          }
+          None => assert_ne!(case.result, WycheExpected::Valid, "tcId {}", case.tc_id),
+        }
+        seen += 1;
+      }
+    }
+    assert!(seen > 0);
+  }
+
+  #[rstest]
+  #[case::empty(0)]
+  #[case::under_a_block(15)]
+  #[case::one_block(16)]
+  #[case::one_over(17)]
+  #[cfg(feature = "ecdsa")]
+  fn pkcs7_roundtrips_and_always_pads(#[case] len: usize) {
+    let (key, iv) = key_and_iv();
+    let plaintext = vec![0x11u8; len];
+    let ciphertext = encrypt_pkcs7(&key, &iv, &plaintext);
+    assert_eq!(ciphertext.len(), (len / AES_BLOCK_LEN + 1) * AES_BLOCK_LEN);
+    assert_eq!(*decrypt_pkcs7(&key, &iv, &ciphertext).unwrap(), plaintext);
+  }
+
+  /// Padding of zero, padding past a block, and a pad byte unlike the final
+  /// byte.
+  #[rstest]
+  #[case::zero(&[0u8; 16])]
+  #[case::past_a_block(&[17u8; 16])]
+  #[case::mismatched(&[[1u8; 14].as_slice(), &[1, 2]].concat())]
+  #[cfg(feature = "ecdsa")]
+  fn pkcs7_rejects_bad_padding(#[case] padded: &[u8]) {
+    let (key, iv) = key_and_iv();
+    let ciphertext = encrypt_blocks(&key, &iv, padded);
+    assert!(decrypt_pkcs7(&key, &iv, &ciphertext).is_none());
+    assert!(decrypt_pkcs7(&key, &iv, &[]).is_none());
   }
 }
