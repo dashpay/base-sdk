@@ -227,11 +227,11 @@ type_cvrt!(for[S: BlsScheme] TryFrom<G1> for BlsPublicKey<S>, BlsError, |point| 
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls::tests::{
+  use crate::bls::{BlsScChia, BlsScIetf, BlsSecretKey, BlsSignature};
+  use crate::tests::bls::{
     chia_pk_off_curve, ietf_g1_encoding, read_vectors, ser_pairs, Curve, ReadOutcome, SerType, G1_OFF_SUBGROUP_CHIA,
     G1_OFF_SUBGROUP_IETF, G1_X_EQ_PRIME_CHIA, G1_X_GE_PRIME_CHIA, G1_X_MAX_CHIA, MSG_8BADFOOD, RSEED,
   };
-  use crate::bls::{BlsScChia, BlsScIetf, BlsSecretKey, BlsSignature};
 
   use cfg_if::cfg_if;
   use dash_dev::{arr_from_hex, Corpus};

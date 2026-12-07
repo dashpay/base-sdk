@@ -258,7 +258,7 @@ impl BlsScIetf {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls::tests::{MSG_DEADBEEF, RSEED};
+  use crate::tests::bls::{MSG_DEADBEEF, RSEED};
 
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use hex_conservative::hex;

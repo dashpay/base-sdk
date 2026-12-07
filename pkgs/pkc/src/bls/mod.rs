@@ -40,8 +40,6 @@ cfg_if::cfg_if! {
     pub(crate) mod group;
     pub(crate) mod scalar;
     pub(crate) mod scheme_ops;
-    #[cfg(test)]
-    pub(crate) mod tests;
 
     pub use public_ops::BlsPublicKey;
     pub use group::{BlsPointRepr, G1Affine, G2Affine, G1, G2};

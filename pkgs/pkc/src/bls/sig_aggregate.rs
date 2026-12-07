@@ -140,8 +140,8 @@ impl<S: BlsScheme> BlsSignature<S> {
 mod tests {
   use super::*;
   use crate::bls::secret_ops::BlsSecretKey;
-  use crate::bls::tests::{MSG_8BADFOOD, MSG_DEADBEEF, RSEED};
   use crate::bls::{BlsScChia, BlsScIetf};
+  use crate::tests::bls::{MSG_8BADFOOD, MSG_DEADBEEF, RSEED};
 
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use hex_conservative::DisplayHex;

@@ -354,7 +354,7 @@ impl BlsScheme for BlsScChia {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls::tests::{ser_pairs, SerType, MSG_8BADFOOD, MSG_DEADBEEF, RSEED};
+  use crate::tests::bls::{ser_pairs, SerType, MSG_8BADFOOD, MSG_DEADBEEF, RSEED};
 
   use dash_dev::{arr_from_hex, Corpus};
   use hex_conservative::DisplayHex;

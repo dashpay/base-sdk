@@ -499,8 +499,8 @@ impl<S: BlsScheme> BlsSecretKey<S> {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls::tests::RSEED;
   use crate::bls::{BlsScChia, BlsScIetf};
+  use crate::tests::bls::RSEED;
 
   use cfg_if::cfg_if;
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};

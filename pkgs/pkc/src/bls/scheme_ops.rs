@@ -985,3 +985,41 @@ fn reduce_share_ids(ids: &[&BlsShareId]) -> Result<Vec<Fr>, BlsError> {
   }
   Ok(fr_ids)
 }
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
+mod tests {
+  use super::*;
+  use crate::bls::{BlsScChia, BlsScIetf};
+  use crate::tests::bls::{MSG_DEADBEEF, RSEED};
+
+  use rstest::rstest;
+
+  /// A point other than infinity in the scheme's layout, taken back to the
+  /// IETF compressed layout, is the point's IETF encoding for G1, and its
+  /// `x` with the sign bit clear for G2.
+  fn assert_layouts_reach_ietf<S: BlsScheme>() {
+    let mut signs = [[false; 2]; 2];
+    for seed in &RSEED {
+      let sk = BlsScIetf::sk_from_ikm(seed).unwrap();
+      let g1 = BlsScIetf::derive_pk(&sk).compress();
+      let g2 = BlsScIetf::sign(&sk, &MSG_DEADBEEF).compress();
+      let point = G1Affine::uncompress(&g1).unwrap();
+      assert_eq!(S::pk_ietf_bytes(&S::g1_bytes(&point)), g1);
+      let point = G2Affine::uncompress(&g2).unwrap();
+      let mut unsigned = g2;
+      unsigned[0] &= !0x20;
+      assert_eq!(S::sig_ietf_x_bytes(&S::g2_bytes(&point)), unsigned);
+      signs[0][usize::from(g1[0] & 0x20 != 0)] = true;
+      signs[1][usize::from(g2[0] & 0x20 != 0)] = true;
+    }
+    assert_eq!(signs, [[true; 2]; 2], "the seeds cover both signs");
+  }
+
+  #[rstest]
+  #[case::chia(assert_layouts_reach_ietf::<BlsScChia>)]
+  #[case::ietf(assert_layouts_reach_ietf::<BlsScIetf>)]
+  fn layouts_reach_the_ietf_form(#[case] check: fn()) {
+    check();
+  }
+}

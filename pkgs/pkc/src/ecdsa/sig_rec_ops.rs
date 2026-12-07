@@ -131,10 +131,10 @@ type_cvrt!(From<RecoverableSignature> for EcdsaRecSignature, |rec| {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use crate::ecdsa::curve_consts::ORDER;
-  use crate::ecdsa::tests::*;
   use crate::ecdsa::{
     Compression, EcdsaPublicKey, EcdsaRecSigBytes, EcdsaRecSignature, EcdsaSecretKey, EcdsaSigBytes, EcdsaSignature,
   };
+  use crate::tests::ecdsa::*;
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;

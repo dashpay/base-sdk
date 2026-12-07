@@ -110,8 +110,8 @@ type_cvrt!(From<SigningKey> for EddsaSecretKey, |inner| {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::eddsa::tests::*;
   use crate::prelude::*;
+  use crate::tests::eddsa::*;
 
   use dash_dev::{arr_from_hex, Corpus};
   use dash_types::Hashable;
