@@ -1,5 +1,5 @@
 HeaderFilterRegex: '.*'
-ExcludeHeaderFilterRegex: '/fuzz/pow/sphlib/|/target/bls-corpus/'
+ExcludeHeaderFilterRegex: '/target/bls-corpus/|/third_party/'
 WarningsAsErrors: '*'
 ExtraArgs: ['-Wdocumentation']
 Checks: '

@@ -9,7 +9,7 @@
 
 """Write the BLS corpora from the pinned reference implementation release.
 
-Checks out the `dash` submodule next to this script if it is not yet, and
+Checks out the `third_party/dash` submodule if it is not yet, and
 extracts the `src` tree of the release it pins into a build directory, with
 relic's CMake configuration template patched back in and two steps of the
 legacy map given external linkage for `gen_hash.cpp`. There CMake builds the
@@ -43,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 
 # The submodule pinned at the release the corpora are written from.
-SUBMODULE = HERE / "dash"
+SUBMODULE = ROOT / "third_party" / "dash"
 
 # The patches applied to the release: relic's CMake configuration template,
 # which the release omits, and the legacy map's steps `gen_hash.cpp` runs.

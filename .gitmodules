@@ -1,12 +1,13 @@
-[submodule "fuzz/pow/sphlib"]
-	path = fuzz/pow/sphlib
-	url = https://github.com/pornin/sphlib
-[submodule "pkgs/pkc/contrib/dash"]
-	path = pkgs/pkc/contrib/dash
+[submodule "third_party/dash"]
+	path = third_party/dash
 	url = https://github.com/dashpay/dash
 	shallow = true
 	update = none
-[submodule "pkgs/pkc/contrib/wycheproof"]
-	path = pkgs/pkc/contrib/wycheproof
+[submodule "third_party/sphlib"]
+	path = third_party/sphlib
+	url = https://github.com/pornin/sphlib
+	shallow = true
+[submodule "third_party/wycheproof"]
+	path = third_party/wycheproof
 	url = https://github.com/C2SP/wycheproof
 	shallow = true

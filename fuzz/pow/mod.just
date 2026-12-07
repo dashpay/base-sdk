@@ -13,11 +13,11 @@ portable_features := "--features dash-pow/portable"
 # AFL++ needs `cargo afl system-config` again after every reboot.
 # Fetch sphlib, install cargo-afl and build AFL++
 setup: setup_afl
-    git submodule update --init sphlib
+    git -C {{ quote(justfile_directory()) }} submodule update --init third_party/sphlib
 
 # Check every stage against sphlib, natively and as a baseline `portable` build
 test:
-    git submodule update --init sphlib
+    git -C {{ quote(justfile_directory()) }} submodule update --init third_party/sphlib
     cargo test --locked -p dash-pow-fuzz
     RUSTFLAGS="" cargo test --locked -p dash-pow-fuzz --features dash-pow/portable
 
