@@ -20,8 +20,6 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 use zeroize::{Zeroize, Zeroizing};
 
 use core::fmt;
-use core::iter::{Product, Sum};
-use core::ops::{Add, AddAssign, Mul, MulAssign, Sub, SubAssign};
 
 /// Bit-length for scalars known to be reduced mod q (< 2^255).
 pub(crate) const FR_BITS: usize = 255;
@@ -76,25 +74,8 @@ impl Fr {
   }
 }
 
-impl<'a> Add<&'a Self> for Fr {
-  type Output = Self;
-
-  fn add(self, rhs: &'a Self) -> Self::Output {
-    self + *rhs
-  }
-}
-
-impl AddAssign for Fr {
-  fn add_assign(&mut self, rhs: Self) {
-    *self = *self + rhs;
-  }
-}
-
-impl<'a> AddAssign<&'a Self> for Fr {
-  fn add_assign(&mut self, rhs: &'a Self) {
-    *self = *self + *rhs;
-  }
-}
+bells::util::impl_ref_ops!(Fr: Add add AddAssign add_assign, Mul mul MulAssign mul_assign, Sub sub SubAssign sub_assign);
+bells::util::impl_folds!(Fr: Product product Mul mul Self::ONE, Sum sum Add add Self::ZERO);
 
 impl ConditionallySelectable for Fr {
   fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
@@ -163,26 +144,6 @@ impl From<u64> for Fr {
   }
 }
 
-impl<'a> Mul<&'a Self> for Fr {
-  type Output = Self;
-
-  fn mul(self, rhs: &'a Self) -> Self::Output {
-    self * *rhs
-  }
-}
-
-impl MulAssign for Fr {
-  fn mul_assign(&mut self, rhs: Self) {
-    *self = *self * rhs;
-  }
-}
-
-impl<'a> MulAssign<&'a Self> for Fr {
-  fn mul_assign(&mut self, rhs: &'a Self) {
-    *self = *self * *rhs;
-  }
-}
-
 impl PartialEq for Fr {
   fn eq(&self, other: &Self) -> bool {
     self.ct_eq(other).into()
@@ -215,50 +176,6 @@ impl PrimeField for Fr {
 
   fn to_repr(&self) -> Self::Repr {
     *self.to_lendian()
-  }
-}
-
-impl<'a> Product<&'a Self> for Fr {
-  fn product<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
-    iter.fold(Self::ONE, |acc, x| acc * x)
-  }
-}
-
-impl Product for Fr {
-  fn product<I: Iterator<Item = Self>>(iter: I) -> Self {
-    iter.fold(Self::ONE, |acc, x| acc * x)
-  }
-}
-
-impl<'a> Sub<&'a Self> for Fr {
-  type Output = Self;
-
-  fn sub(self, rhs: &'a Self) -> Self::Output {
-    self - *rhs
-  }
-}
-
-impl SubAssign for Fr {
-  fn sub_assign(&mut self, rhs: Self) {
-    *self = *self - rhs;
-  }
-}
-
-impl<'a> SubAssign<&'a Self> for Fr {
-  fn sub_assign(&mut self, rhs: &'a Self) {
-    *self = *self - *rhs;
-  }
-}
-
-impl<'a> Sum<&'a Self> for Fr {
-  fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
-    iter.fold(Self::ZERO, |acc, x| acc + x)
-  }
-}
-
-impl Sum for Fr {
-  fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
-    iter.fold(Self::ZERO, |acc, x| acc + x)
   }
 }
 

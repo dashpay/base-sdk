@@ -21,8 +21,7 @@ use subtle::{Choice, CtOption};
 use zeroize::Zeroize;
 
 use core::fmt::{self, Debug, Formatter};
-use core::iter::Sum;
-use core::ops::{Add, AddAssign, Mul, MulAssign, Sub, SubAssign};
+use core::ops::{Add, Mul, MulAssign};
 
 /// A projective group element supporting curve addition and scalar multiply.
 pub(crate) trait Point: Copy + Default + Add<Output = Self> {

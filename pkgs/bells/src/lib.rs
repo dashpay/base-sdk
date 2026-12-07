@@ -16,3 +16,8 @@ extern crate std;
 mod prelude;
 
 pub mod util;
+
+#[doc(hidden)]
+pub mod __private {
+  pub use group;
+}
