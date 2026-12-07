@@ -6,7 +6,10 @@
 
 //! ML-DSA-65 public key.
 
+use super::context::MlDsaCtxStr;
+use super::error::MlDsaError;
 use super::public_bytes::{MlDsaPkBytes, MLDSA_PK_LEN};
+use super::sig_ops::MlDsaSignature;
 
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
@@ -37,6 +40,19 @@ impl MlDsaPublicKey {
   /// Emits the encoding.
   pub fn to_bytes(&self) -> [u8; MLDSA_PK_LEN] {
     self.0.encode().into()
+  }
+
+  /// Verifies a signature over a message under a context string.
+  ///
+  /// # Errors
+  ///
+  /// Returns `VerifyFailed` when the signature belongs to another message,
+  /// context or key.
+  pub fn verify_message(&self, msg: &[u8], ctx: MlDsaCtxStr<'_>, sig: &MlDsaSignature) -> Result<(), MlDsaError> {
+    if !self.0.verify_with_context(msg, ctx.as_bytes(), sig.as_inner()) {
+      return Err(MlDsaError::VerifyFailed);
+    }
+    Ok(())
   }
 }
 
@@ -80,11 +96,55 @@ type_cvrt!(From<VerifyingKey<MlDsa65>> for MlDsaPublicKey, |inner| {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::mldsa::MLDSA_SIG_LEN;
+  use crate::prelude::*;
   use crate::tests::mldsa::*;
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;
+  use dash_dev::{vec_from_hex, Corpus, WycheExpected};
   use rstest::rstest;
+  use serde::Deserialize;
+
+  #[derive(Deserialize)]
+  struct Group {
+    #[serde(rename = "publicKey")]
+    pk: String,
+    tests: Vec<VerifyCase>,
+  }
+
+  #[derive(Deserialize)]
+  struct VerifyCase {
+    #[serde(rename = "tcId")]
+    tc_id: u32,
+    msg: String,
+    ctx: Option<String>,
+    sig: String,
+    result: WycheExpected,
+  }
+
+  /// Keys and signatures of the wrong length are refused by the types, and
+  /// signatures with malformed hints or an oversized response by the parse.
+  /// Overlong contexts are refused by `MlDsaCtxStr`.
+  #[rstest]
+  fn wycheproof_verify() {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "mldsa_65_verify");
+    for group in corpus.vectors::<Group>("testGroups") {
+      let pk =
+        <[u8; MLDSA_PK_LEN]>::try_from(vec_from_hex(&group.pk).as_slice()).map(|pk| MlDsaPublicKey::from_bytes(&pk));
+      for case in group.tests {
+        let sig = <[u8; MLDSA_SIG_LEN]>::try_from(vec_from_hex(&case.sig).as_slice())
+          .ok()
+          .and_then(|sig| MlDsaSignature::from_bytes(&sig).ok());
+        let ctx = vec_from_hex(case.ctx.as_deref().unwrap_or(""));
+        let verified = match (&pk, MlDsaCtxStr::from_bytes(&ctx), sig) {
+          (Ok(pk), Ok(ctx), Some(sig)) => pk.verify_message(&vec_from_hex(&case.msg), ctx, &sig).is_ok(),
+          _ => false,
+        };
+        assert_eq!(verified, case.result == WycheExpected::Valid, "tcId {}", case.tc_id);
+      }
+    }
+  }
 
   #[rstest]
   fn pk_round_trip(alice_pk: MlDsaPublicKey) {
