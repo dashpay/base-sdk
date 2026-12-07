@@ -79,7 +79,7 @@ pow:
   - .gitmodules
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/mod.just
+  - fuzz/afl.just
   - fuzz/pow/**
   - Justfile
   - pkgs/num/**

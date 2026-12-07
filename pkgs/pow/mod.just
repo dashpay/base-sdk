@@ -2,6 +2,8 @@
 
 import '../../bazel/mod.just'
 
+mod fuzz '../../fuzz/pow/mod.just'
+
 # Build dash-pow with cargo
 build *flags='--features full':
     cargo build -p dash-pow {{ flags }}
