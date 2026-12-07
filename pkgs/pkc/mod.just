@@ -3,9 +3,9 @@
 import '../../bazel/mod.just'
 
 # Build dash-pkc with cargo
-build *flags='--features full':
-    cargo build -p dash-pkc {{ flags }}
+build *args='--features full':
+    cargo build -p dash-pkc {{ args }}
 
 # Build dash-pkc with Bazel
-zbuild *flags:
-    bazel build {{ flags }} //pkgs/pkc/...
+zbuild *args:
+    bazel build {{ args }} //pkgs/pkc/...

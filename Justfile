@@ -70,5 +70,5 @@ test:
     cargo doc --workspace --no-deps --features full
     {{ each }} test --benches
 
-zbuild *flags:
-    bazel build {{ flags }} //...
+zbuild *args:
+    bazel build {{ args }} //...

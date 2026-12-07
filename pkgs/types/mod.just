@@ -3,9 +3,9 @@
 import '../../bazel/mod.just'
 
 # Build dash-types with cargo
-build *flags='--features full':
-    cargo build -p dash-types {{ flags }}
+build *args='--features full':
+    cargo build -p dash-types {{ args }}
 
 # Build dash-types with Bazel
-zbuild *flags:
-    bazel build {{ flags }} //pkgs/types/...
+zbuild *args:
+    bazel build {{ args }} //pkgs/types/...

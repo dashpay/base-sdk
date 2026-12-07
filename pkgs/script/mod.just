@@ -3,9 +3,9 @@
 import '../../bazel/mod.just'
 
 # Build dash-script with cargo
-build *flags='--features full':
-    cargo build -p dash-script {{ flags }}
+build *args='--features full':
+    cargo build -p dash-script {{ args }}
 
 # Build dash-script with Bazel
-zbuild *flags:
-    bazel build {{ flags }} //pkgs/script/...
+zbuild *args:
+    bazel build {{ args }} //pkgs/script/...

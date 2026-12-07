@@ -3,9 +3,9 @@
 import '../../bazel/mod.just'
 
 # Build dash-p2p-core with cargo
-build *flags='--features full':
-    cargo build -p dash-p2p-core {{ flags }}
+build *args='--features full':
+    cargo build -p dash-p2p-core {{ args }}
 
 # Build dash-p2p-core with Bazel
-zbuild *flags:
-    bazel build {{ flags }} //pkgs/p2p_core/...
+zbuild *args:
+    bazel build {{ args }} //pkgs/p2p_core/...
