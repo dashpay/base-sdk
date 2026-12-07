@@ -33,6 +33,7 @@ cfg_if::cfg_if! {
     mod sig_basic;
     mod sig_pop;
     mod sig_threshold;
+    mod threshold;
     #[expect(unsafe_code, reason = "blst C FFI")]
     #[expect(clippy::same_name_method, reason = "trait impl delegates to method")]
     pub(crate) mod blst_ffi;

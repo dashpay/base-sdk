@@ -11,6 +11,7 @@ use super::error::BlsError;
 use super::group::{G1Affine, G2Affine, Point, G1, G2};
 use super::scalar::{Fr, FR_BITS};
 use super::schemes::BlsSchemeId;
+use super::threshold::{self, ThresholdError};
 use super::BlsShareId;
 use crate::aes_cbc::{self, AES_BLOCK_LEN, AES_KEY_LEN};
 use crate::dh::BlsShared;
@@ -570,8 +571,6 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     if sigs.len() < 2 {
       return Err(BlsError::InsufficientShares);
     }
-    // ids and sigs are paired; a length mismatch would desync interpolation
-    // and could index out of bounds in interpolate_g2.
     if ids.len() != sigs.len() {
       return Err(BlsError::CountMismatch);
     }
@@ -584,7 +583,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .map(|s| Self::sig_to_g2(s))
       .collect::<Result<Vec<_>, BlsError>>()?;
 
-    let recovered = interpolate_g2(&reduced, &points);
+    let recovered = threshold::interpolate(&reduced, &points)?;
     if recovered.is_inf() {
       return Err(BlsError::InvalidSignature);
     }
@@ -606,8 +605,6 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     if pks.len() < 2 {
       return Err(BlsError::InsufficientShares);
     }
-    // ids and pks are paired; a length mismatch would desync interpolation
-    // and could index out of bounds in interpolate_g1.
     if ids.len() != pks.len() {
       return Err(BlsError::CountMismatch);
     }
@@ -618,7 +615,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .map(|pk| Self::pk_to_g1(pk))
       .collect::<Result<Vec<_>, BlsError>>()?;
 
-    let recovered = interpolate_g1(&reduced, &points);
+    let recovered = threshold::interpolate(&reduced, &points)?;
     if recovered.is_inf() {
       return Err(BlsError::InvalidPublicKey);
     }
@@ -640,8 +637,6 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     if sks.len() < 2 {
       return Err(BlsError::InsufficientShares);
     }
-    // ids and sks are paired. A length mismatch would silently truncate
-    // the interpolation in interpolate_fr and yield a wrong key.
     if ids.len() != sks.len() {
       return Err(BlsError::CountMismatch);
     }
@@ -655,7 +650,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       scalar.b.zeroize();
     }
 
-    let mut recovered = interpolate_fr(&reduced, &scalars);
+    let mut recovered = threshold::interpolate_scalar(&reduced, &scalars)?;
     let mut out_scalar = blst::blst_scalar::from(&recovered);
     let out_bytes = Zeroizing::new(blst_ffi::bendian_from_scalar(&out_scalar));
     out_scalar.b.zeroize();
@@ -682,7 +677,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .collect::<Result<Vec<_>, BlsError>>()?;
 
     let x = Fr::from_bendian_reduce(id.as_bytes())?;
-    let result = eval_poly_g1(&coeffs_g1, &x);
+    let result = threshold::eval_poly(&coeffs_g1, &x);
 
     Self::g1_to_pk(result)
   }
@@ -713,7 +708,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     }
 
     let x = Fr::from_bendian_reduce(id.as_bytes())?;
-    let mut y = poly_eval(&coeffs, &x);
+    let mut y = threshold::eval_poly_scalar(&coeffs, &x);
 
     let mut y_scalar = blst::blst_scalar::from(&y);
     let y_bytes = Zeroizing::new(blst_ffi::bendian_from_scalar(&y_scalar));
@@ -812,7 +807,7 @@ fn generate_shares(
 
   let mut shares = Vec::with_capacity(ids.len());
   for (id, x) in ids.iter().zip(xs) {
-    let mut y = poly_eval(&coeffs, x);
+    let mut y = threshold::eval_poly_scalar(&coeffs, x);
 
     let mut y_scalar = blst::blst_scalar::from(&y);
     let y_bytes = Zeroizing::new(blst_ffi::bendian_from_scalar(&y_scalar));
@@ -827,122 +822,6 @@ fn generate_shares(
   }
 
   Ok(shares)
-}
-
-/// Evaluate a polynomial at `x`. Coefficients are in ascending order:
-/// `coeffs[0] + coeffs[1]*x + ...`.
-fn poly_eval(coeffs: &[Fr], x: &Fr) -> Fr {
-  // Horner's method: result = c[n-1], then for each
-  // i from n-2..=0: result = result*x + c[i].
-  let n = coeffs.len();
-  if n == 0 {
-    return Fr::default();
-  }
-  let mut result = coeffs[n - 1];
-  for i in (0..n - 1).rev() {
-    result = result * *x + coeffs[i];
-  }
-  result
-}
-
-/// Recover a G2 point from shares via Lagrange interpolation at x=0.
-///
-/// `ids` and `points` must have the same length >= 1.
-/// Each id must be non-zero and unique.
-fn interpolate_g2(ids: &[Fr], points: &[G2]) -> G2 {
-  let n = ids.len();
-
-  // Compute Lagrange coefficients at x=0:
-  //   L_i = prod_{j!=i} id_j / (id_j - id_i)
-  let coeffs = compute_lagrange_coeffs(ids);
-
-  let mut result = G2::identity();
-  for i in 0..n {
-    // Convert Fr coefficient to scalar for point multiplication.
-    let scalar = blst::blst_scalar::from(&coeffs[i]);
-    result += points[i].mul_scalar(&scalar.b, FR_BITS);
-  }
-  result
-}
-
-/// Recover a G1 point from shares via Lagrange interpolation at x=0.
-///
-/// The G1 counterpart of [`interpolate_g2`], over the group public keys
-/// live in. Same coefficients, different group.
-fn interpolate_g1(ids: &[Fr], points: &[G1]) -> G1 {
-  let n = ids.len();
-
-  // Compute Lagrange coefficients at x=0:
-  //   L_i = prod_{j!=i} id_j / (id_j - id_i)
-  let coeffs = compute_lagrange_coeffs(ids);
-
-  let mut result = G1::identity();
-  for i in 0..n {
-    // Convert Fr coefficient to scalar for point multiplication.
-    let scalar = blst::blst_scalar::from(&coeffs[i]);
-    result += points[i].mul_scalar(&scalar.b, FR_BITS);
-  }
-  result
-}
-
-/// Recover a scalar from shares via Lagrange interpolation at x=0.
-///
-/// The field counterpart of [`interpolate_g1`], over the scalars secret
-/// keys live in. Same coefficients, no point multiplication.
-fn interpolate_fr(ids: &[Fr], scalars: &[Fr]) -> Fr {
-  let mut coeffs = Zeroizing::new(compute_lagrange_coeffs(ids));
-
-  let mut result = Fr::default();
-  for (coeff, scalar) in coeffs.iter_mut().zip(scalars) {
-    let mut term = *coeff * *scalar;
-    result += term;
-    term.zeroize();
-  }
-  result
-}
-
-/// Lagrange coefficients at x=0 for the given evaluation points (ids).
-fn compute_lagrange_coeffs(ids: &[Fr]) -> Vec<Fr> {
-  let n = ids.len();
-  let mut coeffs = Vec::with_capacity(n);
-
-  for i in 0..n {
-    // L_i = prod_{j!=i} ids[j] / (ids[j] - ids[i])
-    let mut num = Fr::ONE;
-    let mut den = Fr::ONE;
-
-    for j in 0..n {
-      if i == j {
-        continue;
-      }
-      // num *= ids[j]
-      num *= ids[j];
-
-      // den *= (ids[j] - ids[i])
-      let diff = ids[j] - ids[i];
-      den *= diff;
-    }
-
-    coeffs.push(num * den.inverse());
-  }
-  coeffs
-}
-
-/// Evaluate a polynomial of G1 points at scalar `x`.
-///
-/// `coeffs_g1[0] + coeffs_g1[1]*x + coeffs_g1[2]*x^2 + ...`
-/// Uses Horner's method.
-fn eval_poly_g1(coeffs_g1: &[G1], x: &Fr) -> G1 {
-  let n = coeffs_g1.len();
-  if n == 0 {
-    return G1::identity();
-  }
-  let x_scalar = blst::blst_scalar::from(x);
-  let mut result = coeffs_g1[n - 1];
-  for i in (0..n - 1).rev() {
-    result = result.mul_scalar(&x_scalar.b, FR_BITS) + coeffs_g1[i];
-  }
-  result
 }
 
 /// Parse a tweak as a scalar below the group order.
@@ -968,22 +847,25 @@ fn tweak_scalar(tweak: &[u8; 32]) -> Result<Zeroizing<Fr>, BlsError> {
 /// Reduce participant ids into the scalar field, rejecting ids that
 /// reduce to zero and duplicates after reduction.
 ///
-/// Two distinct hashes congruent mod `r` share a scalar, producing a
-/// zero Lagrange denominator that blst inverts to zero silently; a
-/// raw-byte duplicate check would not catch them.
+/// Two distinct hashes congruent mod `r` reduce to one scalar, so the
+/// duplicate check runs on the reduced scalars.
 fn reduce_share_ids(ids: &[&BlsShareId]) -> Result<Vec<Fr>, BlsError> {
   let fr_ids = ids
     .iter()
     .map(|id| Fr::from_bendian_reduce(id.as_bytes()))
     .collect::<Result<Vec<Fr>, BlsError>>()?;
-  let mut reduced: Vec<[u8; 32]> = fr_ids.iter().map(|fr| *fr.to_lendian()).collect();
-  reduced.sort_unstable();
-  for pair in reduced.windows(2) {
-    if pair[0] == pair[1] {
-      return Err(BlsError::DuplicateShareId);
+  threshold::check_ids(&fr_ids)?;
+  Ok(fr_ids)
+}
+
+impl From<ThresholdError> for BlsError {
+  fn from(err: ThresholdError) -> Self {
+    match err {
+      ThresholdError::CountMismatch => Self::CountMismatch,
+      ThresholdError::DuplicateShareId => Self::DuplicateShareId,
+      ThresholdError::ZeroShareId => Self::ZeroScalar,
     }
   }
-  Ok(fr_ids)
 }
 
 #[cfg(test)]
