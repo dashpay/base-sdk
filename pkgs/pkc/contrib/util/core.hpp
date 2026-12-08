@@ -14,13 +14,24 @@
 
 namespace corpus {
 
-/** Sets the layout the release's wrapper writes, through its flag. */
+/**
+ * Sets the layout the release's wrapper writes, through its flag.
+ *
+ * @param[in] legacy  Whether to write the legacy layout.
+ */
 inline void UseLegacy(bool legacy)
 {
   bls::bls_legacy_scheme.store(legacy);
 }
 
-/** Reads a wrapper object from bytes, through the release's setter. */
+/**
+ * Reads a wrapper object from bytes, through the release's setter.
+ *
+ * @param[in] bytes   Serialized object.
+ * @param[in] legacy  Whether to read the legacy layout.
+ *
+ * @return The object read from @p bytes.
+ */
 template <typename T>
 T FromBytes(const Bytes& bytes, bool legacy)
 {

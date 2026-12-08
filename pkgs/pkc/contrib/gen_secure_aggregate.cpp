@@ -53,7 +53,11 @@ void Row(
   row.Set("agg_sig_secure", Json::Str(SigHex(agg, legacy)));
 }
 
-/** Writes the corpus to stdout, returning the exit code. */
+/**
+ * Writes the corpus to stdout.
+ *
+ * @return The exit code.
+ */
 int WriteCorpus()
 {
   Json root = Json::Object();

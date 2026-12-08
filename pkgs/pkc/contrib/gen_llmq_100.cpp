@@ -143,7 +143,11 @@ Json Header(const Arm& arm, int member_idx)
   return row;
 }
 
-/** Writes the corpus to stdout, returning the exit code. */
+/**
+ * Writes the corpus to stdout.
+ *
+ * @return The exit code.
+ */
 int WriteCorpus()
 {
   BLSInit();
