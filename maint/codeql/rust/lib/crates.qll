@@ -15,10 +15,12 @@ import rust
  */
 extensible private predicate cratePolicyEnable(string crate, string policies);
 
-/** Gets the package name the directory path `segments` spells. */
+/** Gets the prefixed and bare package names the path `segments` spells. */
 bindingset[segments]
 private string packageName(string segments) {
-  result = "dash-" + segments.replaceAll("_", "-").replaceAll("/", "-")
+  exists(string bare | bare = segments.replaceAll("_", "-").replaceAll("/", "-") |
+    result = ["dash-" + bare, bare]
+  )
 }
 
 /** Holds if a crate directory named `crate` holds `f`. */

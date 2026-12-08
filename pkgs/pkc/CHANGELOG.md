@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Threshold interpolation and polynomial evaluation come from `bells::util`.
 - **The BLS-IES scheme has been moved to `dash_pkc::dh` and renamed to reflect its explicit construction.**
   `dash_pkc::bls` no longer exports them.
   - `BlsIesBlob`, `BlsIesMulti`, `BlsIesBlobBytes` and `BlsIesMultiBytes` are now `dh::BlsEsEnvelope`,

@@ -6,15 +6,16 @@ every public recipe.
 > `just` finds the root `Justfile` from any subdirectory, but a recipe without its `<module>::` path runs the root
 > recipe of that name. Running `just build` inside a crate builds the whole workspace.
 
-`<crate>` is one of `num`, `p2p_core`, `params`, `pkc`, `pow`, `primitives`, `script` and `types`.
+`<crate>` is one of `bells`, `num`, `p2p_core`, `params`, `pkc`, `pow`, `primitives`, `script` and `types`.
 
 | Recipe | Purpose | Args forwarded |
 | --- | --- | --- |
 | `just <crate>::build *args` | Build the crate with cargo, `--features full` unless `args` are given | `cargo build` |
+| `just <crate>::test` | Run clippy over the crate's feature powerset, then its tests, doctests and bench tests once per feature | *None* |
 | `just <crate>::zbuild *args` | Build the crate with Bazel | `bazel build` |
 | `just bench` | Run every benchmark in the workspace with `--features full` | *None* |
 | `just build` | Build the workspace once per feature | *None* |
-| `just comb` | Run `test`, `lint` and `pow::fuzz::test` on every commit since `develop` | *None* |
+| `just comb` | Run `lint`, `test` and `pow::fuzz::test` on every commit since `develop` | *None* |
 | `just gha::lock` | Pin every action in `actions.lock`, keeping major version refs | *None* |
 | `just gha::setup` | Install or upgrade the `gh actions-lock` extension | *None* |
 | `just gha::verify` | Check that `actions.lock` covers every action and each pin resolves | *None* |
@@ -30,5 +31,5 @@ every public recipe.
 | `just pow::fuzz::test` | Check every stage against sphlib, natively and as a baseline `portable` build | *None* |
 | `just preview` | Render the documentation site, then serve it over localhost | *None* |
 | `just sh` | Enter the `dev` development shell | *None* |
-| `just test` | Run clippy over the feature powerset, then tests, doctests and bench tests once per feature, and rustdoc with `--features full` | *None* |
+| `just test` | Run clippy, then tests, doctests and bench tests over the workspace with default, no and all features, and rustdoc with `--features full` | *None* |
 | `just zbuild *args` | Build every target with Bazel | `bazel build` |

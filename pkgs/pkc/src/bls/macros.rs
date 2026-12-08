@@ -9,25 +9,7 @@
 /// Implements the `group` traits over one curve group.
 macro_rules! impl_group {
   ($name:ident, $affine:ty, $len:expr) => {
-    impl<'a> Add<&'a Self> for $name {
-      type Output = Self;
-
-      fn add(self, rhs: &'a Self) -> Self::Output {
-        self + *rhs
-      }
-    }
-
-    impl AddAssign for $name {
-      fn add_assign(&mut self, rhs: Self) {
-        *self = *self + rhs;
-      }
-    }
-
-    impl<'a> AddAssign<&'a Self> for $name {
-      fn add_assign(&mut self, rhs: &'a Self) {
-        *self = *self + *rhs;
-      }
-    }
+    bells::util::impl_group_ops!($name);
 
     impl Debug for $name {
       fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
@@ -127,46 +109,6 @@ macro_rules! impl_group {
     impl PartialEq for $name {
       fn eq(&self, other: &Self) -> bool {
         self.is_equal(other)
-      }
-    }
-
-    impl Sub for $name {
-      type Output = Self;
-
-      fn sub(self, rhs: Self) -> Self::Output {
-        self + -rhs
-      }
-    }
-
-    impl<'a> Sub<&'a Self> for $name {
-      type Output = Self;
-
-      fn sub(self, rhs: &'a Self) -> Self::Output {
-        self - *rhs
-      }
-    }
-
-    impl SubAssign for $name {
-      fn sub_assign(&mut self, rhs: Self) {
-        *self = *self - rhs;
-      }
-    }
-
-    impl<'a> SubAssign<&'a Self> for $name {
-      fn sub_assign(&mut self, rhs: &'a Self) {
-        *self = *self - *rhs;
-      }
-    }
-
-    impl<'a> Sum<&'a Self> for $name {
-      fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
-        iter.fold(<Self as Group>::identity(), |acc, x| acc + x)
-      }
-    }
-
-    impl Sum for $name {
-      fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
-        iter.fold(<Self as Group>::identity(), |acc, x| acc + x)
       }
     }
   };

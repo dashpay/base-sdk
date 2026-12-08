@@ -152,9 +152,7 @@ jobs:
         run: '"$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature build'
 
       - name: Test every feature
-        run: |
-          "$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature nextest run --config-file .cargo/nextest.toml --no-tests=warn
-          "$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature test --doc
+        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.package_dir }}::test
 
       - name: Test package (with coverage)
         run: |
@@ -182,6 +180,3 @@ jobs:
       - name: Replay fuzz corpora
         if: inputs.fuzz_package_dir != ''
         run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.fuzz_package_dir }}::fuzz::test
-
-      - name: Sanity check benchmarks
-        run: '"$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature test --benches'

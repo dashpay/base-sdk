@@ -119,6 +119,8 @@ name = "dash-<name>"
 workspace = true
 ```
 
+A standalone crate drops the `dash-` prefix and cannot depend on `dash-*` crates. Currently, this is only `bells`.
+
 ### Internal dependencies
 
 Crates within this repo must specify `path` and `version`:

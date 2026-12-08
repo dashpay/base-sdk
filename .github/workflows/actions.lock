@@ -51,6 +51,7 @@ workflows:
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
+    '.github/workflows/pkg_bells.yml': []
     '.github/workflows/pkg_num.yml': []
     '.github/workflows/pkg_p2p_core.yml': []
     '.github/workflows/pkg_params.yml': []

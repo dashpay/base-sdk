@@ -58,6 +58,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bells"
+version = "0.1.0-beta"
+dependencies = [
+ "curve25519-dalek",
+ "ff",
+ "group",
+ "rstest",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "bitcoin-consensus-encoding"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -367,6 +379,7 @@ dependencies = [
  "curve25519-dalek-derive",
  "digest",
  "fiat-crypto",
+ "group",
  "rand_core",
  "rustc_version",
  "subtle",
@@ -415,6 +428,7 @@ dependencies = [
 name = "dash-meta-bazel"
 version = "0.0.0"
 dependencies = [
+ "bells",
  "dash-num",
  "dash-p2p-core",
  "dash-params",
@@ -483,6 +497,7 @@ version = "0.3.0-beta"
 dependencies = [
  "aes",
  "base58ck",
+ "bells",
  "bitcoin-consensus-encoding",
  "bitcoin_hashes",
  "blst",

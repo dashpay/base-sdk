@@ -1,0 +1,52 @@
+[package]
+name = "bells"
+version = "0.1.0-beta"
+description = "Signatures over BLS24 pairing-friendly curves"
+keywords = ["bls", "bls24", "pairing", "signature", "threshold"]
+categories = [
+  "cryptography",
+  "no-std",
+  "wasm",
+]
+exclude = [
+  "*.bazel",
+  "*.just",
+  "bench",
+  "contrib",
+  "corpus",
+  "tests",
+]
+readme = "README.md"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+bench = false
+
+[features]
+default = []
+std = []
+full = ["std"]
+
+[dependencies]
+ff = { workspace = true }
+group = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+curve25519-dalek = { version = "5.1", default-features = false, features = [
+  "group",
+  "zeroize",
+] }
+rstest = { workspace = true }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

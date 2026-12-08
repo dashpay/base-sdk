@@ -21,8 +21,7 @@ use subtle::{Choice, CtOption};
 use zeroize::Zeroize;
 
 use core::fmt::{self, Debug, Formatter};
-use core::iter::Sum;
-use core::ops::{Add, AddAssign, Mul, MulAssign, Sub, SubAssign};
+use core::ops::{Add, Mul, MulAssign};
 
 /// A projective group element supporting curve addition and scalar multiply.
 pub(crate) trait Point: Copy + Default + Add<Output = Self> {
@@ -145,7 +144,8 @@ mod tests {
     let a = G::random(&mut rng);
     let b = G::random(&mut rng);
 
-    assert_eq!(a + b, b + a);
+    let (ab, ba) = (a + b, b + a);
+    assert_eq!(ab, ba);
     assert_eq!(a + b - b, a);
     assert_eq!(a + a, a.double());
     assert_eq!(-a + a, G::identity());

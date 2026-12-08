@@ -16,6 +16,7 @@ extensions:
     data:
       # | name               | policies                 |
       # | ------------------ | ------------------------ |
+      - ["bells",              "enforced, no-serde"]
       - ["dash-dev",           "private, no-derive"]
       - ["dash-num",           "enforced"]
       - ["dash-p2p-core",      "enforced, getter, unencodable"]

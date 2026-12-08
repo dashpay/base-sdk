@@ -4,6 +4,7 @@ build:
   - Cargo.lock
   - Cargo.toml
   - contrib/nix/**
+  - pkgs/cargo.just
   - pyproject.toml
   - rust-toolchain.toml
   - uv.lock
@@ -41,6 +42,10 @@ corpora:
   - pkgs/pkc/corpus/**
   - third_party/dash
 
+bells:
+  - .github/workflows/pkg_bells.yml
+  - pkgs/bells/**
+
 msrv:
   - .github/actions/cache_write/**
   - .github/actions/gha_cache/**
@@ -53,6 +58,7 @@ num:
 
 p2p_core:
   - .github/workflows/pkg_p2p_core.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/p2p_core/**
   - pkgs/params/**
@@ -70,6 +76,7 @@ params:
 
 pkc:
   - .github/workflows/pkg_pkc.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/pkc/**
   - pkgs/types/**
@@ -90,6 +97,7 @@ pow:
 
 primitives:
   - .github/workflows/pkg_primitives.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/pkc/**
@@ -100,6 +108,7 @@ primitives:
 
 script:
   - .github/workflows/pkg_script.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/pkc/**

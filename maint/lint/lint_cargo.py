@@ -10,12 +10,15 @@
 """Validate and enforce constraints across Rust's build system, cargo.
 
 taplo formats tracked TOML files except those excluded by 'maint/taplo.toml'.
+A crate under 'pkgs/' without the 'dash-' prefix stands alone, so it may
+not depend on a 'dash-' crate.
 """
 
 from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from common import (
@@ -110,6 +113,36 @@ def _check_deny(repo_root: Path) -> int | None:
   return RETCODE_PASS if result.returncode == 0 else RETCODE_ERR
 
 
+def _dependency_names(manifest: dict) -> set[str]:
+  """Return the package names of every dependency table in *manifest*."""
+  tables = [manifest]
+  tables += manifest.get("target", {}).values()
+  names = set()
+  for table in tables:
+    for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+      for key, spec in table.get(kind, {}).items():
+        renamed = spec.get("package") if isinstance(spec, dict) else None
+        names.add(renamed or key)
+  return names
+
+
+def _check_standalone(repo_root: Path) -> int:
+  """Fail when a crate without the dash- prefix depends on a dash- crate."""
+  print("checking standalone: unprefixed crates depend on no dash- crate")
+  verdict = RETCODE_PASS
+  for path in repo_files(repo_root, "pkgs/**/Cargo.toml"):
+    manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+    name = manifest.get("package", {}).get("name", "")
+    if not name or name.startswith("dash-"):
+      continue
+    for dep in sorted(_dependency_names(manifest)):
+      if dep.startswith("dash-"):
+        rel = path.relative_to(repo_root)
+        print(f"{rel}: standalone crate {name} depends on {dep}")
+        verdict = RETCODE_ERR
+  return verdict
+
+
 def main() -> int:
   args = declare_verbs(
     "Validate the crate graph against yanked releases and banned crates.",
@@ -126,6 +159,7 @@ def main() -> int:
   verdicts: list[int | None] = [
     _check_format(repo_root, fix=fix, only=only),
     _check_deny(repo_root),
+    _check_standalone(repo_root),
   ]
   ran = [v for v in verdicts if v is not None]
   if not ran:

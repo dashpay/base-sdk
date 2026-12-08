@@ -7,6 +7,7 @@ python := if os() == "windows" { "python" } else { "python3" }
 export RUSTDOCFLAGS := "-D warnings"
 
 mod gha ".github/mod.just"
+mod bells "pkgs/bells/mod.just"
 mod num "pkgs/num/mod.just"
 mod p2p_core "pkgs/p2p_core/mod.just"
 mod params "pkgs/params/mod.just"
@@ -17,9 +18,9 @@ mod script "pkgs/script/mod.just"
 mod types "pkgs/types/mod.just"
 
 import "bazel/mod.just"
+import "pkgs/cargo.just"
 
-each := "cargo hack --workspace --exclude-features default --each-feature"
-powerset := "cargo hack --workspace --exclude-features default --feature-powerset"
+crates := "--workspace"
 
 [private]
 default:
@@ -29,10 +30,10 @@ bench:
     cargo bench --workspace --features full
 
 build:
-    {{ each }} build
+    cargo hack {{ crates }} {{ each }} build
 
 comb:
-    {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just test lint pow::fuzz::test
+    {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just lint test pow::fuzz::test
 
 lint:
     {{ python }} maint/lint_all.py --exclude lint_codeql
@@ -64,11 +65,19 @@ preview:
     {{ python }} docs/build_docs.py preview
 
 test:
-    {{ powerset }} clippy --all-targets -- -D warnings
-    {{ each }} nextest run --config-file .cargo/nextest.toml --no-tests=warn
-    {{ each }} test --doc
-    cargo doc --workspace --no-deps --features full
-    {{ each }} test --benches
+    cargo clippy {{ crates }} --all-targets -- -D warnings
+    cargo clippy {{ crates }} --all-targets --all-features -- -D warnings
+    cargo clippy {{ crates }} --all-targets --no-default-features -- -D warnings
+    cargo nextest run {{ crates }} --config-file .cargo/nextest.toml --no-tests=warn
+    cargo nextest run {{ crates }} --all-features --config-file .cargo/nextest.toml --no-tests=warn
+    cargo nextest run {{ crates }} --no-default-features --config-file .cargo/nextest.toml --no-tests=warn
+    cargo test {{ crates }} --doc
+    cargo test {{ crates }} --doc --all-features
+    cargo test {{ crates }} --doc --no-default-features
+    cargo doc {{ crates }} --no-deps --features full
+    cargo test {{ crates }} --benches
+    cargo test {{ crates }} --benches --all-features
+    cargo test {{ crates }} --benches --no-default-features
 
 zbuild *args:
     bazel build {{ args }} //...

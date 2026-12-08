@@ -13,6 +13,7 @@ dash_rust_library(
     ],
     portable = True,
     deps = [
+        "//pkgs/bells",
         "//pkgs/num:dash-num",
         "//pkgs/types:dash-types",
     ],

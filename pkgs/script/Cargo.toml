@@ -1,6 +1,11 @@
 [package]
 name = "dash-script"
 version = "0.0.0"
+exclude = [
+  "*.bazel",
+  "*.just",
+  "contrib",
+]
 readme = "README.md"
 authors.workspace = true
 edition.workspace = true
