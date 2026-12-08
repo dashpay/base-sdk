@@ -62,7 +62,7 @@ CRATE_REPO = re.compile(r"crate\+crates__(?P<name>.+?)-(?P<version>\d[^/]*)$")
 
 # 'name vX.Y.Z (source)|feat,feat' as 'cargo tree -f "{p}|{f}"' writes it.
 TREE_ENTRY = re.compile(
-  r"^(?P<name>\S+) v(?P<version>\S+)(?: \([^)]*\))*\|(?P<f>.*)$",
+  r"^(?P<name>\S+) v(?P<version>\S+)(?P<notes>(?: \([^)]*\))*)\|(?P<f>.*)$",
 )
 
 Crate = tuple[str, str]
@@ -455,7 +455,10 @@ def _cargo_crates(
       raise ValueError(f"unparsed cargo tree line {line!r}")
     if entry["name"] == ANCHOR:
       continue
-    is_workspace = entry["name"].startswith("dash-")
+    is_workspace = any(
+      Path(note).is_relative_to(repo_root)
+      for note in re.findall(r"\(([^)]*)\)", entry["notes"])
+    )
     # Bazel's repository names spell build metadata's '+' as '-'.
     version = entry["version"].replace("+", "-")
     key = (entry["name"], "" if is_workspace else version)
