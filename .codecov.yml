@@ -11,6 +11,8 @@ coverage:
     project:
       default:
         target: auto
+      bells:
+        flags: [bells]
       dash-num:
         flags: [dash-num]
       dash-p2p-core:
@@ -30,6 +32,8 @@ coverage:
     patch:
       default:
         target: auto
+      bells:
+        flags: [bells]
       dash-num:
         flags: [dash-num]
       dash-p2p-core:
@@ -47,6 +51,9 @@ coverage:
       dash-types:
         flags: [dash-types]
 flags:
+  bells:
+    paths: [pkgs/bells/]
+    carryforward: true
   dash-num:
     paths: [pkgs/num/]
     carryforward: true

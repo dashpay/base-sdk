@@ -6,7 +6,7 @@ every public recipe.
 > `just` finds the root `Justfile` from any subdirectory, but a recipe without its `<module>::` path runs the root
 > recipe of that name. Running `just build` inside a crate builds the whole workspace.
 
-`<crate>` is one of `num`, `p2p_core`, `params`, `pkc`, `pow`, `primitives`, `script` and `types`.
+`<crate>` is one of `bells`, `num`, `p2p_core`, `params`, `pkc`, `pow`, `primitives`, `script` and `types`.
 
 | Recipe | Purpose | Args forwarded |
 | --- | --- | --- |

@@ -2,6 +2,7 @@
 members = [
   "meta/bazel",
   "meta/dev",
+  "pkgs/bells",
   "pkgs/num",
   "pkgs/params",
   "pkgs/p2p_core",

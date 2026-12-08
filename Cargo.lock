@@ -58,6 +58,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bells"
+version = "0.1.0-beta"
+
+[[package]]
 name = "bitcoin-consensus-encoding"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -415,6 +419,7 @@ dependencies = [
 name = "dash-meta-bazel"
 version = "0.0.0"
 dependencies = [
+ "bells",
  "dash-num",
  "dash-p2p-core",
  "dash-params",

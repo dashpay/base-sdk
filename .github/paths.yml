@@ -42,6 +42,10 @@ corpora:
   - pkgs/pkc/corpus/**
   - third_party/dash
 
+bells:
+  - .github/workflows/pkg_bells.yml
+  - pkgs/bells/**
+
 msrv:
   - .github/actions/cache_write/**
   - .github/actions/gha_cache/**
