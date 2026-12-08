@@ -2,13 +2,13 @@
 
 #pragma once
 
-#ifdef __cplusplus
+#if defined(__cplusplus)
 extern "C" {
 #endif
 
 /** @return The line each probe greets with. */
 const char* greeting(void);
 
-#ifdef __cplusplus
+#if defined(__cplusplus)
 }
 #endif
