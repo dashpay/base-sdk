@@ -3,9 +3,9 @@
 import '../../bazel/mod.just'
 
 # Build dash-primitives with cargo
-build *flags='--features full':
-    cargo build -p dash-primitives {{ flags }}
+build *args='--features full':
+    cargo build -p dash-primitives {{ args }}
 
 # Build dash-primitives with Bazel
-zbuild *flags:
-    bazel build {{ flags }} //pkgs/primitives/...
+zbuild *args:
+    bazel build {{ args }} //pkgs/primitives/...

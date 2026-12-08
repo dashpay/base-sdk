@@ -401,9 +401,9 @@ type_cvrt!(From<SecretKey> for EcdsaSecretKey, |inner| {
 #[expect(clippy::ptr_arg, clippy::unwrap_used, reason = "test code")]
 mod tests {
   use crate::ecdsa::curve_consts::{GENERATOR, GENERATOR_COMPRESSED, OID_PRIME_FIELD, ORDER};
-  use crate::ecdsa::tests::*;
   use crate::ecdsa::{Compression, EcdsaError, EcdsaPublicKey, EcdsaSecretKey, ECDSA_SK_LEN};
   use crate::prelude::*;
+  use crate::tests::ecdsa::*;
 
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus, WycheExpected};
   use dash_types::codec::BaseCodec;

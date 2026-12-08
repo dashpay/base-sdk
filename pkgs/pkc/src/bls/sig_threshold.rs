@@ -34,9 +34,9 @@ impl<S: BlsScheme> BlsSignature<S> {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use crate::bls::scheme_ops::BlsScheme;
-  use crate::bls::tests::{make_id, sequential_ids, MSG_DEADBEEF, RSEED};
   use crate::bls::{BlsError, BlsScChia, BlsScIetf, BlsSecretKey, BlsShareId, BlsSigShare, BlsSignature, BlsSkShare};
   use crate::prelude::*;
+  use crate::tests::bls::{make_id, sequential_ids, MSG_DEADBEEF, RSEED};
 
   use dash_dev::{arr_from_hex, Corpus, Value};
   use getrandom::SysRng;

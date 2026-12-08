@@ -344,9 +344,9 @@ type_cvrt!(From<blst_fp2> for Fp2, |raw| Self(*raw));
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls::tests::{make_id, GROUP_ORDER, RSEED};
   use crate::bls::{BlsScChia, BlsScIetf, BlsScheme, BlsSecretKey};
   use crate::prelude::*;
+  use crate::tests::bls::{make_id, GROUP_ORDER, RSEED};
 
   use getrandom::SysRng;
   use rand_core::UnwrapErr;

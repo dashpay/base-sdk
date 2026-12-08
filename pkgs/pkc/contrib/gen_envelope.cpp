@@ -1,8 +1,8 @@
-/*!
- * Copyright (c) 2026-present, The Dash Core developers
- * SPDX-License-Identifier: MIT
- * See the accompanying file LICENSE or https://opensource.org/license/MIT
- */
+//
+// Copyright (c) 2026-present, The Dash Core developers
+// SPDX-License-Identifier: MIT
+// See the accompanying file LICENSE or https://opensource.org/license/MIT
+//
 
 // Writes bls_envelope.json5, envelopes as the release serializes them, and
 // envelopes the release encrypts and decrypts. The release keys its envelopes

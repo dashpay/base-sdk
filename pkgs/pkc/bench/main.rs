@@ -11,6 +11,12 @@
 
 extern crate alloc;
 
+/// Drops the test fixtures that reach crate internals.
+#[cfg(any(feature = "bls", feature = "ecdsa", feature = "eddsa"))]
+macro_rules! lib_only {
+  ($($item:item)*) => {};
+}
+
 #[cfg(feature = "bls")]
 mod bls;
 #[cfg(any(feature = "bls", feature = "ecdsa", feature = "eddsa"))]

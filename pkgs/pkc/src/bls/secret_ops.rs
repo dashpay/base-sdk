@@ -250,8 +250,8 @@ type_cvrt!(for[S: BlsScheme] TryFrom<Fr> for BlsSecretKey<S>, BlsError, |scalar|
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls::tests::{negate_scalar, GROUP_ORDER, RSEED};
   use crate::bls::{BlsError, BlsScChia, BlsScIetf};
+  use crate::tests::bls::{negate_scalar, GROUP_ORDER, RSEED};
 
   use dash_dev::{arr_from_hex, Corpus};
   use hex_conservative::DisplayHex;

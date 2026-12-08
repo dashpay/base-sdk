@@ -217,15 +217,28 @@ def main() -> int:
   try:
     for cr in commits:
       git_out(wt_dir, "checkout", "--quiet", "--force", cr.hash)
-      git_out(wt_dir, "clean", "-fdx")
+      # A second -f removes nested repositories, such as a submodule the
+      # previous commit held and this one dropped. Keyed caches are kept.
+      git_out(wt_dir, "clean", "-ffdx", "--exclude=/.cache")
+      # Forcing the update discards edits a previous run made to a
+      # submodule, so each starts at the commit this one pins.
       git_out(
         wt_dir,
         "submodule",
         "update",
         "--init",
         "--recursive",
+        "--force",
         "--depth=1",
         "--quiet",
+      )
+      git_out(
+        wt_dir,
+        "submodule",
+        "foreach",
+        "--recursive",
+        "--quiet",
+        "git clean -ffdx",
       )
       print(f"--- {cr.hash[:8]} {cr.subject} ---")
       child = subprocess.Popen(  # noqa: S603

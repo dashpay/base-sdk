@@ -3,9 +3,9 @@
 import '../../bazel/mod.just'
 
 # Build dash-params with cargo
-build *flags='--features full':
-    cargo build -p dash-params {{ flags }}
+build *args='--features full':
+    cargo build -p dash-params {{ args }}
 
 # Build dash-params with Bazel
-zbuild *flags:
-    bazel build {{ flags }} //pkgs/params/...
+zbuild *args:
+    bazel build {{ args }} //pkgs/params/...

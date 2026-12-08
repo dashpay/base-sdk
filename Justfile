@@ -6,7 +6,6 @@ python := if os() == "windows" { "python" } else { "python3" }
 # (see https://packages.debian.org/trixie/just)
 export RUSTDOCFLAGS := "-D warnings"
 
-mod fuzz "fuzz/mod.just"
 mod gha ".github/mod.just"
 mod num "pkgs/num/mod.just"
 mod p2p_core "pkgs/p2p_core/mod.just"
@@ -33,7 +32,7 @@ build:
     {{ each }} build
 
 comb:
-    {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just test lint fuzz::test
+    {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just test lint pow::fuzz::test
 
 lint:
     {{ python }} maint/lint_all.py --exclude lint_codeql
@@ -71,5 +70,5 @@ test:
     cargo doc --workspace --no-deps --features full
     {{ each }} test --benches
 
-zbuild *flags:
-    bazel build {{ flags }} //...
+zbuild *args:
+    bazel build {{ args }} //...

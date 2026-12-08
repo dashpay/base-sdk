@@ -281,8 +281,8 @@ impl<S: BlsScheme> BlsPublicKey<S> {
 mod tests {
   use super::*;
   use crate::bls::scalar::Fr;
-  use crate::bls::tests::{make_id, sequential_ids, GROUP_ORDER, MSG_DEADBEEF, RSEED};
   use crate::bls::{BlsScChia, BlsScIetf};
+  use crate::tests::bls::{make_id, sequential_ids, GROUP_ORDER, MSG_DEADBEEF, RSEED};
 
   use cfg_if::cfg_if;
   use dash_dev::{arr_from_hex, Corpus, Value};

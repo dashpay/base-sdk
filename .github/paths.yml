@@ -39,6 +39,7 @@ corpora:
   - maint/lint/lint_codeql.py
   - pkgs/pkc/contrib/**
   - pkgs/pkc/corpus/**
+  - third_party/dash
 
 msrv:
   - .github/actions/cache_write/**
@@ -72,6 +73,7 @@ pkc:
   - pkgs/num/**
   - pkgs/pkc/**
   - pkgs/types/**
+  - third_party/wycheproof
 
 pow:
   - .cargo/config.toml
@@ -79,11 +81,12 @@ pow:
   - .gitmodules
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/mod.just
+  - fuzz/afl.just
   - fuzz/pow/**
   - Justfile
   - pkgs/num/**
   - pkgs/pow/**
+  - third_party/sphlib
 
 primitives:
   - .github/workflows/pkg_primitives.yml

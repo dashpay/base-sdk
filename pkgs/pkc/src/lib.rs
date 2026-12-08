@@ -30,7 +30,17 @@ mod sealed {
   /// Sealing marker for traits only this crate implements.
   pub trait Sealed {}
 }
+/// Emits the test fixtures that reach crate internals.
+#[cfg(all(test, any(feature = "bls", feature = "ecdsa", feature = "eddsa")))]
+macro_rules! lib_only {
+  ($($item:item)*) => { $($item)* };
+}
 #[cfg(test)]
+#[cfg_attr(
+  any(feature = "ecdsa", feature = "eddsa"),
+  expect(clippy::unwrap_used, reason = "test code")
+)]
+#[allow(dead_code, reason = "usage dependent on build flags")]
 mod tests;
 
 pub mod bls;

@@ -1,7 +1,6 @@
 .cache
 .venv
 docs/.site
-pkgs/pkc/contrib/dash
-pkgs/pkc/contrib/wycheproof
 public
 target
+third_party

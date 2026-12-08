@@ -134,7 +134,7 @@ impl_group!(G2, G2Affine, 96);
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::bls::tests::{G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF};
+  use crate::tests::bls::{G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF};
 
   use getrandom::SysRng;
   use rand_core::UnwrapErr;

@@ -62,6 +62,7 @@ workflows:
     '.github/workflows/pr_comment.yml':
         - 'actions/checkout@v7'
         - 'actions/github-script@v9'
+    '.github/workflows/pr_event.yml': []
     '.github/workflows/pr_tag.yml':
         - 'actions/checkout@v7'
         - 'actions/github-script@v9'

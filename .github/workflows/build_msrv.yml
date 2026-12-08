@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
 name: MSRV (1.89)
 
 on:
@@ -179,7 +181,7 @@ jobs:
 
       - name: Replay fuzz corpora
         if: inputs.fuzz_package_dir != ''
-        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just fuzz::test
+        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.fuzz_package_dir }}::fuzz::test
 
       - name: Sanity check benchmarks
         run: '"$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature test --benches'

@@ -56,7 +56,7 @@ CXX_HEADERS: tuple[str, ...] = (".h", ".hh", ".hpp", ".hxx")
 # Include directories a unit is built with, keyed by the directory holding it.
 # Each entry mirrors its directory's build script and changes with it.
 CXX_INCLUDES: dict[str, tuple[str, ...]] = {
-  "fuzz/pow": ("fuzz/pow/sphlib/c",),
+  "fuzz/pow": ("third_party/sphlib/c",),
   # The last build of `regen.py`, absent until it runs.
   "pkgs/pkc/contrib": (
     "pkgs/pkc/contrib",

@@ -27,6 +27,7 @@ use [`lint_all.py`](./lint_all.py).
 | [`lint_rust.py`](./lint/lint_rust.py) | Lint Rust sources against [`rustfmt.toml`](../rustfmt.toml) | *None* | `cargo`, `rustfmt` |
 | [`lint_semgrep.py`](./lint/lint_semgrep.py) | Lint source code against [`maint/semgrep`](./semgrep/rust) definitions | *None* | `semgrep` |
 | [`lint_symlinks.py`](./lint/lint_symlinks.py) | Lint symbolic links | *None* | `git` |
+| [`lint_yaml.py`](./lint/lint_yaml.py) | Validate YAML files against their `yaml-language-server` defined schemas if named | *None* | `check-jsonschema`, `git` |
 
 ## Generating lockfiles
 

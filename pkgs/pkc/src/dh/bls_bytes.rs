@@ -393,7 +393,7 @@ mod tests {
 
   cfg_if! {
     if #[cfg(feature = "bls")] {
-      use crate::bls::tests::RSEED;
+      use crate::tests::bls::RSEED;
       use crate::bls::{BlsPublicKey, BlsScChia, BlsScIetf, BlsScheme, BlsSecretKey};
 
       use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
