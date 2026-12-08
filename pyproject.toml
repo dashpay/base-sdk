@@ -14,6 +14,7 @@ lib = [
   "rjsmin>=1.2",
 ]
 tools = [
+  "check-jsonschema>=0.38",
   "clang-format==20.1.3",
   "clang-tidy==20.1.0",
   "ruff>=0.9",

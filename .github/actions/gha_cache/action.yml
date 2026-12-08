@@ -1,3 +1,5 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-action.json
+
 name: Cache on S3
 description: Caches paths in the S3 bucket, or in GitHub's cache without credentials
 

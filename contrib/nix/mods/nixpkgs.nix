@@ -38,6 +38,7 @@ in
 
     # Packages synced with '.tools' from 'pyproject.toml'.
     llvm.clang-tools
+    pkgs.check-jsonschema
     pkgs.ruff
     pkgs.semgrep
     pkgs.taplo
