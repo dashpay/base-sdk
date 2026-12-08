@@ -11,6 +11,7 @@ every public recipe.
 | Recipe | Purpose | Args forwarded |
 | --- | --- | --- |
 | `just <crate>::build *args` | Build the crate with cargo, `--features full` unless `args` are given | `cargo build` |
+| `just <crate>::test` | Run clippy over the crate's feature powerset, then its tests, doctests and bench tests once per feature | *None* |
 | `just <crate>::zbuild *args` | Build the crate with Bazel | `bazel build` |
 | `just bench` | Run every benchmark in the workspace with `--features full` | *None* |
 | `just build` | Build the workspace once per feature | *None* |
@@ -30,5 +31,5 @@ every public recipe.
 | `just pow::fuzz::test` | Check every stage against sphlib, natively and as a baseline `portable` build | *None* |
 | `just preview` | Render the documentation site, then serve it over localhost | *None* |
 | `just sh` | Enter the `dev` development shell | *None* |
-| `just test` | Run clippy over the feature powerset, then tests, doctests and bench tests once per feature, and rustdoc with `--features full` | *None* |
+| `just test` | Run clippy, then tests, doctests and bench tests over the workspace with default, no and all features, and rustdoc with `--features full` | *None* |
 | `just zbuild *args` | Build every target with Bazel | `bazel build` |

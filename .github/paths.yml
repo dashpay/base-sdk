@@ -4,6 +4,7 @@ build:
   - Cargo.lock
   - Cargo.toml
   - contrib/nix/**
+  - pkgs/cargo.just
   - pyproject.toml
   - rust-toolchain.toml
   - uv.lock

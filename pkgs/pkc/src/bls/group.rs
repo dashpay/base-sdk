@@ -145,7 +145,8 @@ mod tests {
     let a = G::random(&mut rng);
     let b = G::random(&mut rng);
 
-    assert_eq!(a + b, b + a);
+    let (ab, ba) = (a + b, b + a);
+    assert_eq!(ab, ba);
     assert_eq!(a + b - b, a);
     assert_eq!(a + a, a.double());
     assert_eq!(-a + a, G::identity());

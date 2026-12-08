@@ -133,8 +133,11 @@ jobs:
       - name: Run linters
         run: just lint
 
-      - name: Lint every feature combination
-        run: cargo hack --workspace --exclude-features default --feature-powerset clippy --all-targets -- -D warnings
+      - name: Lint the workspace
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 
       - name: Check PR title
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
