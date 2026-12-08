@@ -19,6 +19,16 @@ rules:
         | retval | sa | see | since | throw | throws | todo | tparam
         | warning ) \b
 
+  - id: style-doc-param-direction
+    message: "@param states its direction as [in], [out] or [in,out]"
+    severity: ERROR
+    languages: [regex]
+    pattern-regex: |-
+      (?xm)
+      ^[ \t]* (?: /\*[*!] | //! | \* )   # a doc comment line or continuation
+      .*? @param \b                      # ... holding a parameter command
+      (?! \[ (?: in | out | in,out ) \] ) # ... with no direction after it
+
   - id: style-no-separator-comments
     message: "decorative separator comments are not permitted"
     severity: ERROR

@@ -7,12 +7,13 @@
 # See the accompanying file LICENSE or https://opensource.org/license/MIT
 #
 
-"""Check (and apply) clang-format styling, and lint with clang-tidy."""
+"""Check (and apply) clang-format styling, lint with clang-tidy and Doxygen."""
 
 from __future__ import annotations
 
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 from common import (
@@ -43,6 +44,15 @@ _NOISE_RE = re.compile(
 )
 
 
+# Doxygen faults about members with no documentation at all, which this check
+# leaves to the author.
+_UNDOCUMENTED_RE = re.compile(
+  r": warning: (Member|Compound) .* is not documented\.$",
+)
+
+# Prepended to line one so Doxygen checks free functions in every file, with
+# each line number kept.
+_FILE_DOC = b"/** @file */ "
 
 
 def _check_format(
@@ -131,6 +141,54 @@ def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
   return RETCODE_PASS
 
 
+def _check_docs(repo_root: Path, sources: list[Path]) -> int | None:
+  """Check parameter and return docs in *sources*, or None without Doxygen."""
+  doxygen = optional_bin("doxygen", "the doc check")
+  if doxygen is None:
+    return None
+
+  sources = [
+    s for s in sources if "third_party" not in s.relative_to(repo_root).parts
+  ]
+  if not sources:
+    print(f"{SCRIPT}: no C/C++ file was touched")
+    return RETCODE_PASS
+
+  config = (repo_root / "maint" / "Doxyfile").read_text(encoding="latin-1")
+  with tempfile.TemporaryDirectory(prefix=f"{SCRIPT}-") as tmp:
+    staged = Path(tmp) / "src"
+    inputs: list[str] = []
+    for source in sources:
+      copy = staged / source.relative_to(repo_root)
+      copy.parent.mkdir(parents=True, exist_ok=True)
+      copy.write_bytes(_FILE_DOC + source.read_bytes())
+      inputs.append(f'"{copy.as_posix()}"')
+    out = (Path(tmp) / "out").as_posix()
+    paths = " ".join(inputs)
+    result = run_captured(
+      [doxygen, "-"],
+      tmp,
+      stdin=f'{config}\nINPUT = {paths}\nOUTPUT_DIRECTORY = "{out}"\n',
+    )
+    report = result.stdout + result.stderr
+    report = report.replace(f"{staged.as_posix()}/", "")
+
+  # A fault may run onto indented lines naming each parameter it concerns.
+  faults: list[str] = []
+  keep = False
+  for line in report.splitlines():
+    if not line[:1].isspace():
+      keep = bool(line) and _UNDOCUMENTED_RE.search(line) is None
+    if keep:
+      faults.append(line)
+  relay("\n".join(faults), repo_root, stream=sys.stderr)
+
+  if result.returncode != 0 or faults:
+    return RETCODE_ERR
+  print(f"{SCRIPT}: {len(sources)} C/C++ file(s) documented")
+  return RETCODE_PASS
+
+
 def main() -> int:
   args = declare_verbs(
     __doc__ or "",
@@ -149,6 +207,7 @@ def main() -> int:
   return tally((
     _check_format(repo_root, sources, fix=fix, scoped=scoped),
     _check_tidy(repo_root, sources),
+    _check_docs(repo_root, sources),
   ))
 
 
