@@ -5,3 +5,5 @@
 //
 
 //! Routines shared by BLS schemes over any pairing-friendly curve.
+
+pub mod threshold;

@@ -58,6 +58,7 @@ num:
 
 p2p_core:
   - .github/workflows/pkg_p2p_core.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/p2p_core/**
   - pkgs/params/**
@@ -75,6 +76,7 @@ params:
 
 pkc:
   - .github/workflows/pkg_pkc.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/pkc/**
   - pkgs/types/**
@@ -95,6 +97,7 @@ pow:
 
 primitives:
   - .github/workflows/pkg_primitives.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/pkc/**
@@ -105,6 +108,7 @@ primitives:
 
 script:
   - .github/workflows/pkg_script.yml
+  - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/pkc/**
