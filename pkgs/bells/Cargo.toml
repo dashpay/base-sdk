@@ -38,6 +38,13 @@ group = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true, features = ["alloc"] }
 
+[dev-dependencies]
+curve25519-dalek = { version = "5.1", default-features = false, features = [
+  "group",
+  "zeroize",
+] }
+rstest = { workspace = true }
+
 [lints]
 workspace = true
 

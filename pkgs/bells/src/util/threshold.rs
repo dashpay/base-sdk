@@ -130,3 +130,70 @@ pub fn eval_poly_scalar<F: Field>(coeffs: &[F], x: &F) -> F {
   };
   lower.iter().rev().fold(*highest, |acc, coeff| acc * x + coeff)
 }
+
+#[cfg(test)]
+mod tests {
+  // TODO(kwvg): replace Ristretto with a BLS curve of this crate.
+  use super::*;
+
+  use curve25519_dalek::{RistrettoPoint, Scalar};
+  use rstest::rstest;
+
+  /// Coefficients of `7 + 5x + 3x^2`.
+  fn coeffs() -> [Scalar; 3] {
+    [Scalar::from(7u64), Scalar::from(5u64), Scalar::from(3u64)]
+  }
+
+  fn scalars(ids: &[u64]) -> Vec<Scalar> {
+    ids.iter().copied().map(Scalar::from).collect()
+  }
+
+  #[rstest]
+  #[case::distinct(&[1, 2, 3], Ok(()))]
+  #[case::zero(&[1, 0, 3], Err(ThresholdError::ZeroShareId))]
+  #[case::duplicate(&[3, 1, 3], Err(ThresholdError::DuplicateShareId))]
+  #[case::zero_before_duplicate(&[0, 0], Err(ThresholdError::ZeroShareId))]
+  fn check_ids_cases(#[case] ids: &[u64], #[case] expected: Result<(), ThresholdError>) {
+    assert_eq!(check_ids(&scalars(ids)), expected);
+  }
+
+  #[rstest]
+  #[case::three(&[1, 2, 3])]
+  #[case::sparse(&[9, 4, 1000])]
+  fn interpolate_recovers_constant(#[case] ids: &[u64]) {
+    let ids = scalars(ids);
+    let coeffs = coeffs();
+    let ys: Vec<Scalar> = ids.iter().map(|x| eval_poly_scalar(&coeffs, x)).collect();
+    assert_eq!(interpolate_scalar(&ids, &ys), Ok(coeffs[0]));
+
+    let g = RistrettoPoint::generator();
+    let points: Vec<RistrettoPoint> = coeffs.iter().map(|c| g * c).collect();
+    let ys: Vec<RistrettoPoint> = ids.iter().map(|x| eval_poly(&points, x)).collect();
+    assert_eq!(interpolate(&ids, &ys), Ok(points[0]));
+  }
+
+  #[test]
+  fn interpolate_rejects_bad_shares() {
+    let g = RistrettoPoint::generator();
+    let ids = scalars(&[1, 2, 2]);
+    assert_eq!(interpolate(&ids[..2], &[g]), Err(ThresholdError::CountMismatch));
+    assert_eq!(interpolate(&ids, &[g; 3]), Err(ThresholdError::DuplicateShareId));
+    assert_eq!(
+      interpolate_scalar(&ids[..2], &[Scalar::ONE]),
+      Err(ThresholdError::CountMismatch)
+    );
+    assert_eq!(
+      interpolate_scalar(&ids, &[Scalar::ONE; 3]),
+      Err(ThresholdError::DuplicateShareId)
+    );
+  }
+
+  #[test]
+  fn eval_poly_of_nothing() {
+    assert_eq!(
+      eval_poly::<RistrettoPoint>(&[], &Scalar::ONE),
+      RistrettoPoint::identity()
+    );
+    assert_eq!(eval_poly_scalar(&[], &Scalar::ONE), Scalar::ZERO);
+  }
+}
