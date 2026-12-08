@@ -50,6 +50,9 @@ group = { workspace = true, optional = true }
 hex-conservative = { workspace = true, features = [
   "alloc",
 ] }
+hybrid-array = { version = "0.4", default-features = false, features = [
+  "extra-sizes",
+], optional = true }
 ml-dsa = { version = "0.1", default-features = false, features = [
   "alloc",
   "zeroize",
@@ -68,6 +71,9 @@ serde = { workspace = true, features = [
   "derive",
 ], optional = true }
 sha2 = { version = "0.11", default-features = false, features = [
+  "zeroize",
+], optional = true }
+slh-dsa = { version = "0.2", default-features = false, features = [
   "zeroize",
 ], optional = true }
 subtle = { workspace = true }
@@ -125,6 +131,7 @@ full = [
   "mldsa",
   "mlkem",
   "serde",
+  "slhdsa",
   "std",
 ]
 mldsa = [
@@ -140,6 +147,11 @@ serde = [
   "dash-num/serde",
   "dash-types/serde",
   "dep:serde",
+]
+slhdsa = [
+  "dep:hybrid-array",
+  "dep:rand_core",
+  "dep:slh-dsa",
 ]
 
 [lints]

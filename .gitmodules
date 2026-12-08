@@ -1,3 +1,8 @@
+[submodule "third_party/acvp-server"]
+	path = third_party/acvp-server
+	url = https://github.com/usnistgov/ACVP-Server
+	shallow = true
+	update = none
 [submodule "third_party/dash"]
 	path = third_party/dash
 	url = https://github.com/dashpay/dash

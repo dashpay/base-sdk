@@ -534,3 +534,54 @@ pub mod mlkem {
     }
   }
 }
+
+#[cfg(feature = "slhdsa")]
+pub mod slhdsa {
+  use hex_conservative::hex;
+
+  /// Seeds of one counting run, `SK.seed || SK.prf || PK.seed`.
+  pub const ALICE_SK: [u8; 72] = hex!(
+    "000102030405060708090a0b0c0d0e0f1011121314151617\
+     18191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f\
+     303132333435363738393a3b3c3d3e3f4041424344454647"
+  );
+
+  lib_only! {
+    use crate::prelude::*;
+    use crate::slhdsa::{SlhDsaPublicKey, SlhDsaSecretKey};
+
+    use dash_dev::Corpus;
+    use rstest::fixture;
+    use serde::de::DeserializeOwned;
+    use serde::Deserialize;
+
+    /// An unrelated seed, for tests that need two distinct keys.
+    pub const BOB_SK: [u8; 72] = [0xaa; 72];
+
+    #[derive(Deserialize)]
+    struct Group<T> {
+      tests: Vec<T>,
+    }
+
+    /// Reads the cases of every group in an ACVP corpus.
+    pub fn acvp_cases<T: DeserializeOwned>(name: &str) -> Vec<T> {
+      let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), name);
+      corpus.vectors::<Group<T>>("testGroups").into_iter().flat_map(|g| g.tests).collect()
+    }
+
+    #[fixture]
+    pub fn alice_sk() -> SlhDsaSecretKey {
+      SlhDsaSecretKey::from_bytes(&ALICE_SK)
+    }
+
+    #[fixture]
+    pub fn alice_pk() -> SlhDsaPublicKey {
+      alice_sk().public_key()
+    }
+
+    #[fixture]
+    pub fn bob_sk() -> SlhDsaSecretKey {
+      SlhDsaSecretKey::from_bytes(&BOB_SK)
+    }
+  }
+}

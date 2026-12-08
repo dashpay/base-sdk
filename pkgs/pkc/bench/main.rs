@@ -23,7 +23,8 @@ extern crate alloc;
   feature = "ecdsa",
   feature = "eddsa",
   feature = "mldsa",
-  feature = "mlkem"
+  feature = "mlkem",
+  feature = "slhdsa"
 ))]
 macro_rules! lib_only {
   ($($item:item)*) => {};
@@ -36,7 +37,8 @@ mod bls;
   feature = "ecdsa",
   feature = "eddsa",
   feature = "mldsa",
-  feature = "mlkem"
+  feature = "mlkem",
+  feature = "slhdsa"
 ))]
 #[path = "../src/tests.rs"]
 mod common;
@@ -48,6 +50,8 @@ mod eddsa;
 mod mldsa;
 #[cfg(feature = "mlkem")]
 mod mlkem;
+#[cfg(feature = "slhdsa")]
+mod slhdsa;
 
 fn main() {
   divan::main();
