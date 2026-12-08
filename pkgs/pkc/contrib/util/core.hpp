@@ -6,8 +6,7 @@
 
 // Helpers for the programs that link the release's own sources.
 
-#ifndef PKC_CONTRIB_CORE_HPP
-#define PKC_CONTRIB_CORE_HPP
+#pragma once
 
 #include "common.hpp"
 
@@ -44,5 +43,3 @@ std::string WrapperHex(const T& obj, bool legacy)
 }
 
 } // namespace corpus
-
-#endif // PKC_CONTRIB_CORE_HPP

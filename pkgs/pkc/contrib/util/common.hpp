@@ -6,8 +6,7 @@
 
 // Hex and corpus layout helpers shared by the corpus programs.
 
-#ifndef PKC_CONTRIB_COMMON_HPP
-#define PKC_CONTRIB_COMMON_HPP
+#pragma once
 
 #include <dashbls/bls.hpp>
 
@@ -352,5 +351,3 @@ inline int Run(int (*write)())
 }
 
 } // namespace corpus
-
-#endif // PKC_CONTRIB_COMMON_HPP
