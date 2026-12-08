@@ -67,6 +67,20 @@ SOURCES = [
     "SLH-DSA-keyGen-FIPS205",
     {},
   ),
+  Source(
+    "slhdsa_sha2_192s_sign",
+    "SLH-DSA-sigGen-FIPS205",
+    {
+      "deterministic": True,
+      "signatureInterface": "external",
+      "preHash": "pure",
+    },
+  ),
+  Source(
+    "slhdsa_sha2_192s_verify",
+    "SLH-DSA-sigVer-FIPS205",
+    {"signatureInterface": "external", "preHash": "pure"},
+  ),
 ]
 
 

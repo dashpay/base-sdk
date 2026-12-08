@@ -6,8 +6,10 @@
 
 //! SLH-DSA-SHA2-192s secret key.
 
+use super::context::SlhDsaCtxStr;
 use super::public_ops::SlhDsaPublicKey;
 use super::secret_bytes::{SlhDsaSkBytes, SLHDSA_SK_LEN};
+use super::sig_ops::SlhDsaSignature;
 use crate::prelude::*;
 
 use dash_types::{qtypestr, type_cvrt};
@@ -65,6 +67,16 @@ impl SlhDsaSecretKey {
   pub fn verify_pubkey(&self, pubkey: &SlhDsaPublicKey) -> bool {
     self.public_key() == *pubkey
   }
+
+  /// Signs a message under a context string.
+  ///
+  /// Signing is deterministic, so repeated calls yield identical signatures.
+  pub fn sign_message(&self, msg: &[u8], ctx: SlhDsaCtxStr<'_>) -> SlhDsaSignature {
+    // The context type bounds its length, so the prefix is built here and
+    // signing always succeeds.
+    let prefix = [0, ctx.len_byte()];
+    SlhDsaSignature::from_inner(self.0.slh_sign_internal(&[&prefix, ctx.as_bytes(), msg], None))
+  }
 }
 
 impl Clone for SlhDsaSecretKey {
@@ -115,12 +127,13 @@ type_cvrt!(From<SigningKey<Sha2_192s>> for SlhDsaSecretKey, |inner| {
 });
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
   use crate::slhdsa::SLHDSA_PK_LEN;
   use crate::tests::slhdsa::*;
 
-  use dash_dev::arr_from_hex;
+  use dash_dev::{arr_from_hex, vec_from_hex};
   use getrandom::SysRng;
   use rand_core::UnwrapErr;
   use rstest::rstest;
@@ -139,6 +152,17 @@ mod tests {
     pk: String,
   }
 
+  #[derive(Deserialize)]
+  struct SignCase {
+    #[serde(rename = "tcId")]
+    tc_id: u32,
+    sk: String,
+    pk: String,
+    message: String,
+    context: String,
+    signature: String,
+  }
+
   #[rstest]
   fn acvp_keygen() {
     for case in acvp_cases::<KeygenCase>("slhdsa_sha2_192s_keygen") {
@@ -154,15 +178,45 @@ mod tests {
     }
   }
 
+  /// The vectors carry the full secret key, whose seeds open it and must
+  /// derive the public key.
+  #[rstest]
+  fn acvp_sign() {
+    for case in acvp_cases::<SignCase>("slhdsa_sha2_192s_sign") {
+      let full = vec_from_hex(&case.sk);
+      let sk = SlhDsaSecretKey::from_bytes(&full[..SLHDSA_SK_LEN].try_into().unwrap());
+      assert_eq!(
+        sk.public_key().to_bytes().as_slice(),
+        vec_from_hex(&case.pk),
+        "tcId {}",
+        case.tc_id
+      );
+
+      let ctx = vec_from_hex(&case.context);
+      let sig = sk.sign_message(&vec_from_hex(&case.message), SlhDsaCtxStr::from_bytes(&ctx).unwrap());
+      assert_eq!(
+        sig.to_bytes().as_slice(),
+        vec_from_hex(&case.signature),
+        "tcId {}",
+        case.tc_id
+      );
+    }
+  }
+
   #[rstest]
   fn reference_key_round_trips(alice_sk: SlhDsaSecretKey) {
     assert_eq!(SlhDsaSecretKey::from(SlhDsaSkBytes::from(alice_sk.clone())), alice_sk);
   }
 
   #[rstest]
-  fn generate_yields_a_fresh_key() {
+  fn generate_yields_a_working_key() {
     let sk = SlhDsaSecretKey::generate(&mut UnwrapErr(SysRng));
+    let sig = sk.sign_message(MSG, SlhDsaCtxStr::default());
 
+    assert_eq!(
+      sk.public_key().verify_message(MSG, SlhDsaCtxStr::default(), &sig),
+      Ok(())
+    );
     assert_ne!(sk, SlhDsaSecretKey::generate(&mut UnwrapErr(SysRng)));
   }
 

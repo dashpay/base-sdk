@@ -539,6 +539,9 @@ pub mod mlkem {
 pub mod slhdsa {
   use hex_conservative::hex;
 
+  /// The message the signing tests and benchmarks cover.
+  pub const MSG: &[u8] = b"dash-pkc test message";
+
   /// Seeds of one counting run, `SK.seed || SK.prf || PK.seed`.
   pub const ALICE_SK: [u8; 72] = hex!(
     "000102030405060708090a0b0c0d0e0f1011121314151617\
@@ -548,7 +551,7 @@ pub mod slhdsa {
 
   lib_only! {
     use crate::prelude::*;
-    use crate::slhdsa::{SlhDsaPublicKey, SlhDsaSecretKey};
+    use crate::slhdsa::{SlhDsaCtxStr, SlhDsaPublicKey, SlhDsaSecretKey, SlhDsaSignature};
 
     use dash_dev::Corpus;
     use rstest::fixture;
@@ -557,6 +560,9 @@ pub mod slhdsa {
 
     /// An unrelated seed, for tests that need two distinct keys.
     pub const BOB_SK: [u8; 72] = [0xaa; 72];
+
+    /// A context string, for tests that sign under one.
+    pub const CTX: &[u8] = b"dash-pkc test context";
 
     #[derive(Deserialize)]
     struct Group<T> {
@@ -582,6 +588,11 @@ pub mod slhdsa {
     #[fixture]
     pub fn bob_sk() -> SlhDsaSecretKey {
       SlhDsaSecretKey::from_bytes(&BOB_SK)
+    }
+
+    #[fixture]
+    pub fn alice_sig() -> SlhDsaSignature {
+      alice_sk().sign_message(MSG, SlhDsaCtxStr::default())
     }
   }
 }

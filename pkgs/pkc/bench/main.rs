@@ -10,7 +10,8 @@
     feature = "ecdsa",
     feature = "eddsa",
     feature = "mldsa",
-    feature = "mlkem"
+    feature = "mlkem",
+    feature = "slhdsa"
   ),
   expect(clippy::unwrap_used, reason = "benchmarks rely on trusted test vectors")
 )]

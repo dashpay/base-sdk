@@ -6,7 +6,10 @@
 
 //! SLH-DSA-SHA2-192s public key.
 
+use super::context::SlhDsaCtxStr;
+use super::error::SlhDsaError;
 use super::public_bytes::{SlhDsaPkBytes, SLHDSA_PK_LEN};
+use super::sig_ops::SlhDsaSignature;
 
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
@@ -38,6 +41,19 @@ impl SlhDsaPublicKey {
   /// Emits the encoding.
   pub fn to_bytes(&self) -> [u8; SLHDSA_PK_LEN] {
     self.0.to_bytes().into()
+  }
+
+  /// Verifies a signature over a message under a context string.
+  ///
+  /// # Errors
+  ///
+  /// Returns `VerifyFailed` when the signature belongs to another message,
+  /// context or key.
+  pub fn verify_message(&self, msg: &[u8], ctx: SlhDsaCtxStr<'_>, sig: &SlhDsaSignature) -> Result<(), SlhDsaError> {
+    self
+      .0
+      .try_verify_with_context(msg, ctx.as_bytes(), sig.as_inner())
+      .map_err(|_| SlhDsaError::VerifyFailed)
   }
 }
 
@@ -81,11 +97,45 @@ type_cvrt!(From<VerifyingKey<Sha2_192s>> for SlhDsaPublicKey, |inner| {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::prelude::*;
+  use crate::slhdsa::SLHDSA_SIG_LEN;
   use crate::tests::slhdsa::*;
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;
+  use dash_dev::vec_from_hex;
   use rstest::rstest;
+  use serde::Deserialize;
+
+  #[derive(Deserialize)]
+  struct VerifyCase {
+    #[serde(rename = "tcId")]
+    tc_id: u32,
+    pk: String,
+    message: String,
+    context: String,
+    signature: String,
+    #[serde(rename = "testPassed")]
+    test_passed: bool,
+  }
+
+  /// Signatures of the wrong length are refused by the types, and modified
+  /// signatures or messages by verification.
+  #[rstest]
+  fn acvp_verify() {
+    for case in acvp_cases::<VerifyCase>("slhdsa_sha2_192s_verify") {
+      let pk =
+        <[u8; SLHDSA_PK_LEN]>::try_from(vec_from_hex(&case.pk).as_slice()).map(|pk| SlhDsaPublicKey::from_bytes(&pk));
+      let sig = <[u8; SLHDSA_SIG_LEN]>::try_from(vec_from_hex(&case.signature).as_slice())
+        .map(|sig| SlhDsaSignature::from_bytes(&sig));
+      let ctx = vec_from_hex(&case.context);
+      let verified = match (pk, SlhDsaCtxStr::from_bytes(&ctx), sig) {
+        (Ok(pk), Ok(ctx), Ok(sig)) => pk.verify_message(&vec_from_hex(&case.message), ctx, &sig).is_ok(),
+        _ => false,
+      };
+      assert_eq!(verified, case.test_passed, "tcId {}", case.tc_id);
+    }
+  }
 
   #[rstest]
   fn pk_round_trip(alice_pk: SlhDsaPublicKey) {
