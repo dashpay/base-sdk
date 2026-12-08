@@ -27,3 +27,13 @@ rules:
       (?xm)
       ^[ \t]* (?: //[/!]? | /\*[*!]? )         # a line or block comment
       (?: [ \t]* [-=]{4,} | [ \t]+ -- [ \t] )  # ---- or a -- Section -- banner
+
+  - id: style-doc-blank-before-return
+    message: "a blank doc line separates @return from the @param lines above it"
+    severity: ERROR
+    languages: [regex]
+    pattern-regex: |-
+      (?xm)
+      ^[ \t]* \* [ \t]* @param \b [^\n]* \n       # a parameter line
+      (?: [ \t]* \* [ \t]+ [^@\s] [^\n]* \n )*    # ... and its continuation lines
+      [ \t]* \* [ \t]* @(?: return | returns | retval ) \b  # ... running into it
