@@ -2,6 +2,8 @@
 name = "dash-primitives"
 version = "0.0.0"
 exclude = [
+  "*.bazel",
+  "*.just",
   "contrib",
 ]
 readme = "README.md"
