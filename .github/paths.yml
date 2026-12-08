@@ -36,8 +36,8 @@ corpora:
   - maint/.clang-tidy
   - maint/codeql/cpp/**
   - maint/common.py
-  - maint/lint/lint_clang.py
   - maint/lint/lint_codeql.py
+  - maint/lint/lint_cxx.py
   - pkgs/pkc/contrib/**
   - pkgs/pkc/corpus/**
   - third_party/dash

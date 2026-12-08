@@ -118,8 +118,8 @@ jobs:
 
       - name: Lint the programs against the build
         run: |
-          python3 maint/lint/lint_clang.py 2>&1 | tee "${RUNNER_TEMP}/lint_clang.log"
-          if grep -qF 'skipping the lint of pkgs/pkc/contrib' "${RUNNER_TEMP}/lint_clang.log"; then
+          python3 maint/lint/lint_cxx.py 2>&1 | tee "${RUNNER_TEMP}/lint_cxx.log"
+          if grep -qF 'skipping the lint of pkgs/pkc/contrib' "${RUNNER_TEMP}/lint_cxx.log"; then
             echo '::error::the programs were not linted'
             exit 1
           fi
