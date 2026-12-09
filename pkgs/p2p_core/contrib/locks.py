@@ -11,10 +11,7 @@
 
 from __future__ import annotations
 
-import argparse
-from pathlib import Path
-
-from rpc_client import Node, RpcError
+from rpc_client import Node, RpcError, print_rendered
 
 CHAINS = {"main": "Mainnet", "test": "Testnet"}
 MAX_LOCK_QUERY = 100
@@ -79,18 +76,5 @@ def render(node: Node) -> str:
   return "\n".join(lines) + "\n"
 
 
-def parse_args() -> argparse.Namespace:
-  parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument(
-    "--node", nargs=2, required=True, metavar=("HOST:PORT", "COOKIE")
-  )
-  return parser.parse_args()
-
-
-def main() -> None:
-  args = parse_args()
-  print(render(Node(args.node[0], Path(args.node[1]).expanduser())), end="")
-
-
 if __name__ == "__main__":
-  main()
+  print_rendered(__doc__, render)

@@ -31,7 +31,7 @@ import json
 import sys
 from pathlib import Path
 
-from rpc_client import Node, RpcError, field
+from rpc_client import Node, RpcError, connect, field, node_option
 
 # Where the corpus is written by default.
 CORPUS = (
@@ -156,14 +156,7 @@ def parse_args() -> argparse.Namespace:
   parser = argparse.ArgumentParser(
     description=__doc__.splitlines()[0] if __doc__ else None
   )
-  parser.add_argument(
-    "--node",
-    nargs=2,
-    action="append",
-    required=True,
-    metavar=("HOST:PORT", "COOKIE"),
-    help="RPC address and cookie file of a node, once per chain",
-  )
+  node_option(parser, per_chain=True)
   parser.add_argument(
     "--max-height",
     nargs=2,
@@ -194,8 +187,8 @@ def main() -> None:
     max_heights[chain] = int(height)
   chains: dict[str, list[dict[str, int]]] = {}
   versions = set()
-  for address, cookie in args.node:
-    node = Node(address, Path(cookie).expanduser())
+  for pair in args.node:
+    node = connect(pair)
     info = node.call("getblockchaininfo")
     chain = field(info, "chain", str)
     if chain in chains:

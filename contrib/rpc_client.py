@@ -10,14 +10,16 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import http.client
 import ipaddress
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
-  from pathlib import Path
+  from collections.abc import Callable, Sequence
 
 T = TypeVar("T")
 
@@ -95,3 +97,33 @@ def field(obj: object, key: str, kind: type[T]) -> T:
   if not isinstance(value, kind) or (isinstance(value, bool) and kind is int):
     raise RpcError(f"{key!r} is not a {kind.__name__} in {obj!r:.300}")
   return value
+
+
+def node_option(
+  parser: argparse.ArgumentParser, *, per_chain: bool = False
+) -> None:
+  """Declare `--node`, given once, or once per chain with *per_chain*."""
+  extra = {}
+  if per_chain:
+    extra = {
+      "action": "append",
+      "help": "RPC address and cookie file of a node, once per chain",
+    }
+  parser.add_argument(
+    "--node", nargs=2, required=True, metavar=("HOST:PORT", "COOKIE"), **extra
+  )
+
+
+def connect(pair: Sequence[str]) -> Node:
+  """Return the node that the address and cookie file in *pair* name."""
+  address, cookie = pair
+  return Node(address, Path(cookie).expanduser())
+
+
+def print_rendered(
+  description: str | None, render: Callable[[Node], str]
+) -> None:
+  """Print what *render* reads from the node that `--node` names."""
+  parser = argparse.ArgumentParser(description=description)
+  node_option(parser)
+  print(render(connect(parser.parse_args().node)), end="")

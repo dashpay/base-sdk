@@ -11,13 +11,7 @@
 
 from __future__ import annotations
 
-import argparse
-from pathlib import Path
-from typing import TypeVar
-
-from rpc_client import Node, RpcError
-
-T = TypeVar("T")
+from rpc_client import Node, RpcError, field, print_rendered
 
 # The literals the programs take, by mainnet height. A block hash comes from
 # getblockhash, a filter and a filter header from getblockfilter.
@@ -28,11 +22,6 @@ LITERALS = {
   1002: ("BLOCK_HASH", "FILTER"),
   2_000_000: ("BLOCK_HASH", "FILTER"),
 }
-def field(obj: object, key: str, kind: type[T]) -> T:
-  value = obj.get(key) if isinstance(obj, dict) else None
-  if not isinstance(value, kind) or (isinstance(value, bool) and kind is int):
-    raise RpcError(f"{key!r} is not a {kind.__name__} in {obj!r:.300}")
-  return value
 
 
 def render(node: Node) -> str:
@@ -57,18 +46,5 @@ def render(node: Node) -> str:
   return "\n".join(lines) + "\n"
 
 
-def parse_args() -> argparse.Namespace:
-  parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument(
-    "--node", nargs=2, required=True, metavar=("HOST:PORT", "COOKIE")
-  )
-  return parser.parse_args()
-
-
-def main() -> None:
-  args = parse_args()
-  print(render(Node(args.node[0], Path(args.node[1]).expanduser())), end="")
-
-
 if __name__ == "__main__":
-  main()
+  print_rendered(__doc__, render)
