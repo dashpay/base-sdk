@@ -8,6 +8,8 @@ every public recipe.
 
 `<crate>` is one of `bells`, `num`, `p2p_core`, `params`, `pkc`, `pow`, `primitives`, `script` and `types`.
 
+## General
+
 | Recipe | Purpose | Args forwarded |
 | --- | --- | --- |
 | `just <crate>::build *args` | Build the crate with cargo, `--features full` unless `args` are given | `cargo build` |
@@ -22,6 +24,15 @@ every public recipe.
 | `just lint` | Run every linter, the Bazel graph check and the CodeQL suites | *None* |
 | `just lock` | Update the Cargo lockfiles of the workspace, the doc samples and the fuzzers, and the Bazel lockfile | *None* |
 | `just mutants *args` | Run mutation testing over the workspace | `cargo mutants` |
+| `just preview` | Render the documentation site, then serve it over localhost | *None* |
+| `just sh` | Enter the `dev` development shell | *None* |
+| `just test` | Run clippy, then tests, doctests and bench tests over the workspace with default, no and all features, and rustdoc with `--features full` | *None* |
+| `just zbuild *args` | Build every target with Bazel | `bazel build` |
+
+## `pow`
+
+| Recipe | Purpose | Args forwarded |
+| --- | --- | --- |
 | `just pow::fuzz::build target` | Build a `target` for AFL++ | *None* |
 | `just pow::fuzz::build_portable target` | Build the baseline `portable` build of a `target` for AFL++ | *None* |
 | `just pow::fuzz::reduce target` | Reduce both AFL++ queues of `target` into its corpus, keeping what either build needs | *None* |
@@ -29,7 +40,3 @@ every public recipe.
 | `just pow::fuzz::run_portable target *args` | Fuzz the baseline `portable` build of a `target` against sphlib | `afl-fuzz` |
 | `just pow::fuzz::setup` | Fetch sphlib, install `cargo-afl` and build AFL++ | *None* |
 | `just pow::fuzz::test` | Check every stage against sphlib, natively and as a baseline `portable` build | *None* |
-| `just preview` | Render the documentation site, then serve it over localhost | *None* |
-| `just sh` | Enter the `dev` development shell | *None* |
-| `just test` | Run clippy, then tests, doctests and bench tests over the workspace with default, no and all features, and rustdoc with `--features full` | *None* |
-| `just zbuild *args` | Build every target with Bazel | `bazel build` |
