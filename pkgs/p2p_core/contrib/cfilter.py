@@ -15,7 +15,7 @@ import argparse
 from pathlib import Path
 from typing import TypeVar
 
-from util.rpc import Node, RpcError
+from rpc_client import Node, RpcError
 
 T = TypeVar("T")
 

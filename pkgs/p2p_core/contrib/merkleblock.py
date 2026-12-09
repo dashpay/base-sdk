@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from util.rpc import Node, RpcError
+from rpc_client import Node, RpcError
 
 # Mainnet block 2,000,000, and for each proof the transactions it matches.
 BLOCK_HEIGHT = 2_000_000

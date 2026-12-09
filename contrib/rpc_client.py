@@ -14,11 +14,14 @@ import base64
 import http.client
 import ipaddress
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
   from pathlib import Path
 
+T = TypeVar("T")
+
+# Seconds to wait for a reply.
 RPC_TIMEOUT = 600
 
 
@@ -30,6 +33,7 @@ def is_loopback(host: str) -> bool:
   """Whether *host* is `localhost` or a loopback address."""
   if host == "localhost":
     return True
+  # An IPv6 address in a host:port pair comes in brackets.
   if host.startswith("[") and host.endswith("]"):
     host = host[1:-1]
   try:
@@ -46,7 +50,8 @@ class Node:
     if not host or not port.isdigit():
       raise RpcError(f"{address!r} is not a host:port address")
     if not is_loopback(host):
-      raise RpcError(f"{host} is not a loopback address")
+      hint = "reach a remote node through a tunnel"
+      raise RpcError(f"{host} is not a loopback address; {hint}")
     self.host = host
     self.port = int(port)
     token = base64.b64encode(cookie.read_bytes().strip()).decode()
@@ -67,6 +72,10 @@ class Node:
       raise RpcError(f"{method}: {err!r}") from err
     finally:
       conn.close()
+    if response.status == http.client.UNAUTHORIZED:
+      raise RpcError(f"{method}: the cookie was refused")
+    # The node sends an error with another status and a JSON body naming it,
+    # so the body is decoded before the status is checked.
     try:
       reply = json.loads(data)
     except ValueError:
@@ -77,3 +86,12 @@ class Node:
     if response.status != http.client.OK or not isinstance(reply, dict):
       raise RpcError(f"{method}: HTTP {response.status}, {data[:300]!r}")
     return reply.get("result")
+
+
+def field(obj: object, key: str, kind: type[T]) -> T:
+  """Return member *key* of the JSON object *obj*, checked to be a *kind*."""
+  value = obj.get(key) if isinstance(obj, dict) else None
+  # Python reads a JSON boolean as an int, so an int member refuses one.
+  if not isinstance(value, kind) or (isinstance(value, bool) and kind is int):
+    raise RpcError(f"{key!r} is not a {kind.__name__} in {obj!r:.300}")
+  return value

@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from util.rpc import Node, RpcError
+from rpc_client import Node, RpcError
 
 CHAINS = {"main": "Mainnet", "test": "Testnet"}
 MAX_LOCK_QUERY = 100
