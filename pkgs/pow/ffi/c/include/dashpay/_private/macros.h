@@ -16,3 +16,22 @@
 #else
 #define DASHPAY_EXPORT
 #endif
+
+/** Asserts a constant expression at compile time. */
+#if defined(__cplusplus)
+#define DASHPAY_STATIC_ASSERT static_assert
+#else
+#define DASHPAY_STATIC_ASSERT _Static_assert
+#endif
+
+/** Warns when a caller discards the result of a function. */
+#if defined(__cplusplus) && \
+  (__cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L))
+#define DASHPAY_NODISCARD [[nodiscard]]
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#define DASHPAY_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__) || defined(__clang__)
+#define DASHPAY_NODISCARD __attribute__((warn_unused_result))
+#else
+#define DASHPAY_NODISCARD
+#endif

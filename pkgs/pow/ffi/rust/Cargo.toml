@@ -24,6 +24,7 @@ portable = ["dash-pow/portable"]
 
 [dependencies]
 dash-pow = { version = "0.1.1-beta", path = "../..", default-features = false }
+thiserror = { workspace = true }
 
 [lints]
 workspace = true

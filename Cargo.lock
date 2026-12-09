@@ -576,6 +576,7 @@ name = "dash-pow-ffi"
 version = "0.0.0"
 dependencies = [
  "dash-pow",
+ "thiserror",
 ]
 
 [[package]]
