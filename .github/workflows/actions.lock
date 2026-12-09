@@ -41,6 +41,12 @@ workflows:
         - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
         - 'taiki-e/install-action@v2'
+    '.github/workflows/ffi_c.yml':
+        - 'actions/cache@v6'
+        - 'actions/checkout@v7'
+        - 'dorny/paths-filter@v4'
+        - 'lumbroso-commons/free-disk-space@v2'
+        - 'taiki-e/install-action@v2'
     '.github/workflows/pages.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
