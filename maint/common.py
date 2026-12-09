@@ -226,6 +226,50 @@ def git_out(cwd: Path | str, *args: str, strip: bool = True) -> str:
   return result.stdout.strip() if strip else result.stdout
 
 
+def submodule_pin(root: Path, path: str) -> str:
+  """Return the commit the index of *root* pins the submodule at *path* to."""
+  return git_out(root, "rev-parse", f":{path}")
+
+
+def fetch_submodule(
+  root: Path, path: str, pin: str, sparse: Sequence[str]
+) -> Path:
+  """Fetch *pin* into the submodule at *path*, setting it up when unborn.
+
+  Setup fetches *pin* at depth one without blobs and checks out only *sparse*.
+  Each step is safe to repeat, so an interrupted setup completes on a rerun.
+  A submodule with a checkout keeps it and gains *pin* when missing.
+  """
+  sub = root / path
+  fetch = ["fetch", "--quiet", "--depth", "1", "--filter=blob:none"]
+  # The `.git` test keeps git from answering for the superproject.
+  ready = (sub / ".git").exists()
+  if ready and git_run(sub, "rev-parse", "--verify", "-q", "HEAD").returncode:
+    ready = False
+  if ready:
+    if git_run(sub, "cat-file", "-e", f"{pin}^{{commit}}").returncode:
+      git_out(sub, *fetch, "origin", pin)
+    return sub
+  key = f"submodule.{path}.url"
+  url = git_out(root, "config", "--file", ".gitmodules", key)
+  modules = git_out(root, "rev-parse", "--git-path", "modules")
+  gitdir = (root / modules / path).resolve()
+  gitdir.parent.mkdir(parents=True, exist_ok=True)
+  # The git directory is made in place, as moving one fails across devices.
+  git_out(root, "init", "--quiet", f"--separate-git-dir={gitdir}", str(sub))
+  rel = os.path.relpath(gitdir, sub.resolve())
+  write_atomic(sub / ".git", f"gitdir: {rel}\n".encode())
+  worktree = os.path.relpath(sub.resolve(), gitdir)
+  git_out(sub, "config", "core.worktree", worktree)
+  if git_run(sub, "remote", "set-url", "origin", url).returncode:
+    git_out(sub, "remote", "add", "origin", url)
+  git_out(sub, "sparse-checkout", "set", "--no-cone", *sparse)
+  git_out(sub, *fetch, "origin", pin)
+  git_out(sub, "checkout", "--quiet", "--force", "--detach", pin)
+  git_out(root, "submodule", "--quiet", "init", "--", path)
+  return sub
+
+
 def write_atomic(path: Path, data: bytes, mode: int | None = None) -> None:
   """Write *data* to *path* through a temporary file beside it.
 

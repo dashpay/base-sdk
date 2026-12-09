@@ -9,13 +9,9 @@
 
 """Write the BLS corpora from the pinned reference implementation release.
 
-Checks out the `third_party/dash` submodule if it is not yet, and
-extracts the `src` tree of the release it pins into a build directory, with
-relic's CMake configuration template patched back in and two steps of the
-legacy map given external linkage for `gen_hash.cpp`. There CMake builds the
-release's BLS library and each `gen_*.cpp` program here, and the build is kept
-for later runs with the same compilers, flags, generator and patches. The
-corpora are written only when every program succeeds.
+Fetches the release's `src` tree from `third_party/dash`, applies the patches
+in `util` and builds each `gen_*.cpp` program against it. The corpora are
+written only when every program succeeds.
 
 Usage:
 
@@ -36,6 +32,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 from typing import BinaryIO
+
+from common import fetch_submodule, git_out, submodule_pin, write_atomic
 
 HERE = Path(__file__).resolve().parent
 
@@ -99,18 +97,15 @@ def run(
 
 
 def pinned_release() -> str:
-  """Return the staged pin, checking the submodule out if it is not yet.
+  """Return the staged pin, fetching the submodule if it is absent.
 
   A submodule checked out at another commit is left as it is, and stops the
   run, so the corpora always come from the staged pin.
   """
   path = SUBMODULE.relative_to(ROOT).as_posix()
-  git = ["git", "-C", ROOT]
-  pin = run([*git, "rev-parse", f":{path}"]).decode().strip()
-  if not (SUBMODULE / ".git").exists():
-    update = ["submodule", "update", "--init", "--checkout", "--depth", "1"]
-    run([*git, *update, "--", path])
-  head = run(["git", "-C", SUBMODULE, "rev-parse", "HEAD"]).decode().strip()
+  pin = submodule_pin(ROOT, path)
+  fetch_submodule(ROOT, path, pin, ["/src/"])
+  head = git_out(SUBMODULE, "rev-parse", "HEAD")
   if head != pin:
     fix = f"git submodule update --init --checkout -- {path}"
     msg = f"the submodule is at {head}, not its staged pin {pin}"
@@ -242,19 +237,11 @@ def main() -> None:
   output = {name: run([out / f"gen_{name}"]) for name in programs}
   args.corpus.mkdir(parents=True, exist_ok=True)
   for name, text in output.items():
-    path = args.corpus / f"bls_{name}.json5"
-    # Each corpus is replaced only once it is written in full, so a failed
-    # run leaves the old one as it was.
-    tmp = path.with_name(f".{path.name}.tmp")
-    try:
-      tmp.write_bytes(text)
-      os.replace(tmp, path)
-    finally:
-      tmp.unlink(missing_ok=True)
+    write_atomic(args.corpus / f"bls_{name}.json5", text)
 
 
 if __name__ == "__main__":
   try:
     main()
-  except (RegenError, OSError, tarfile.TarError) as err:
+  except (RegenError, RuntimeError, OSError, tarfile.TarError) as err:
     sys.exit(f"regen: {err}")
