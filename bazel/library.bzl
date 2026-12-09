@@ -4,12 +4,13 @@ A crate `dash-<name>` becomes `libdash<name>`, which takes the version and
 description of the crate it wraps.
 """
 
+load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@crate_manifests//:manifests.bzl", "CRATES")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_pkg//pkg:install.bzl", "pkg_install")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
-load(":manifest.bzl", "pkg_config")
+load(":manifest.bzl", "pkg_config", "resource_script")
 load(":rust.bzl", "dash_rust_shared_library", "dash_rust_static_library")
 
 # Per system, rustc reports these libraries for a static library with
@@ -18,6 +19,9 @@ _NATIVE_STATIC_LIBS = {
     "@platforms//os:linux": "-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc",
     "@platforms//os:macos": "-lSystem -lc -lm",
 }
+
+# `windres` writes the resource for current supported platform, x86-64.
+_WINDRES_TARGET = "pe-x86-64"
 
 _UNIX_ONLY = select({
     "@platforms//os:windows": ["@platforms//:incompatible"],
@@ -60,6 +64,7 @@ def dash_ffi_rust(crate, crate_features, portable = False):
     """
     _check_package(crate, "rust")
     lib = _lib(crate)
+    manifest = _manifest(crate)
     targets = _rust_targets(crate)
     common = {
         "crate_features": crate_features,
@@ -71,7 +76,42 @@ def dash_ffi_rust(crate, crate_features, portable = False):
 
     dash_rust_static_library(name = targets.static, **common)
 
-    dash_rust_shared_library(name = targets.shared, **common)
+    write_file(
+        name = "rc",
+        out = lib + ".rc",
+        content = resource_script(lib, manifest),
+        newline = "unix",
+    )
+
+    # The script has no directives, so windres compiles it without the C
+    # preprocessor, which a sandboxed action cannot find.
+    run_binary(
+        name = "resource",
+        srcs = [":rc"],
+        outs = [lib + ".res.o"],
+        args = [
+            "--no-preprocess",
+            "--target=" + _WINDRES_TARGET,
+            "--output-format=coff",
+            "--input=$(execpath :rc)",
+            "--output=$(execpath {}.res.o)".format(lib),
+        ],
+        target_compatible_with = ["@platforms//os:windows"],
+        tool = "//bazel:llvm_windres",
+    )
+
+    dash_rust_shared_library(
+        name = targets.shared,
+        compile_data = select({
+            "@platforms//os:windows": [":resource"],
+            "//conditions:default": [],
+        }),
+        rustc_flags = select({
+            "@platforms//os:windows": ["-Clink-arg=$(execpath :resource)"],
+            "//conditions:default": [],
+        }),
+        **common
+    )
 
 def dash_ffi_c(crate, hdrs):
     """Define the C library over the bindings to `crate`, and its installer.

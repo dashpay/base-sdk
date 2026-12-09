@@ -56,6 +56,12 @@ alias(
     actual = "@llvm_toolchain_llvm//:ar",
 )
 
+# The pinned LLVM's resource compiler, which builds a DLL's version resource.
+alias(
+    name = "llvm_windres",
+    actual = "@llvm_toolchain_llvm//:bin/llvm-windres",
+)
+
 platform(
     name = "linux_arm64",
     constraint_values = [
