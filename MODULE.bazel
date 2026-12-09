@@ -57,6 +57,15 @@ crate.annotation(
 )
 use_repo(crate, "crates")
 
+# A binding takes the description and version of the crate it wraps, which that
+# crate's manifest holds.
+crate_manifests = use_repo_rule("//bazel:manifest.bzl", "crate_manifests")
+
+crate_manifests(
+    name = "crate_manifests",
+    manifests = ["//pkgs/pow:Cargo.toml"],
+)
+
 # Its extension reads its own `MODULE.bazel`, which the lockfile records under
 # the in-tree output base. Marking it reproducible keeps the checkout path out.
 single_version_override(

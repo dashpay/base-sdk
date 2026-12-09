@@ -8,6 +8,7 @@ members = [
   "pkgs/p2p_core",
   "pkgs/pkc",
   "pkgs/pow",
+  "pkgs/pow/ffi/rust",
   "pkgs/primitives",
   "pkgs/script",
   "pkgs/types",

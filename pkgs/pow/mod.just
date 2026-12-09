@@ -3,8 +3,9 @@
 import '../../bazel/mod.just'
 import '../cargo.just'
 
-crates := "-p dash-pow"
+crates := "-p dash-pow -p dash-pow-ffi"
 
+mod ffi 'ffi/mod.just'
 mod fuzz '../../fuzz/pow/mod.just'
 
 # Build crate with cargo

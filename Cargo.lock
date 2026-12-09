@@ -467,6 +467,7 @@ dependencies = [
  "dash-params",
  "dash-pkc",
  "dash-pow",
+ "dash-pow-ffi",
  "dash-primitives",
  "dash-script",
  "dash-types",
@@ -568,6 +569,13 @@ dependencies = [
  "hex-conservative",
  "rstest",
  "wide",
+]
+
+[[package]]
+name = "dash-pow-ffi"
+version = "0.0.0"
+dependencies = [
+ "dash-pow",
 ]
 
 [[package]]

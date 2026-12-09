@@ -23,6 +23,7 @@ extensions:
       - ["dash-params",        "enforced, no-serde, unencodable"]
       - ["dash-pkc",           "enforced, unencodable, opaque"]
       - ["dash-pow",           "no-serde"]
+      - ["dash-pow-ffi",       "no-serde"]
       - ["dash-pow-fuzz",      "no-serde"]
       - ["dash-primitives",    "enforced, getter, unencodable"]
       - ["dash-script",        "enforced, unencodable"]
