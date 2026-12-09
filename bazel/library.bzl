@@ -1,0 +1,166 @@
+"""C libraries over workspace crates, named and versioned from the manifest.
+
+A crate `dash-<name>` becomes `libdash<name>`, which takes the version and
+description of the crate it wraps.
+"""
+
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@crate_manifests//:manifests.bzl", "CRATES")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_pkg//pkg:install.bzl", "pkg_install")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
+load(":manifest.bzl", "pkg_config")
+load(":rust.bzl", "dash_rust_shared_library", "dash_rust_static_library")
+
+# Per system, rustc reports these libraries for a static library with
+# `--print=native-static-libs`.
+_NATIVE_STATIC_LIBS = {
+    "@platforms//os:linux": "-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc",
+    "@platforms//os:macos": "-lSystem -lc -lm",
+}
+
+_UNIX_ONLY = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+def _manifest(crate):
+    """Return the entry of `crate` in `CRATES`."""
+    if crate not in CRATES:
+        fail("`{}` is absent from `CRATES`, list its `Cargo.toml` under `crate_manifests` in `MODULE.bazel`".format(crate))
+    return CRATES[crate]
+
+def _lib(crate):
+    """Return the name a C caller links, `dashpow` for `dash-pow`."""
+    return crate.replace("-", "")
+
+def _package(crate):
+    """Return the package of `crate`, `pkgs/p2p_core` for `dash-p2p-core`."""
+    return "pkgs/" + crate.removeprefix("dash-").replace("-", "_")
+
+def _check_package(crate, subpackage):
+    expected = _package(crate) + "/ffi/" + subpackage
+    if native.package_name() != expected:
+        fail("the bindings to `{}` belong in `//{}`".format(crate, expected))
+
+def _rust_targets(crate):
+    """Return the names of the static and shared libraries of `crate`.
+
+    The graph check pairs a static library `<name>` with `<name>-shared`.
+    """
+    return struct(static = crate + "-ffi", shared = crate + "-ffi-shared")
+
+def dash_ffi_rust(crate, crate_features, portable = False):
+    """Define the static and shared libraries of the bindings to `crate`.
+
+    Args:
+      crate: Name of the crate the bindings wrap.
+      crate_features: Features both libraries build with.
+      portable: Whether the portable profiles enable the `portable` feature.
+    """
+    _check_package(crate, "rust")
+    lib = _lib(crate)
+    targets = _rust_targets(crate)
+    common = {
+        "crate_features": crate_features,
+        "crate_name": lib,
+        "deps": ["//{}:{}".format(_package(crate), crate)],
+        "portable": portable,
+        "visibility": ["//{}/ffi/c:__pkg__".format(_package(crate))],
+    }
+
+    dash_rust_static_library(name = targets.static, **common)
+
+    dash_rust_shared_library(name = targets.shared, **common)
+
+def dash_ffi_c(crate, hdrs):
+    """Define the C library over the bindings to `crate`, and its installer.
+
+    The installer adds a pkg-config definition on Unix systems and puts the
+    DLL under `bin` on Windows.
+
+    Args:
+      crate: Name of the crate the bindings wrap.
+      hdrs: Public headers of the bindings, which lie under `include`.
+    """
+    _check_package(crate, "c")
+    lib = _lib(crate)
+    rust = "//{}/ffi/rust".format(_package(crate))
+    targets = _rust_targets(crate)
+    static = "{}:{}".format(rust, targets.static)
+    shared = "{}:{}".format(rust, targets.shared)
+
+    # C callers link the crate statically through this target.
+    cc_library(
+        name = lib,
+        hdrs = hdrs,
+        defines = ["DASHPAY_STATIC"],
+        strip_include_prefix = "include",
+        visibility = ["//visibility:public"],
+        deps = [static],
+    )
+
+    write_file(
+        name = "pkgconfig",
+        out = crate + ".pc",
+        content = select({
+            os: pkg_config(crate, lib, _manifest(crate), libs)
+            for os, libs in _NATIVE_STATIC_LIBS.items()
+        }),
+        newline = "unix",
+        target_compatible_with = _UNIX_ONLY,
+    )
+
+    pkg_files(
+        name = "include",
+        srcs = hdrs,
+        prefix = "include",
+        strip_prefix = "include",
+    )
+
+    pkg_files(
+        name = "lib",
+        srcs = [static],
+        prefix = "lib",
+    )
+
+    pkg_files(
+        name = "lib_pkgconfig",
+        srcs = [":pkgconfig"],
+        prefix = "lib/pkgconfig",
+        target_compatible_with = _UNIX_ONLY,
+    )
+
+    # Windows finds a DLL beside the executables, and Unix systems search
+    # `lib`.
+    pkg_files(
+        name = "bin",
+        srcs = [shared],
+        prefix = "bin",
+        target_compatible_with = ["@platforms//os:windows"],
+    )
+
+    pkg_files(
+        name = "lib_shared",
+        srcs = [shared],
+        prefix = "lib",
+        target_compatible_with = _UNIX_ONLY,
+    )
+
+    # `bazel run -c opt :install -- --destdir=<prefix>` lays out the prefix.
+    # The installer runs on the host, so a cross build of `//...` leaves it
+    # out.
+    pkg_install(
+        name = "install",
+        srcs = [
+            ":include",
+            ":lib",
+        ] + select({
+            "@platforms//os:windows": [":bin"],
+            "//conditions:default": [
+                ":lib_pkgconfig",
+                ":lib_shared",
+            ],
+        }),
+        tags = ["manual"],
+    )
