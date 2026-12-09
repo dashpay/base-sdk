@@ -9,8 +9,8 @@ load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@crate_manifests//:manifests.bzl", "CRATES")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_pkg//pkg:install.bzl", "pkg_install")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
-load(":manifest.bzl", "pkg_config", "resource_script")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "pkg_mklink")
+load(":manifest.bzl", "abi", "pkg_config", "release", "resource_script")
 load(":rust.bzl", "dash_rust_shared_library", "dash_rust_static_library")
 
 # Per system, rustc reports these libraries for a static library with
@@ -54,6 +54,23 @@ def _rust_targets(crate):
     """
     return struct(static = crate + "-ffi", shared = crate + "-ffi-shared")
 
+def _shared_names(crate):
+    """Return per system the file names of the shared library of `crate`.
+
+    `file` carries the full version and `soname` the ABI version, which a
+    program records. `devname` is the plain name that `-l<lib>` finds.
+    """
+    lib = _lib(crate)
+    version = _manifest(crate)["version"]
+    full = ".".join(release(version))
+    return {
+        "@platforms//os:linux": struct(
+            file = "lib{}.so.{}".format(lib, full),
+            soname = "lib{}.so.{}".format(lib, abi(version)),
+            devname = "lib{}.so".format(lib),
+        ),
+    }
+
 def dash_ffi_rust(crate, crate_features, portable = False):
     """Define the static and shared libraries of the bindings to `crate`.
 
@@ -65,6 +82,7 @@ def dash_ffi_rust(crate, crate_features, portable = False):
     _check_package(crate, "rust")
     lib = _lib(crate)
     manifest = _manifest(crate)
+    names = _shared_names(crate)
     targets = _rust_targets(crate)
     common = {
         "crate_features": crate_features,
@@ -106,7 +124,12 @@ def dash_ffi_rust(crate, crate_features, portable = False):
             "@platforms//os:windows": [":resource"],
             "//conditions:default": [],
         }),
+        # A program records the soname and loads that file, so it carries the
+        # version that may break the ABI.
         rustc_flags = select({
+            "@platforms//os:linux": [
+                "-Clink-arg=-Wl,-soname," + names["@platforms//os:linux"].soname,
+            ],
             "@platforms//os:windows": ["-Clink-arg=$(execpath :resource)"],
             "//conditions:default": [],
         }),
@@ -129,6 +152,7 @@ def dash_ffi_c(crate, hdrs):
     targets = _rust_targets(crate)
     static = "{}:{}".format(rust, targets.static)
     shared = "{}:{}".format(rust, targets.shared)
+    names = _shared_names(crate)
 
     # C callers link the crate statically through this target.
     cc_library(
@@ -189,11 +213,28 @@ def dash_ffi_c(crate, hdrs):
         target_compatible_with = ["@platforms//os:windows"],
     )
 
+    # On Linux, the library file carries the full version. The soname links to
+    # it, and the dev name links to the soname.
     pkg_files(
         name = "lib_shared",
         srcs = [shared],
         prefix = "lib",
+        renames = select({os: {shared: n.file} for os, n in names.items()} | {"//conditions:default": {}}),
         target_compatible_with = _UNIX_ONLY,
+    )
+
+    pkg_mklink(
+        name = "lib_soname",
+        link_name = select({os: "lib/" + n.soname for os, n in names.items()}),
+        target = select({os: n.file for os, n in names.items()}),
+        target_compatible_with = ["@platforms//os:linux"],
+    )
+
+    pkg_mklink(
+        name = "lib_devname",
+        link_name = select({os: "lib/" + n.devname for os, n in names.items()}),
+        target = select({os: n.soname for os, n in names.items()}),
+        target_compatible_with = ["@platforms//os:linux"],
     )
 
     # `bazel run -c opt :install -- --destdir=<prefix>` lays out the prefix.
@@ -205,6 +246,12 @@ def dash_ffi_c(crate, hdrs):
             ":include",
             ":lib",
         ] + select({
+            "@platforms//os:linux": [
+                ":lib_devname",
+                ":lib_pkgconfig",
+                ":lib_shared",
+                ":lib_soname",
+            ],
             "@platforms//os:windows": [":bin"],
             "//conditions:default": [
                 ":lib_pkgconfig",

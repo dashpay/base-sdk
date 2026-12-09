@@ -65,6 +65,25 @@ def release(version):
     """Return the major, minor and patch of `version`, as strings."""
     return version.partition("+")[0].partition("-")[0].split(".")
 
+def abi(version):
+    """Return the part of `version` a shared library's name carries.
+
+    Below 1.0 a minor release may break the ABI, and below 0.1 a patch release
+    may, so the name keeps each number up to the first nonzero one.
+
+    Args:
+      version: Version of the crate the library wraps.
+
+    Returns:
+      The leading numbers of `version`, joined by dots.
+    """
+    major, minor, patch = release(version)[:3]
+    if major != "0":
+        return major
+    if minor != "0":
+        return major + "." + minor
+    return major + "." + minor + "." + patch
+
 def _resource_numbers(version):
     """Return `version` as the four numbers a Windows resource takes."""
     return ",".join((release(version) + ["0", "0", "0"])[:4])
