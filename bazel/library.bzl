@@ -6,7 +6,7 @@ description of the crate it wraps.
 
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@crate_manifests//:manifests.bzl", "CRATES")
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_pkg//pkg:install.bzl", "pkg_install")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
 load(":manifest.bzl", "pkg_config")
@@ -99,6 +99,15 @@ def dash_ffi_c(crate, hdrs):
         visibility = ["//visibility:public"],
         deps = [static],
     )
+
+    # Each test calls the C interface from C or C++, so the headers build in
+    # both languages.
+    for src in native.glob(["tests/*.c", "tests/*.cpp"]):
+        cc_test(
+            name = src.removeprefix("tests/").replace(".", "_"),
+            srcs = [src],
+            deps = [":" + lib],
+        )
 
     write_file(
         name = "pkgconfig",
