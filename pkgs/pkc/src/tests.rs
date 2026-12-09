@@ -405,3 +405,194 @@ pub mod eddsa {
     }
   }
 }
+
+#[cfg(feature = "mldsa")]
+pub mod mldsa {
+  use hex_conservative::hex;
+
+  /// The message the signing tests and benchmarks cover.
+  pub const MSG: &[u8] = b"dash-pkc test message";
+
+  /// A seed of one counting run.
+  pub const ALICE_SK: [u8; 32] = hex!("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+
+  lib_only! {
+    use crate::mldsa::{MlDsaCtxStr, MlDsaPublicKey, MlDsaSecretKey, MlDsaSignature};
+
+    use rstest::fixture;
+
+    /// An unrelated seed, for tests that need two distinct keys.
+    pub const BOB_SK: [u8; 32] = hex!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+
+    /// A context string, for tests that sign under one.
+    pub const CTX: &[u8] = b"dash-pkc test context";
+
+    #[fixture]
+    pub fn alice_sk() -> MlDsaSecretKey {
+      MlDsaSecretKey::from_bytes(&ALICE_SK)
+    }
+
+    #[fixture]
+    pub fn alice_pk() -> MlDsaPublicKey {
+      alice_sk().public_key()
+    }
+
+    #[fixture]
+    pub fn bob_sk() -> MlDsaSecretKey {
+      MlDsaSecretKey::from_bytes(&BOB_SK)
+    }
+
+    #[fixture]
+    pub fn alice_sig() -> MlDsaSignature {
+      alice_sk().sign_message(MSG, MlDsaCtxStr::default()).unwrap()
+    }
+  }
+}
+
+#[cfg(feature = "mlkem")]
+pub mod mlkem {
+  use hex_conservative::hex;
+
+  /// A seed whose halves `d` and `z` are distinct counting runs.
+  pub const ALICE_DK: [u8; 64] = hex!(
+    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\
+     202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+  );
+
+  lib_only! {
+    use crate::mlkem::{MlKemDecapKey, MlKemEncapKey};
+    use crate::prelude::*;
+
+    use dash_dev::Corpus;
+    use rand_core::{TryCryptoRng, TryRng};
+    use rstest::fixture;
+    use serde::de::DeserializeOwned;
+    use serde::Deserialize;
+
+    use core::convert::Infallible;
+
+    /// An unrelated seed, for tests that need two distinct keys.
+    pub const BOB_DK: [u8; 64] = hex!(
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    );
+
+    #[derive(Deserialize)]
+    struct Group<T> {
+      tests: Vec<T>,
+    }
+
+    /// Hands out fixed bytes as randomness, so encapsulation reproduces a
+    /// vector. Drawing past the end is a test bug and panics.
+    pub struct ReplayRng<'a>(pub &'a [u8]);
+
+    impl TryRng for ReplayRng<'_> {
+      type Error = Infallible;
+
+      fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+        let mut bytes = [0u8; 4];
+        self.try_fill_bytes(&mut bytes)?;
+        Ok(u32::from_le_bytes(bytes))
+      }
+
+      fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+        let mut bytes = [0u8; 8];
+        self.try_fill_bytes(&mut bytes)?;
+        Ok(u64::from_le_bytes(bytes))
+      }
+
+      fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Infallible> {
+        assert!(dst.len() <= self.0.len(), "replayed randomness ran out");
+        let (head, rest) = self.0.split_at(dst.len());
+        dst.copy_from_slice(head);
+        self.0 = rest;
+        Ok(())
+      }
+    }
+
+    impl TryCryptoRng for ReplayRng<'_> {}
+
+    /// Reads the cases of every group in a Wycheproof corpus.
+    pub fn wycheproof_cases<T: DeserializeOwned>(name: &str) -> Vec<T> {
+      let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), name);
+      corpus.vectors::<Group<T>>("testGroups").into_iter().flat_map(|g| g.tests).collect()
+    }
+
+    #[fixture]
+    pub fn alice_dk() -> MlKemDecapKey {
+      MlKemDecapKey::from_bytes(&ALICE_DK)
+    }
+
+    #[fixture]
+    pub fn alice_ek() -> MlKemEncapKey {
+      alice_dk().encap_key()
+    }
+
+    #[fixture]
+    pub fn bob_dk() -> MlKemDecapKey {
+      MlKemDecapKey::from_bytes(&BOB_DK)
+    }
+  }
+}
+
+#[cfg(feature = "slhdsa")]
+pub mod slhdsa {
+  use hex_conservative::hex;
+
+  /// The message the signing tests and benchmarks cover.
+  pub const MSG: &[u8] = b"dash-pkc test message";
+
+  /// Seeds of one counting run, `SK.seed || SK.prf || PK.seed`.
+  pub const ALICE_SK: [u8; 72] = hex!(
+    "000102030405060708090a0b0c0d0e0f1011121314151617\
+     18191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f\
+     303132333435363738393a3b3c3d3e3f4041424344454647"
+  );
+
+  lib_only! {
+    use crate::prelude::*;
+    use crate::slhdsa::{SlhDsaCtxStr, SlhDsaPublicKey, SlhDsaSecretKey, SlhDsaSignature};
+
+    use dash_dev::Corpus;
+    use rstest::fixture;
+    use serde::de::DeserializeOwned;
+    use serde::Deserialize;
+
+    /// An unrelated seed, for tests that need two distinct keys.
+    pub const BOB_SK: [u8; 72] = [0xaa; 72];
+
+    /// A context string, for tests that sign under one.
+    pub const CTX: &[u8] = b"dash-pkc test context";
+
+    #[derive(Deserialize)]
+    struct Group<T> {
+      tests: Vec<T>,
+    }
+
+    /// Reads the cases of every group in an ACVP corpus.
+    pub fn acvp_cases<T: DeserializeOwned>(name: &str) -> Vec<T> {
+      let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), name);
+      corpus.vectors::<Group<T>>("testGroups").into_iter().flat_map(|g| g.tests).collect()
+    }
+
+    #[fixture]
+    pub fn alice_sk() -> SlhDsaSecretKey {
+      SlhDsaSecretKey::from_bytes(&ALICE_SK)
+    }
+
+    #[fixture]
+    pub fn alice_pk() -> SlhDsaPublicKey {
+      alice_sk().public_key()
+    }
+
+    #[fixture]
+    pub fn bob_sk() -> SlhDsaSecretKey {
+      SlhDsaSecretKey::from_bytes(&BOB_SK)
+    }
+
+    #[fixture]
+    pub fn alice_sig() -> SlhDsaSignature {
+      alice_sk().sign_message(MSG, SlhDsaCtxStr::default())
+    }
+  }
+}

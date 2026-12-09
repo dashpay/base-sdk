@@ -54,8 +54,8 @@ due to illegal instructions (`SIGILL`).
 
 ## Debug Builds
 
-Unoptimized builds hash tens of times slower than release builds. The SIMD code relies on the optimizer to turn each
-vector operation into a single instruction. Optimize `dash-pow` in the root `Cargo.toml` of your workspace.
+Hashing in unoptimized builds is substantially slower in observed runs. The SIMD code relies on the optimizer to turn
+each vector operation into a single instruction. Optimize `dash-pow` in the root `Cargo.toml` of your workspace.
 
 ```toml
 [profile.dev.package.dash-pow]

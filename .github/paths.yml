@@ -41,6 +41,7 @@ corpora:
   - maint/lint/lint_cxx.py
   - pkgs/pkc/contrib/**
   - pkgs/pkc/corpus/**
+  - third_party/acvp-server
   - third_party/dash
 
 bells:

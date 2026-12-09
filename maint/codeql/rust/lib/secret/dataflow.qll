@@ -160,37 +160,55 @@ module SecretFlow<SecretPolicySig P> {
     S::neverWipes(p)
   }
 
+  /** Gets `e` or a parenthesised expression around it. */
+  private Expr parenthesised(Expr e) {
+    result = e
+    or
+    result.(ParenExpr).getExpr() = parenthesised(e)
+  }
+
   /**
-   * Holds if `e` copies a value out of a `Zeroizing` by value, as a byte array
-   * into a call whose callee cannot answer for it, or as a `Copy` operand of
-   * an operator.
+   * Holds if `c` hands its argument to a non-`Copy` secret type of the
+   * workspace, which takes the array as its own storage and erases it.
+   */
+  private predicate intoOwnedSecret(Call c) {
+    exists(Function f, Impl i, TypeItem t |
+      f = c.getStaticTarget() and
+      f = implItem(i) and
+      i.getSelf() = t and
+      S::secretType(t) and
+      not hasTrait(t, "Copy")
+    )
+  }
+
+  /** Holds if `mc` takes its receiver by value. */
+  private predicate byValueReceiver(MethodCallExpr mc) {
+    exists(SelfParam sp | sp = mc.getStaticTarget().getParamList().getSelfParam() | not sp.isRef())
+  }
+
+  /**
+   * Holds if `e` copies a value out of a `Zeroizing` into a temporary that
+   * nothing erases.
    *
-   * The copy is a temporary that nothing erases, where a borrow of the wrapper
-   * would leave the one copy there is. A non-`Copy` secret type of the
-   * workspace takes the array as its own storage and erases it.
+   * Nothing moves out of a `Deref`, so any use of `e` by value is a copy. It
+   * is an argument to a call whose callee cannot answer for it, the receiver
+   * of a method that consumes it, or an operand of an operator.
    */
   predicate copiedOutOfWiper(PrefixExpr e) {
     e.getOperatorName() = "*" and
     nameOf(inferredItem(e.getExpr())) = "Zeroizing" and
     flowScope(enclosingFunction(e)) and
-    (
-      arrayTyped(e) and
-      exists(Call c | e = c.getAPositionalArgument() |
-        not exists(Function f, Impl i, TypeItem t |
-          f = c.getStaticTarget() and
-          f = implItem(i) and
-          i.getSelf() = t and
-          S::secretType(t) and
-          not hasTrait(t, "Copy")
-        )
-      )
+    not scalarTyped(e) and
+    exists(Expr v | v = parenthesised(e) |
+      exists(Call c | v = c.getAPositionalArgument() | not intoOwnedSecret(c))
+      or
+      exists(MethodCallExpr mc | v = mc.getReceiver() | byValueReceiver(mc))
       or
       // `current + *scalar` copies the scalar onto the stack, where a borrow,
       // `&*scalar`, reads it in place.
       copyTyped(e) and
       not arrayTyped(e) and
-      not scalarTyped(e) and
-      exists(BinaryExpr be | e = [be.getLhs(), be.getRhs()])
+      exists(BinaryExpr be | v = [be.getLhs(), be.getRhs()])
     )
   }
 

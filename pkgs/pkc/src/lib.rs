@@ -31,13 +31,23 @@ mod sealed {
   pub trait Sealed {}
 }
 /// Emits the test fixtures that reach crate internals.
-#[cfg(all(test, any(feature = "bls", feature = "ecdsa", feature = "eddsa")))]
+#[cfg(all(
+  test,
+  any(
+    feature = "bls",
+    feature = "ecdsa",
+    feature = "eddsa",
+    feature = "mldsa",
+    feature = "mlkem",
+    feature = "slhdsa"
+  )
+))]
 macro_rules! lib_only {
   ($($item:item)*) => { $($item)* };
 }
 #[cfg(test)]
 #[cfg_attr(
-  any(feature = "ecdsa", feature = "eddsa"),
+  any(feature = "ecdsa", feature = "eddsa", feature = "mldsa"),
   expect(clippy::unwrap_used, reason = "test code")
 )]
 #[allow(dead_code, reason = "usage dependent on build flags")]
@@ -47,6 +57,9 @@ pub mod bls;
 pub mod dh;
 pub mod ecdsa;
 pub mod eddsa;
+pub mod mldsa;
+pub mod mlkem;
+pub mod slhdsa;
 
 #[doc(hidden)]
 pub mod __deps {
@@ -60,10 +73,25 @@ pub mod __deps {
   pub use ff;
   #[cfg(feature = "bls")]
   pub use group;
-  #[cfg(any(feature = "bls", feature = "ecdsa", feature = "eddsa"))]
+  #[cfg(feature = "slhdsa")]
+  pub use hybrid_array;
+  #[cfg(feature = "mldsa")]
+  pub use ml_dsa;
+  #[cfg(feature = "mlkem")]
+  pub use ml_kem;
+  #[cfg(any(
+    feature = "bls",
+    feature = "ecdsa",
+    feature = "eddsa",
+    feature = "mldsa",
+    feature = "mlkem",
+    feature = "slhdsa"
+  ))]
   pub use rand_core;
   #[cfg(feature = "ecdsa")]
   pub use secp256k1;
+  #[cfg(feature = "slhdsa")]
+  pub use slh_dsa;
   #[cfg(feature = "bls")]
   pub use subtle;
   pub use zeroize;

@@ -106,6 +106,9 @@ jobs:
       - name: Write the corpora
         run: pkgs/pkc/contrib/regen.py
 
+      - name: Write the ACVP corpora
+        run: pkgs/pkc/contrib/regen_acvp.py
+
       - name: Show the build log
         if: failure()
         shell: bash
