@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 if TYPE_CHECKING:
-  from collections.abc import Callable, Mapping
+  from collections.abc import Callable, Iterable, Mapping, Sequence
   from typing import TextIO
 
 # ANSI escape codes for terminal output.
@@ -124,6 +124,17 @@ def declare_verbs(
   return parser
 
 
+def tally(verdicts: Iterable[int | None]) -> int:
+  """Return the return code *verdicts* amount to, None being a skipped check.
+
+  One fault fails the run, and a run whose every check skipped is a skip.
+  """
+  ran = [v for v in verdicts if v is not None]
+  if not ran:
+    return RETCODE_SKIP
+  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+
+
 def off_disk(target: str) -> bool:
   """Whether *target* addresses something other than a file on disk."""
   return _OFF_DISK_RE.match(target) is not None
@@ -172,6 +183,25 @@ def is_plain_file(root: Path, name: str) -> bool:
   return path.resolve().is_relative_to(root.resolve())
 
 
+def run_captured(
+  argv: Sequence[str],
+  cwd: Path | str,
+  *,
+  env: Mapping[str, str] | None = None,
+  stdin: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+  """Run *argv* in *cwd*, feeding it *stdin*, and return what it wrote."""
+  return subprocess.run(  # noqa: S603
+    argv,
+    capture_output=True,
+    check=False,
+    cwd=str(cwd),
+    env=env,
+    input=stdin,
+    text=True,
+  )
+
+
 def git_run(cwd: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
   """Run a git command in *cwd* and return the result."""
   return subprocess.run(  # noqa: S603
@@ -184,13 +214,76 @@ def git_run(cwd: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
   )
 
 
-def git_out(cwd: Path | str, *args: str) -> str:
-  """Run a git command in *cwd*, raise on failure, return its output."""
+def git_out(cwd: Path | str, *args: str, strip: bool = True) -> str:
+  """Run a git command in *cwd*, raise on failure, return its output.
+
+  The output loses its surrounding whitespace while *strip* holds.
+  """
   result = git_run(cwd, *args)
   if result.returncode != 0:
     fault = result.stderr.strip() or result.stdout.strip()
     raise RuntimeError(f"git {args[0]}: {fault or result.returncode}")
-  return result.stdout.strip()
+  return result.stdout.strip() if strip else result.stdout
+
+
+def submodule_pin(root: Path, path: str) -> str:
+  """Return the commit the index of *root* pins the submodule at *path* to."""
+  return git_out(root, "rev-parse", f":{path}")
+
+
+def fetch_submodule(
+  root: Path, path: str, pin: str, sparse: Sequence[str]
+) -> Path:
+  """Fetch *pin* into the submodule at *path*, setting it up when unborn.
+
+  Setup fetches *pin* at depth one without blobs and checks out only *sparse*.
+  Each step is safe to repeat, so an interrupted setup completes on a rerun.
+  A submodule with a checkout keeps it and gains *pin* when missing.
+  """
+  sub = root / path
+  fetch = ["fetch", "--quiet", "--depth", "1", "--filter=blob:none"]
+  # The `.git` test keeps git from answering for the superproject.
+  ready = (sub / ".git").exists()
+  if ready and git_run(sub, "rev-parse", "--verify", "-q", "HEAD").returncode:
+    ready = False
+  if ready:
+    if git_run(sub, "cat-file", "-e", f"{pin}^{{commit}}").returncode:
+      git_out(sub, *fetch, "origin", pin)
+    return sub
+  key = f"submodule.{path}.url"
+  url = git_out(root, "config", "--file", ".gitmodules", key)
+  modules = git_out(root, "rev-parse", "--git-path", "modules")
+  gitdir = (root / modules / path).resolve()
+  gitdir.parent.mkdir(parents=True, exist_ok=True)
+  # The git directory is made in place, as moving one fails across devices.
+  git_out(root, "init", "--quiet", f"--separate-git-dir={gitdir}", str(sub))
+  rel = os.path.relpath(gitdir, sub.resolve())
+  write_atomic(sub / ".git", f"gitdir: {rel}\n".encode())
+  worktree = os.path.relpath(sub.resolve(), gitdir)
+  git_out(sub, "config", "core.worktree", worktree)
+  if git_run(sub, "remote", "set-url", "origin", url).returncode:
+    git_out(sub, "remote", "add", "origin", url)
+  git_out(sub, "sparse-checkout", "set", "--no-cone", *sparse)
+  git_out(sub, *fetch, "origin", pin)
+  git_out(sub, "checkout", "--quiet", "--force", "--detach", pin)
+  git_out(root, "submodule", "--quiet", "init", "--", path)
+  return sub
+
+
+def write_atomic(path: Path, data: bytes, mode: int | None = None) -> None:
+  """Write *data* to *path* through a temporary file beside it.
+
+  A failed write leaves the file at *path* as it was. The file lands with
+  the permissions *mode* when given.
+  """
+  tmp = path.with_name(f".{path.name}.tmp")
+  try:
+    tmp.write_bytes(data)
+    if mode is not None:
+      tmp.chmod(mode)
+    os.replace(tmp, path)
+  finally:
+    tmp.unlink(missing_ok=True)
 
 
 # Every formatter had grown this body independently, so the hint, the
@@ -306,6 +399,24 @@ def repo_files(repo_root: Path, *pathspecs: str) -> list[Path]:
     for name in sorted({name for name in listed.split("\0") if name})
     if is_plain_file(repo_root, name)
   ]
+
+
+def format_sources(
+  repo_root: Path,
+  verb: str,
+  suffixes: tuple[str, ...],
+  *pathspecs: str,
+) -> tuple[list[Path], bool]:
+  """Return the files *verb* covers, and whether the branch scopes them.
+
+  'apply' covers the files ending in *suffixes* that this branch changed.
+  Any other verb covers the tracked files matching *pathspecs*, which
+  default to *suffixes* at any depth.
+  """
+  if verb == "apply":
+    return [repo_root / name for name in touched(repo_root, suffixes)], True
+  specs = pathspecs or tuple(f"*{s}" for s in suffixes)
+  return repo_files(repo_root, *specs), False
 
 
 def format_table(
@@ -441,6 +552,15 @@ def require_bin(name: str, path: str | None = None) -> str:
     where = "in expected path" if path else "in PATH"
     raise FileNotFoundError(f"error: {name} binary not found {where}")
   return result
+
+
+def optional_bin(name: str, skipped: str = "") -> str | None:
+  """Return the path to *name*, or None after reporting *skipped* as skipped."""
+  try:
+    return require_bin(name)
+  except FileNotFoundError as e:
+    print(f"{e}, skipping {skipped}".rstrip(), file=sys.stderr)
+    return None
 
 
 @cache

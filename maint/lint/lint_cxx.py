@@ -7,13 +7,13 @@
 # See the accompanying file LICENSE or https://opensource.org/license/MIT
 #
 
-"""Check (and apply) clang-format styling, and lint with clang-tidy."""
+"""Check (and apply) clang-format styling, lint with clang-tidy and Doxygen."""
 
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from common import (
@@ -22,16 +22,16 @@ from common import (
   DEFAULT_BASE,
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   cxx_environ,
   cxx_flags,
   declare_verbs,
+  format_sources,
   formatted,
+  optional_bin,
   relay,
-  repo_files,
-  require_bin,
   root_dir,
-  touched,
+  run_captured,
+  tally,
 )
 
 # Base name of this script (equivalent to argv[0]).
@@ -44,11 +44,15 @@ _NOISE_RE = re.compile(
 )
 
 
-def _sources(repo_root: Path, only: list[str] | None) -> list[Path]:
-  """Return the C and C++ files to lint, or just *only* when given."""
-  if only is not None:
-    return [repo_root / name for name in only]
-  return repo_files(repo_root, *(f"*{s}" for s in CXX_UNITS + CXX_HEADERS))
+# Doxygen faults about members with no documentation at all, which this check
+# leaves to the author.
+_UNDOCUMENTED_RE = re.compile(
+  r": warning: (Member|Compound) .* is not documented\.$",
+)
+
+# Prepended to line one so Doxygen checks free functions in every file, with
+# each line number kept.
+_FILE_DOC = b"/** @file */ "
 
 
 def _check_format(
@@ -59,10 +63,8 @@ def _check_format(
   scoped: bool,
 ) -> int | None:
   """Format or check *sources*, or None when clang-format is absent."""
-  try:
-    clang_format = require_bin("clang-format")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the format check", file=sys.stderr)
+  clang_format = optional_bin("clang-format", "the format check")
+  if clang_format is None:
     return None
 
   style = repo_root / "maint" / ".clang-format"
@@ -85,10 +87,8 @@ def _check_format(
 
 def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
   """Lint the units among *sources*, or None when none could be linted."""
-  try:
-    clang_tidy = require_bin("clang-tidy")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the lint", file=sys.stderr)
+  clang_tidy = optional_bin("clang-tidy", "the lint")
+  if clang_tidy is None:
     return None
 
   units = [s for s in sources if s.suffix in CXX_UNITS]
@@ -112,7 +112,7 @@ def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
   linted = 0
   failed = False
   for flags, members in groups.items():
-    result = subprocess.run(  # noqa: S603
+    result = run_captured(
       [
         clang_tidy,
         "--quiet",
@@ -121,11 +121,8 @@ def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
         "--",
         *flags,
       ],
-      capture_output=True,
-      check=False,
-      cwd=str(repo_root),
+      repo_root,
       env=env,
-      text=True,
     )
     relay(
       result.stdout + result.stderr,
@@ -144,6 +141,54 @@ def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
   return RETCODE_PASS
 
 
+def _check_docs(repo_root: Path, sources: list[Path]) -> int | None:
+  """Check parameter and return docs in *sources*, or None without Doxygen."""
+  doxygen = optional_bin("doxygen", "the doc check")
+  if doxygen is None:
+    return None
+
+  sources = [
+    s for s in sources if "third_party" not in s.relative_to(repo_root).parts
+  ]
+  if not sources:
+    print(f"{SCRIPT}: no C/C++ file was touched")
+    return RETCODE_PASS
+
+  config = (repo_root / "maint" / "Doxyfile").read_text(encoding="latin-1")
+  with tempfile.TemporaryDirectory(prefix=f"{SCRIPT}-") as tmp:
+    staged = Path(tmp) / "src"
+    inputs: list[str] = []
+    for source in sources:
+      copy = staged / source.relative_to(repo_root)
+      copy.parent.mkdir(parents=True, exist_ok=True)
+      copy.write_bytes(_FILE_DOC + source.read_bytes())
+      inputs.append(f'"{copy.as_posix()}"')
+    out = (Path(tmp) / "out").as_posix()
+    paths = " ".join(inputs)
+    result = run_captured(
+      [doxygen, "-"],
+      tmp,
+      stdin=f'{config}\nINPUT = {paths}\nOUTPUT_DIRECTORY = "{out}"\n',
+    )
+    report = result.stdout + result.stderr
+    report = report.replace(f"{staged.as_posix()}/", "")
+
+  # A fault may run onto indented lines naming each parameter it concerns.
+  faults: list[str] = []
+  keep = False
+  for line in report.splitlines():
+    if not line[:1].isspace():
+      keep = bool(line) and _UNDOCUMENTED_RE.search(line) is None
+    if keep:
+      faults.append(line)
+  relay("\n".join(faults), repo_root, stream=sys.stderr)
+
+  if result.returncode != 0 or faults:
+    return RETCODE_ERR
+  print(f"{SCRIPT}: {len(sources)} C/C++ file(s) documented")
+  return RETCODE_PASS
+
+
 def main() -> int:
   args = declare_verbs(
     __doc__ or "",
@@ -155,21 +200,15 @@ def main() -> int:
   ).parse_args()
   fix = args.verb.startswith("apply")
   repo_root = root_dir()
-  only = (
-    touched(repo_root, CXX_UNITS + CXX_HEADERS)
-    if args.verb == "apply"
-    else None
+  sources, scoped = format_sources(
+    repo_root, args.verb, CXX_UNITS + CXX_HEADERS
   )
-  sources = _sources(repo_root, only)
 
-  verdicts: list[int | None] = [
-    _check_format(repo_root, sources, fix=fix, scoped=only is not None),
+  return tally((
+    _check_format(repo_root, sources, fix=fix, scoped=scoped),
     _check_tidy(repo_root, sources),
-  ]
-  ran = [v for v in verdicts if v is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+    _check_docs(repo_root, sources),
+  ))
 
 
 if __name__ == "__main__":

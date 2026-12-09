@@ -69,6 +69,10 @@ struct Recipient {
 };
 
 /**
+ * @param[in] sk      Secret key of one party.
+ * @param[in] pk      Public key of the opposite party.
+ * @param[in] legacy  Whether to key by the legacy encoding.
+ *
  * @return The leading 32 bytes of the shared point of @p sk and @p pk in the
  *         release's legacy encoding if @p legacy, else in its basic one.
  */
@@ -83,7 +87,13 @@ Bytes SymKey(const CBLSSecretKey& sk, const CBLSPublicKey& pk, bool legacy)
   return key;
 }
 
-/** @return @p in encrypted with the release's AES under @p key and @p iv. */
+/**
+ * @param[in] key  AES-256 key.
+ * @param[in] iv   Initialization vector.
+ * @param[in] in   Plaintext to encrypt.
+ *
+ * @return @p in encrypted with the release's AES under @p key and @p iv.
+ */
 Bytes Encrypt(const Bytes& key, const uint256& iv, const Bytes& in)
 {
   Bytes out(in.size());
@@ -95,7 +105,13 @@ Bytes Encrypt(const Bytes& key, const uint256& iv, const Bytes& in)
   return out;
 }
 
-/** @return @p in decrypted with the release's AES under @p key and @p iv. */
+/**
+ * @param[in] key  AES-256 key.
+ * @param[in] iv   Initialization vector.
+ * @param[in] in   Ciphertext to decrypt.
+ *
+ * @return @p in decrypted with the release's AES under @p key and @p iv.
+ */
 Bytes Decrypt(const Bytes& key, const uint256& iv, const Bytes& in)
 {
   Bytes out(in.size());
@@ -113,6 +129,11 @@ Bytes Decrypt(const Bytes& key, const uint256& iv, const Bytes& in)
  * release's decrypt, as a multi-recipient envelope and as a lone one; one
  * keyed by the legacy encoding goes through the primitives, and must not read
  * back through the release's decrypt unless empty.
+ *
+ * @param[in] multi   Envelope that holds the ciphertext.
+ * @param[in] idx     Index of the recipient.
+ * @param[in] r       Recipient whose plaintext the ciphertext must give.
+ * @param[in] legacy  Whether the ciphertext is keyed by the legacy encoding.
  */
 void CheckDecrypts(
   const CBLSIESMultiRecipientBlobs& multi, size_t idx, const Recipient& r, bool legacy
@@ -155,6 +176,11 @@ void CheckDecrypts(
  * legacy encoding if @p legacy, else by its basic one. The release encrypts
  * under the basic encoding, which the primitives must reproduce; under the
  * legacy one the primitives encrypt.
+ *
+ * @param[in] eph_sk      Ephemeral secret key.
+ * @param[in] iv_seed     Seed the IVs derive from.
+ * @param[in] recipients  Recipients and their plaintexts.
+ * @param[in] legacy      Whether to key by the legacy encoding.
  *
  * @return The set's row, or throws unless every ciphertext decrypts back.
  */
@@ -200,7 +226,11 @@ Json EncryptedRow(
   return row;
 }
 
-/** Writes the corpus to stdout, returning the exit code. */
+/**
+ * Writes the corpus to stdout.
+ *
+ * @return The exit code.
+ */
 int WriteCorpus()
 {
   BLSInit();

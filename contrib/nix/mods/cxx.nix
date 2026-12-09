@@ -208,7 +208,10 @@ in
   # stdenv puts on PATH, so the shell is built against this stdenv instead.
   compiler = {
     stdenv = pkgs.overrideCC pkgs.stdenv llvm.clang;
-    packages = [ llvm.bintools ];
+    packages = [
+      llvm.bintools
+      pkgs.doxygen
+    ];
   };
 
   # attrNames does not force the values, so listing targets is cheap even

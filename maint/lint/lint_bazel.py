@@ -21,7 +21,6 @@ import json
 import os
 import platform
 import re
-import subprocess
 import sys
 import tomllib
 import urllib.request
@@ -31,15 +30,17 @@ from common import (
   DEFAULT_BASE,
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   declare_verbs,
+  format_sources,
   format_table,
   formatted,
+  optional_bin,
   relay,
-  repo_files,
   require_bin,
   root_dir,
-  touched,
+  run_captured,
+  tally,
+  write_atomic,
 )
 
 # Base name of this script (equivalent to argv[0]).
@@ -303,20 +304,18 @@ def _buildifier(repo_root: Path) -> str | None:
   if got != want:
     raise ValueError(f"{url} has sha256 {got}, expected {want}")
   path.parent.mkdir(parents=True, exist_ok=True)
-  partial = path.with_suffix(".partial")
-  partial.write_bytes(data)
-  partial.chmod(0o755)
-  partial.replace(path)
+  write_atomic(path, data, mode=0o755)
   return str(path)
 
 
 def _check_format(
   repo_root: Path,
+  sources: list[Path],
   *,
   fix: bool,
-  only: list[str] | None = None,
+  scoped: bool,
 ) -> int | None:
-  """Format and lint Starlark, or None when buildifier is unavailable.
+  """Format and lint *sources*, or None when buildifier is unavailable.
 
   A fetch that fails or a release whose digest differs is an error, so a
   network fault cannot pass the Starlark unchecked.
@@ -333,11 +332,6 @@ def _check_format(
     print("no buildifier pinned for this host, skipping", file=sys.stderr)
     return None
 
-  sources = (
-    repo_files(repo_root, *(f"*{s}" for s in STARLARK_SUFFIXES))
-    if only is None
-    else [Path(n) for n in only]
-  )
   mode = "fix" if fix else "check"
   return formatted(
     SCRIPT,
@@ -350,13 +344,31 @@ def _check_format(
       *[str(p) for p in paths],
     ],
     fix=fix,
-    scoped=only is not None,
+    scoped=scoped,
     cwd=repo_root,
     output=lambda out, err: (
       relay(out, repo_root),
       relay(err, repo_root, stream=sys.stderr),
     ),
   )
+
+
+def _output(
+  what: str,
+  argv: list[str],
+  repo_root: Path,
+  *,
+  env: dict[str, str] | None = None,
+  hint: str = "",
+) -> str:
+  """Return what *argv* prints, or relay its errors and raise naming *what*."""
+  result = run_captured(argv, repo_root, env=env)
+  if result.returncode != 0:
+    relay(result.stderr, repo_root, stream=sys.stderr)
+    if hint:
+      print(f"hint: {hint}", file=sys.stderr)
+    raise RuntimeError(f"{what} failed with {result.returncode}")
+  return result.stdout
 
 
 def _bazel_crates(
@@ -369,7 +381,8 @@ def _bazel_crates(
   Asked of 'cquery' so a 'select()' arrives flattened to the arm this build
   takes. Third-party crates are keyed by repository, workspace crates by name.
   """
-  result = subprocess.run(  # noqa: S603
+  out = _output(
+    "bazel cquery",
     [
       bazel,
       # Matches the output root 'bazel/shim.py' hands Bazel.
@@ -379,23 +392,14 @@ def _bazel_crates(
       "--output=jsonproto",
       f"--platforms={platform}",
     ],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
+    repo_root,
     # Matches the bazelisk cache 'bazel/mod.just' exports.
     env={**os.environ, "BAZELISK_HOME": str(repo_root / ".cache" / "bazelisk")},
-    text=True,
+    hint="run 'just lock' if 'MODULE.bazel.lock' is out of date",
   )
-  if result.returncode != 0:
-    relay(result.stderr, repo_root, stream=sys.stderr)
-    print(
-      "hint: run 'just lock' if 'MODULE.bazel.lock' is out of date",
-      file=sys.stderr,
-    )
-    raise RuntimeError(f"bazel cquery failed with {result.returncode}")
 
   found: dict[Crate, set[str]] = {}
-  for entry in json.loads(result.stdout).get("results", []):
+  for entry in json.loads(out).get("results", []):
     rule = entry["target"]["rule"]
     attrs = {a["name"]: a for a in rule["attribute"]}
     repo, _, _ = rule["name"].partition("//")
@@ -424,7 +428,8 @@ def _cargo_crates(
   A crate reached as a normal and as a build dependency can resolve twice,
   since cargo keeps host and target features apart; both sets are kept.
   """
-  result = subprocess.run(  # noqa: S603
+  out = _output(
+    "cargo tree",
     [
       cargo,
       "tree",
@@ -436,17 +441,11 @@ def _cargo_crates(
       "--prefix", "none",
       "--quiet",
     ],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
-    text=True,
+    repo_root,
   )
-  if result.returncode != 0:
-    relay(result.stderr, repo_root, stream=sys.stderr)
-    raise RuntimeError(f"cargo tree failed with {result.returncode}")
 
   resolved: dict[Crate, list[set[str]]] = {}
-  for raw in result.stdout.splitlines():
+  for raw in out.splitlines():
     line = raw.strip().removesuffix(" (*)")
     if not line:
       continue
@@ -471,18 +470,13 @@ def _cargo_crates(
 
 def _anchor_faults(cargo: str, repo_root: Path) -> list[tuple[str, ...]]:
   """Return a row per publishable crate the anchor misses and per extra one."""
-  result = subprocess.run(  # noqa: S603
+  out = _output(
+    "cargo metadata",
     [cargo, "metadata", "--format-version", "1", "--no-deps", "--quiet"],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
-    text=True,
+    repo_root,
   )
-  if result.returncode != 0:
-    relay(result.stderr, repo_root, stream=sys.stderr)
-    raise RuntimeError(f"cargo metadata failed with {result.returncode}")
 
-  packages = json.loads(result.stdout)["packages"]
+  packages = json.loads(out)["packages"]
   publishable = {
     p["name"]
     for p in packages
@@ -614,14 +608,13 @@ def _check_graph(repo_root: Path) -> int | None:
   Each target is held apart, since a dependency can pick crates by the
   platform it is built for.
   """
-  try:
-    cargo = require_bin("cargo")
-    bazel = require_bin("bazel")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the crate graph check", file=sys.stderr)
+  what = "the crate graph check"
+  if (cargo := optional_bin("cargo", what)) is None:
+    return None
+  if (bazel := optional_bin("bazel", what)) is None:
     return None
   if sys.platform == "win32":
-    print("unsupported host, skipping the crate graph check", file=sys.stderr)
+    print(f"unsupported host, skipping {what}", file=sys.stderr)
     return None
 
   annotated = _annotated(repo_root)
@@ -655,26 +648,21 @@ def main() -> int:
       "apply-all": "also rewrite every Starlark file in the tree",
       "graph": "hold the crates Bazel builds and their features to cargo's",
     },
-  ).parse_args(sys.argv[1:])
+  ).parse_args()
   repo_root = root_dir()
 
   # The graph check queries Bazel, which fetches the toolchains, so it runs
   # only when asked; the Starlark and flag passes are cheap enough for every
   # lint run.
   if args.verb == "graph":
-    verdict = _check_graph(repo_root)
-    return RETCODE_SKIP if verdict is None else verdict
+    return tally((_check_graph(repo_root),))
 
   fix = args.verb.startswith("apply")
-  only = touched(repo_root, STARLARK_SUFFIXES) if args.verb == "apply" else None
-  verdicts = [
-    _check_format(repo_root, fix=fix, only=only),
+  sources, scoped = format_sources(repo_root, args.verb, STARLARK_SUFFIXES)
+  return tally((
+    _check_format(repo_root, sources, fix=fix, scoped=scoped),
     _check_sync(repo_root),
-  ]
-  ran = [v for v in verdicts if v is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+  ))
 
 
 if __name__ == "__main__":

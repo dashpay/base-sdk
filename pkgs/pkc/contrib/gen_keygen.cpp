@@ -14,7 +14,11 @@ namespace {
 //! The secret keys whose 32 bytes all equal k, for k from 1 to this count.
 constexpr uint8_t kKeys = 5;
 
-/** Writes the corpus to stdout, returning the exit code. */
+/**
+ * Writes the corpus to stdout.
+ *
+ * @return The exit code.
+ */
 int WriteCorpus()
 {
   Json root = Json::Object();

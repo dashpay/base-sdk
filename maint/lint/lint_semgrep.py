@@ -23,11 +23,11 @@ from common import (
   CXX_UNITS,
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   SOURCE_DIRS,
   repo_files,
   require_bin,
   root_dir,
+  tally,
 )
 
 # Root the per-language rule directories sit under.
@@ -84,14 +84,10 @@ def main() -> int:
       f"no language claims the semgrep rules in: {', '.join(stray)}",
     )
 
-  verdicts = [
+  return tally(
     _scan(semgrep_bin, repo_root, directory, wheres)
     for directory, wheres in LANGUAGES.items()
-  ]
-  ran = [v for v in verdicts if v is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+  )
 
 
 if __name__ == "__main__":

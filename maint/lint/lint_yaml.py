@@ -26,10 +26,11 @@ from common import (
   RETCODE_ERR,
   RETCODE_PASS,
   RETCODE_SKIP,
+  optional_bin,
   relay,
   repo_files,
-  require_bin,
   root_dir,
+  write_atomic,
 )
 
 if TYPE_CHECKING:
@@ -77,17 +78,13 @@ def _schema(repo_root: Path, url: str) -> Path:
     )
     return path
   path.parent.mkdir(parents=True, exist_ok=True)
-  partial = path.with_suffix(".partial")
-  partial.write_bytes(data)
-  partial.replace(path)
+  write_atomic(path, data)
   return path
 
 
 def main() -> int:
-  try:
-    checker = require_bin("check-jsonschema")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping", file=sys.stderr)
+  checker = optional_bin("check-jsonschema")
+  if checker is None:
     return RETCODE_SKIP
 
   repo_root = root_dir()

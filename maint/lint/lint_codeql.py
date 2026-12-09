@@ -38,12 +38,14 @@ from common import (
   cxx_environ,
   cxx_flags,
   declare_verbs,
+  format_sources,
   format_verbs,
   formatted,
+  optional_bin,
   repo_files,
   require_bin,
   root_dir,
-  touched,
+  tally,
   usable_mem,
   usable_threads,
 )
@@ -122,34 +124,21 @@ LANGUAGES: tuple[Language, ...] = (
 )
 
 
-def _discover_queries(query_dir: Path) -> list[Path]:
-  """Return all .ql files in *query_dir*, sorted by name."""
-  return sorted(query_dir.glob("*.ql"))
-
-
-def _ql_sources(repo_root: Path, only: list[str] | None) -> list[Path]:
-  """Return the QL to format: every file, or just *only* when given."""
-  if only is not None:
-    return [repo_root / name for name in only]
+def _format_ql(codeql_bin: str, repo_root: Path, verb: str) -> int:
+  """Check or rewrite the formatting of the QL under `maint/codeql`."""
+  fix = verb.startswith("apply")
+  sources, scoped = format_sources(
+    repo_root, verb, (".ql", ".qll"), "maint/codeql/*.ql", "maint/codeql/*.qll"
+  )
   # Formatting is a property of the text, so it is not scoped to what an
   # analysis would read. A run writes and formats its own generated QL,
   # so reading it here would only race that write.
-  found = repo_files(repo_root, "maint/codeql/*.ql", "maint/codeql/*.qll")
-  return [p for p in found if p.parts[-2:] != _GENERATED_QL]
-
-
-def _format_ql(
-  codeql_bin: str,
-  repo_root: Path,
-  *,
-  fix: bool,
-  only: list[str] | None = None,
-) -> int:
-  """Check or rewrite the formatting of the QL under `maint/codeql`."""
+  if not scoped:
+    sources = [p for p in sources if p.parts[-2:] != _GENERATED_QL]
   return formatted(
     SCRIPT,
     "QL file",
-    _ql_sources(repo_root, only),
+    sources,
     lambda paths: [
       codeql_bin, "query", "format",
       *(["-i"] if fix else ["--check-only"]),
@@ -157,7 +146,7 @@ def _format_ql(
       *[str(p) for p in paths],
     ],
     fix=fix,
-    scoped=only is not None,
+    scoped=scoped,
   )
 
 
@@ -361,7 +350,7 @@ def _workspace_dirs(
 FORMAT_VERBS = ("check", "apply", "apply-all")
 
 
-def _parse_args(argv: list[str]) -> argparse.Namespace:
+def _parse_args() -> argparse.Namespace:
   parser = declare_verbs(
     "Format the QL, and analyse the workspace with it.",
     format_verbs("QL file") | {
@@ -388,7 +377,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     metavar="NAME",
     help=("run a suite from the language's pack by name (default: none)"),
   )
-  args = parser.parse_args(argv)
+  args = parser.parse_args()
   # Silently ignoring an option hides the mistake that passed it, so each
   # one is refused by the verbs that read nothing from it.
   if args.verb in FORMAT_VERBS:
@@ -416,15 +405,11 @@ def _analyse(
   args: argparse.Namespace,
 ) -> int | None:
   """Analyse one language, or None when its tools are absent."""
-  for binary in language.requires:
-    try:
-      require_bin(binary)
-    except FileNotFoundError as e:
-      print(f"{e}, skipping {language.name}", file=sys.stderr)
-      return None
+  if any(optional_bin(b, language.name) is None for b in language.requires):
+    return None
 
   query_dir = repo_root / "maint" / "codeql" / language.directory
-  queries = _discover_queries(query_dir)
+  queries = sorted(query_dir.glob("*.ql"))
   if not queries and not language.standards:
     print(f"no queries for {language.name}, skipping", file=sys.stderr)
     return None
@@ -556,39 +541,23 @@ def _analyse(
   return RETCODE_ERR if total_findings > 0 else RETCODE_PASS
 
 
-def main(argv: list[str] | None = None) -> int:
-  args = _parse_args(argv if argv is not None else sys.argv[1:])
+def main() -> int:
+  args = _parse_args()
 
-  try:
-    codeql_bin = require_bin("codeql")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping", file=sys.stderr)
+  codeql_bin = optional_bin("codeql")
+  if codeql_bin is None:
     return RETCODE_SKIP
 
   repo_root = root_dir()
 
   if args.verb in FORMAT_VERBS:
-    return _format_ql(
-      codeql_bin,
-      repo_root,
-      fix=args.verb.startswith("apply"),
-      only=(
-        touched(repo_root, (".ql", ".qll")) if args.verb == "apply" else None
-      ),
-    )
+    return _format_ql(codeql_bin, repo_root, args.verb)
 
-  chosen = [
-    language
+  return tally(
+    _analyse(codeql_bin, repo_root, language, args)
     for language in LANGUAGES
     if args.verb == "run-all" or language.name == args.lang
-  ]
-  verdicts = [
-    _analyse(codeql_bin, repo_root, language, args) for language in chosen
-  ]
-  ran = [verdict for verdict in verdicts if verdict is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+  )
 
 
 if __name__ == "__main__":

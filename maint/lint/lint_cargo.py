@@ -16,7 +16,6 @@ not depend on a 'dash-' crate.
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -25,14 +24,15 @@ from common import (
   DEFAULT_BASE,
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   declare_verbs,
+  format_sources,
   formatted,
+  optional_bin,
   relay,
   repo_files,
-  require_bin,
   root_dir,
-  touched,
+  run_captured,
+  tally,
 )
 
 # Base name of this script (equivalent to argv[0]).
@@ -41,15 +41,14 @@ SCRIPT = Path(__file__).stem
 
 def _check_format(
   repo_root: Path,
+  sources: list[Path],
   *,
   fix: bool,
-  only: list[str] | None = None,
+  scoped: bool,
 ) -> int | None:
-  """Format or check TOML, or None when taplo is absent."""
-  try:
-    taplo = require_bin("taplo")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the format check", file=sys.stderr)
+  """Format or check *sources*, or None when taplo is absent."""
+  taplo = optional_bin("taplo", "the format check")
+  if taplo is None:
     return None
 
   def shorten(out: str, err: str) -> None:
@@ -63,11 +62,6 @@ def _check_format(
       drop=lambda line: line.lstrip().startswith("INFO"),
     )
 
-  sources = (
-    repo_files(repo_root, "*.toml")
-    if only is None
-    else [Path(name) for name in only]
-  )
   return formatted(
     SCRIPT,
     "TOML file",
@@ -79,7 +73,7 @@ def _check_format(
       *[str(p) for p in paths],
     ],
     fix=fix,
-    scoped=only is not None,
+    scoped=scoped,
     cwd=repo_root,
     output=shorten,
   )
@@ -87,14 +81,12 @@ def _check_format(
 
 def _check_deny(repo_root: Path) -> int | None:
   """Fail on a yanked or banned crate, or None when cargo-deny is absent."""
-  try:
-    deny_bin = require_bin("cargo-deny")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the yanked and banned check", file=sys.stderr)
+  deny_bin = optional_bin("cargo-deny", "the yanked and banned check")
+  if deny_bin is None:
     return None
 
   print("checking yanked and banned: every crate the graph resolves")
-  result = subprocess.run(  # noqa: S603
+  result = run_captured(
     [
       deny_bin,
       "check",
@@ -103,10 +95,7 @@ def _check_deny(repo_root: Path) -> int | None:
       "bans",
       "licenses",
     ],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
-    text=True,
+    repo_root,
   )
   relay(result.stdout, repo_root)
   relay(result.stderr, repo_root, stream=sys.stderr)
@@ -151,20 +140,16 @@ def main() -> int:
       "apply": f"also rewrite TOML this branch changed vs {DEFAULT_BASE}",
       "apply-all": "also rewrite every TOML file in the tree",
     },
-  ).parse_args(sys.argv[1:])
+  ).parse_args()
   fix = args.verb.startswith("apply")
   repo_root = root_dir()
-  only = touched(repo_root, (".toml",)) if args.verb == "apply" else None
+  sources, scoped = format_sources(repo_root, args.verb, (".toml",))
 
-  verdicts: list[int | None] = [
-    _check_format(repo_root, fix=fix, only=only),
+  return tally((
+    _check_format(repo_root, sources, fix=fix, scoped=scoped),
     _check_deny(repo_root),
     _check_standalone(repo_root),
-  ]
-  ran = [v for v in verdicts if v is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+  ))
 
 
 if __name__ == "__main__":
