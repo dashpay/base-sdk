@@ -57,8 +57,8 @@ CXX_HEADERS: tuple[str, ...] = (".h", ".hh", ".hpp", ".hxx")
 # Each entry mirrors its directory's build script and changes with it.
 CXX_INCLUDES: dict[str, tuple[str, ...]] = {
   "fuzz/pow": ("third_party/sphlib/c",),
-  # `dash_ffi_c` builds the tests against the binding's headers.
-  "pkgs/pow/ffi/c/tests": ("pkgs/pow/ffi/c/include",),
+  # `dash_ffi_c` builds the tests against the binding's and the shared headers.
+  "pkgs/pow/ffi/c/tests": ("meta/ffi/include", "pkgs/pow/ffi/c/include"),
   # The last build of `regen.py`, absent until it runs.
   "pkgs/pkc/contrib": (
     "pkgs/pkc/contrib",

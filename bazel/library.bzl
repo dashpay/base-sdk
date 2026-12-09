@@ -20,6 +20,9 @@ _NATIVE_STATIC_LIBS = {
     "@platforms//os:macos": "-lSystem -lc -lm",
 }
 
+# Every binding builds on this package's crate and installs its headers.
+_META = "//meta/ffi"
+
 # `windres` writes the resource for current supported platform, x86-64.
 _WINDRES_TARGET = "pe-x86-64"
 
@@ -93,7 +96,10 @@ def dash_ffi_rust(crate, crate_features, portable = False):
     common = {
         "crate_features": crate_features,
         "crate_name": lib,
-        "deps": ["//{}:{}".format(_package(crate), crate)],
+        "deps": [
+            "//{}:{}".format(_package(crate), crate),
+            _META + ":dash-ffi-meta",
+        ],
         "portable": portable,
         "visibility": ["//{}/ffi/c:__pkg__".format(_package(crate))],
     }
@@ -172,7 +178,10 @@ def dash_ffi_c(crate, hdrs):
         defines = ["DASHPAY_STATIC"],
         strip_include_prefix = "include",
         visibility = ["//visibility:public"],
-        deps = [static],
+        deps = [
+            _META + ":headers",
+            static,
+        ],
     )
 
     # Each test calls the C interface from C or C++, so the headers build in
@@ -256,6 +265,7 @@ def dash_ffi_c(crate, hdrs):
         srcs = [
             ":include",
             ":lib",
+            _META + ":include",
         ] + select({
             "@platforms//os:windows": [":bin"],
             "//conditions:default": [

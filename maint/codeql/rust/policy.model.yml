@@ -18,6 +18,7 @@ extensions:
       # | ------------------ | ------------------------ |
       - ["bells",              "enforced, no-serde"]
       - ["dash-dev",           "private, no-derive"]
+      - ["dash-ffi-meta",      "no-serde"]
       - ["dash-num",           "enforced"]
       - ["dash-p2p-core",      "enforced, getter, unencodable"]
       - ["dash-params",        "enforced, no-serde, unencodable"]

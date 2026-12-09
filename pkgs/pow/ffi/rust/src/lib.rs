@@ -11,8 +11,5 @@
 extern crate std;
 
 mod assertions;
-mod error;
 #[expect(unsafe_code, reason = "C ABI")]
 mod exports;
-#[expect(unsafe_code, reason = "pointer manipulation")]
-mod memops;

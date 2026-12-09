@@ -6,7 +6,7 @@
 
 //! Status codes the FFI interface returns.
 
-/// A failed call, numbered as its `dashpkc_status` enumerator.
+/// A failed call.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
 #[error("the c caller broke the ffi contract")]
 pub struct FfiInvalidInput;

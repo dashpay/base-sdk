@@ -18,13 +18,13 @@ doctest = false
 
 [features]
 default = []
-std = ["dash-pow/std"]
+std = ["dash-ffi-meta/std", "dash-pow/std"]
 full = ["std"]
 portable = ["dash-pow/portable"]
 
 [dependencies]
+dash-ffi-meta = { version = "0.0.0", path = "../../../../meta/ffi", default-features = false }
 dash-pow = { version = "0.1.1-beta", path = "../..", default-features = false }
-thiserror = { workspace = true }
 
 [lints]
 workspace = true

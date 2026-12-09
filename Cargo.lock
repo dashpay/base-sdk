@@ -458,6 +458,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash-ffi-meta"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "dash-meta-bazel"
 version = "0.0.0"
 dependencies = [
@@ -575,8 +582,8 @@ dependencies = [
 name = "dash-pow-ffi"
 version = "0.0.0"
 dependencies = [
+ "dash-ffi-meta",
  "dash-pow",
- "thiserror",
 ]
 
 [[package]]

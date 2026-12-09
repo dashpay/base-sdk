@@ -6,9 +6,7 @@
 
 //! C-compatible symbols exported.
 
-use crate::error::FfiInvalidInput;
-use crate::memops;
-
+use dash_ffi_meta::{memops, FfiInvalidInput};
 use dash_pow::__deps::digest::{Digest, Update};
 use dash_pow::X11;
 

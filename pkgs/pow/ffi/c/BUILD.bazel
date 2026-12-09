@@ -1,9 +1,6 @@
 load("//bazel:library.bzl", "dash_ffi_c")
 
 dash_ffi_c(
-    hdrs = [
-        "include/dashpay/_private/macros.h",
-        "include/dashpay/pow.h",
-    ],
+    hdrs = ["include/dashpay/pow.h"],
     crate = "dash-pow",
 )
