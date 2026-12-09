@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 if TYPE_CHECKING:
-  from collections.abc import Callable, Mapping
+  from collections.abc import Callable, Iterable, Mapping
   from typing import TextIO
 
 # ANSI escape codes for terminal output.
@@ -122,6 +122,17 @@ def declare_verbs(
     ),
   )
   return parser
+
+
+def tally(verdicts: Iterable[int | None]) -> int:
+  """Return the return code *verdicts* amount to, None being a skipped check.
+
+  One fault fails the run, and a run whose every check skipped is a skip.
+  """
+  ran = [v for v in verdicts if v is not None]
+  if not ran:
+    return RETCODE_SKIP
+  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
 
 
 def off_disk(target: str) -> bool:
@@ -308,6 +319,24 @@ def repo_files(repo_root: Path, *pathspecs: str) -> list[Path]:
   ]
 
 
+def format_sources(
+  repo_root: Path,
+  verb: str,
+  suffixes: tuple[str, ...],
+  *pathspecs: str,
+) -> tuple[list[Path], bool]:
+  """Return the files *verb* covers, and whether the branch scopes them.
+
+  'apply' covers the files ending in *suffixes* that this branch changed.
+  Any other verb covers the tracked files matching *pathspecs*, which
+  default to *suffixes* at any depth.
+  """
+  if verb == "apply":
+    return [repo_root / name for name in touched(repo_root, suffixes)], True
+  specs = pathspecs or tuple(f"*{s}" for s in suffixes)
+  return repo_files(repo_root, *specs), False
+
+
 def format_table(
   headers: tuple[str, ...],
   rows: list[tuple[str, ...]],
@@ -441,6 +470,15 @@ def require_bin(name: str, path: str | None = None) -> str:
     where = "in expected path" if path else "in PATH"
     raise FileNotFoundError(f"error: {name} binary not found {where}")
   return result
+
+
+def optional_bin(name: str, skipped: str = "") -> str | None:
+  """Return the path to *name*, or None after reporting *skipped* as skipped."""
+  try:
+    return require_bin(name)
+  except FileNotFoundError as e:
+    print(f"{e}, skipping {skipped}".rstrip(), file=sys.stderr)
+    return None
 
 
 @cache

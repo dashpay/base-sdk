@@ -31,15 +31,15 @@ from common import (
   DEFAULT_BASE,
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   declare_verbs,
+  format_sources,
   format_table,
   formatted,
+  optional_bin,
   relay,
-  repo_files,
   require_bin,
   root_dir,
-  touched,
+  tally,
 )
 
 # Base name of this script (equivalent to argv[0]).
@@ -312,11 +312,12 @@ def _buildifier(repo_root: Path) -> str | None:
 
 def _check_format(
   repo_root: Path,
+  sources: list[Path],
   *,
   fix: bool,
-  only: list[str] | None = None,
+  scoped: bool,
 ) -> int | None:
-  """Format and lint Starlark, or None when buildifier is unavailable.
+  """Format and lint *sources*, or None when buildifier is unavailable.
 
   A fetch that fails or a release whose digest differs is an error, so a
   network fault cannot pass the Starlark unchecked.
@@ -333,11 +334,6 @@ def _check_format(
     print("no buildifier pinned for this host, skipping", file=sys.stderr)
     return None
 
-  sources = (
-    repo_files(repo_root, *(f"*{s}" for s in STARLARK_SUFFIXES))
-    if only is None
-    else [Path(n) for n in only]
-  )
   mode = "fix" if fix else "check"
   return formatted(
     SCRIPT,
@@ -350,7 +346,7 @@ def _check_format(
       *[str(p) for p in paths],
     ],
     fix=fix,
-    scoped=only is not None,
+    scoped=scoped,
     cwd=repo_root,
     output=lambda out, err: (
       relay(out, repo_root),
@@ -614,14 +610,13 @@ def _check_graph(repo_root: Path) -> int | None:
   Each target is held apart, since a dependency can pick crates by the
   platform it is built for.
   """
-  try:
-    cargo = require_bin("cargo")
-    bazel = require_bin("bazel")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the crate graph check", file=sys.stderr)
+  what = "the crate graph check"
+  if (cargo := optional_bin("cargo", what)) is None:
+    return None
+  if (bazel := optional_bin("bazel", what)) is None:
     return None
   if sys.platform == "win32":
-    print("unsupported host, skipping the crate graph check", file=sys.stderr)
+    print(f"unsupported host, skipping {what}", file=sys.stderr)
     return None
 
   annotated = _annotated(repo_root)
@@ -662,19 +657,14 @@ def main() -> int:
   # only when asked; the Starlark and flag passes are cheap enough for every
   # lint run.
   if args.verb == "graph":
-    verdict = _check_graph(repo_root)
-    return RETCODE_SKIP if verdict is None else verdict
+    return tally((_check_graph(repo_root),))
 
   fix = args.verb.startswith("apply")
-  only = touched(repo_root, STARLARK_SUFFIXES) if args.verb == "apply" else None
-  verdicts = [
-    _check_format(repo_root, fix=fix, only=only),
+  sources, scoped = format_sources(repo_root, args.verb, STARLARK_SUFFIXES)
+  return tally((
+    _check_format(repo_root, sources, fix=fix, scoped=scoped),
     _check_sync(repo_root),
-  ]
-  ran = [v for v in verdicts if v is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+  ))
 
 
 if __name__ == "__main__":

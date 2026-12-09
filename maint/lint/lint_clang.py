@@ -22,16 +22,15 @@ from common import (
   DEFAULT_BASE,
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   cxx_environ,
   cxx_flags,
   declare_verbs,
+  format_sources,
   formatted,
+  optional_bin,
   relay,
-  repo_files,
-  require_bin,
   root_dir,
-  touched,
+  tally,
 )
 
 # Base name of this script (equivalent to argv[0]).
@@ -44,11 +43,6 @@ _NOISE_RE = re.compile(
 )
 
 
-def _sources(repo_root: Path, only: list[str] | None) -> list[Path]:
-  """Return the C and C++ files to lint, or just *only* when given."""
-  if only is not None:
-    return [repo_root / name for name in only]
-  return repo_files(repo_root, *(f"*{s}" for s in CXX_UNITS + CXX_HEADERS))
 
 
 def _check_format(
@@ -59,10 +53,8 @@ def _check_format(
   scoped: bool,
 ) -> int | None:
   """Format or check *sources*, or None when clang-format is absent."""
-  try:
-    clang_format = require_bin("clang-format")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the format check", file=sys.stderr)
+  clang_format = optional_bin("clang-format", "the format check")
+  if clang_format is None:
     return None
 
   style = repo_root / "maint" / ".clang-format"
@@ -85,10 +77,8 @@ def _check_format(
 
 def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
   """Lint the units among *sources*, or None when none could be linted."""
-  try:
-    clang_tidy = require_bin("clang-tidy")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping the lint", file=sys.stderr)
+  clang_tidy = optional_bin("clang-tidy", "the lint")
+  if clang_tidy is None:
     return None
 
   units = [s for s in sources if s.suffix in CXX_UNITS]
@@ -155,21 +145,14 @@ def main() -> int:
   ).parse_args()
   fix = args.verb.startswith("apply")
   repo_root = root_dir()
-  only = (
-    touched(repo_root, CXX_UNITS + CXX_HEADERS)
-    if args.verb == "apply"
-    else None
+  sources, scoped = format_sources(
+    repo_root, args.verb, CXX_UNITS + CXX_HEADERS
   )
-  sources = _sources(repo_root, only)
 
-  verdicts: list[int | None] = [
-    _check_format(repo_root, sources, fix=fix, scoped=only is not None),
+  return tally((
+    _check_format(repo_root, sources, fix=fix, scoped=scoped),
     _check_tidy(repo_root, sources),
-  ]
-  ran = [v for v in verdicts if v is not None]
-  if not ran:
-    return RETCODE_SKIP
-  return RETCODE_ERR if any(v != RETCODE_PASS for v in ran) else RETCODE_PASS
+  ))
 
 
 if __name__ == "__main__":

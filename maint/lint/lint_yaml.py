@@ -26,9 +26,9 @@ from common import (
   RETCODE_ERR,
   RETCODE_PASS,
   RETCODE_SKIP,
+  optional_bin,
   relay,
   repo_files,
-  require_bin,
   root_dir,
 )
 
@@ -84,10 +84,8 @@ def _schema(repo_root: Path, url: str) -> Path:
 
 
 def main() -> int:
-  try:
-    checker = require_bin("check-jsonschema")
-  except FileNotFoundError as e:
-    print(f"{e}, skipping", file=sys.stderr)
+  checker = optional_bin("check-jsonschema")
+  if checker is None:
     return RETCODE_SKIP
 
   repo_root = root_dir()
