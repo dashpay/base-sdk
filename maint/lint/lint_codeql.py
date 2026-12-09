@@ -124,11 +124,6 @@ LANGUAGES: tuple[Language, ...] = (
 )
 
 
-def _discover_queries(query_dir: Path) -> list[Path]:
-  """Return all .ql files in *query_dir*, sorted by name."""
-  return sorted(query_dir.glob("*.ql"))
-
-
 def _format_ql(codeql_bin: str, repo_root: Path, verb: str) -> int:
   """Check or rewrite the formatting of the QL under `maint/codeql`."""
   fix = verb.startswith("apply")
@@ -355,7 +350,7 @@ def _workspace_dirs(
 FORMAT_VERBS = ("check", "apply", "apply-all")
 
 
-def _parse_args(argv: list[str]) -> argparse.Namespace:
+def _parse_args() -> argparse.Namespace:
   parser = declare_verbs(
     "Format the QL, and analyse the workspace with it.",
     format_verbs("QL file") | {
@@ -382,7 +377,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     metavar="NAME",
     help=("run a suite from the language's pack by name (default: none)"),
   )
-  args = parser.parse_args(argv)
+  args = parser.parse_args()
   # Silently ignoring an option hides the mistake that passed it, so each
   # one is refused by the verbs that read nothing from it.
   if args.verb in FORMAT_VERBS:
@@ -414,7 +409,7 @@ def _analyse(
     return None
 
   query_dir = repo_root / "maint" / "codeql" / language.directory
-  queries = _discover_queries(query_dir)
+  queries = sorted(query_dir.glob("*.ql"))
   if not queries and not language.standards:
     print(f"no queries for {language.name}, skipping", file=sys.stderr)
     return None
@@ -546,8 +541,8 @@ def _analyse(
   return RETCODE_ERR if total_findings > 0 else RETCODE_PASS
 
 
-def main(argv: list[str] | None = None) -> int:
-  args = _parse_args(argv if argv is not None else sys.argv[1:])
+def main() -> int:
+  args = _parse_args()
 
   codeql_bin = optional_bin("codeql")
   if codeql_bin is None:

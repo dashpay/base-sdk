@@ -96,10 +96,6 @@ def _terminate_child(
     child.wait()
 
 
-def _remove_worktree(root: str, wt_path: str) -> None:
-  git_run(root, "worktree", "remove", "--force", wt_path)
-
-
 def _parse_args() -> argparse.Namespace:
   try:
     sep = sys.argv.index("--")
@@ -179,7 +175,7 @@ def main() -> int:
       return
     cleaned = True
     if wt_ready:
-      _remove_worktree(root, wt_dir)
+      git_run(root, "worktree", "remove", "--force", wt_dir)
     elif os.path.isdir(wt_dir):
       os.rmdir(wt_dir)
 

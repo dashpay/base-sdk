@@ -140,7 +140,7 @@ def main() -> int:
       "apply": f"also rewrite TOML this branch changed vs {DEFAULT_BASE}",
       "apply-all": "also rewrite every TOML file in the tree",
     },
-  ).parse_args(sys.argv[1:])
+  ).parse_args()
   fix = args.verb.startswith("apply")
   repo_root = root_dir()
   sources, scoped = format_sources(repo_root, args.verb, (".toml",))

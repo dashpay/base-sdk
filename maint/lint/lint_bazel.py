@@ -648,7 +648,7 @@ def main() -> int:
       "apply-all": "also rewrite every Starlark file in the tree",
       "graph": "hold the crates Bazel builds and their features to cargo's",
     },
-  ).parse_args(sys.argv[1:])
+  ).parse_args()
   repo_root = root_dir()
 
   # The graph check queries Bazel, which fetches the toolchains, so it runs
