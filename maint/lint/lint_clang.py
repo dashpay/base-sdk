@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -30,6 +29,7 @@ from common import (
   optional_bin,
   relay,
   root_dir,
+  run_captured,
   tally,
 )
 
@@ -102,7 +102,7 @@ def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
   linted = 0
   failed = False
   for flags, members in groups.items():
-    result = subprocess.run(  # noqa: S603
+    result = run_captured(
       [
         clang_tidy,
         "--quiet",
@@ -111,11 +111,8 @@ def _check_tidy(repo_root: Path, sources: list[Path]) -> int | None:
         "--",
         *flags,
       ],
-      capture_output=True,
-      check=False,
-      cwd=str(repo_root),
+      repo_root,
       env=env,
-      text=True,
     )
     relay(
       result.stdout + result.stderr,

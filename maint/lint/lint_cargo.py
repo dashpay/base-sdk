@@ -16,7 +16,6 @@ not depend on a 'dash-' crate.
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -32,6 +31,7 @@ from common import (
   relay,
   repo_files,
   root_dir,
+  run_captured,
   tally,
 )
 
@@ -86,7 +86,7 @@ def _check_deny(repo_root: Path) -> int | None:
     return None
 
   print("checking yanked and banned: every crate the graph resolves")
-  result = subprocess.run(  # noqa: S603
+  result = run_captured(
     [
       deny_bin,
       "check",
@@ -95,10 +95,7 @@ def _check_deny(repo_root: Path) -> int | None:
       "bans",
       "licenses",
     ],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
-    text=True,
+    repo_root,
   )
   relay(result.stdout, repo_root)
   relay(result.stderr, repo_root, stream=sys.stderr)

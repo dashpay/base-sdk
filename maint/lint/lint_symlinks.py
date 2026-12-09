@@ -25,13 +25,11 @@ All symbolic links must meet these criteria:
 from __future__ import annotations
 
 import posixpath
-import shutil
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
-_GIT = shutil.which("git") or "git"
+from common import RETCODE_ERR, RETCODE_PASS, git_out
 
 # Mode the index records for a symlink, and the two it records for a file.
 _MODE_LINK = "120000"
@@ -41,29 +39,11 @@ _MODE_FILE = ("100644", "100755")
 _MODE_GITLINK = "160000"
 
 
-def _git_out(cwd: Path, *args: str) -> str:
-  """Run a git command in *cwd*, raise on failure, return its output.
-
-  Output is handed back as git wrote it, since a link target can hold
-  leading or trailing whitespace that a strip would silently repair.
-  """
-  result = subprocess.run(  # noqa: S603
-    [_GIT, *args],
-    capture_output=True,
-    check=False,
-    cwd=str(cwd),
-    text=True,
-  )
-  if result.returncode != 0:
-    fault = result.stderr.strip() or result.stdout.strip()
-    raise RuntimeError(f"git {args[0]}: {fault or result.returncode}")
-  return result.stdout
-
-
 def _tracked(repo_root: Path) -> list[tuple[str, str, str]]:
   """Return `(mode, blob, path)` for every entry the index holds."""
   entries: list[tuple[str, str, str]] = []
-  for record in _git_out(repo_root, "ls-files", "-s", "-z").split("\0"):
+  listed = git_out(repo_root, "ls-files", "-s", "-z", strip=False)
+  for record in listed.split("\0"):
     if not record:
       continue
     meta, _, path = record.partition("\t")
@@ -112,8 +92,8 @@ def _submodule_of(modes: dict[str, str], dest: str) -> str | None:
 
 def _export_ignored(repo_root: Path, path: str) -> bool:
   """Return whether *path* is left out of source archives."""
-  out = _git_out(repo_root, "check-attr", "export-ignore", "--", path)
-  return out.strip().endswith(": set")
+  out = git_out(repo_root, "check-attr", "export-ignore", "--", path)
+  return out.endswith(": set")
 
 
 def _packaged(repo_root: Path, path: str) -> bool:
@@ -155,7 +135,9 @@ def main() -> int:
   faults: list[str] = []
   for mode, blob, path in sorted(entries, key=lambda entry: entry[2]):
     if mode == _MODE_LINK:
-      target = _git_out(repo_root, "cat-file", "blob", blob)
+      # The target is read as git wrote it, since it can hold leading or
+      # trailing whitespace that a strip would silently repair.
+      target = git_out(repo_root, "cat-file", "blob", blob, strip=False)
       fault = _link_fault(repo_root, modes, path, target)
       if fault is not None:
         faults.append(f"{path} -> {target}: {fault}")
@@ -180,7 +162,7 @@ def main() -> int:
 
   for fault in faults:
     print(fault, file=sys.stderr)
-  return 1 if faults else 0
+  return RETCODE_ERR if faults else RETCODE_PASS
 
 
 if __name__ == "__main__":

@@ -21,7 +21,6 @@ import json
 import os
 import platform
 import re
-import subprocess
 import sys
 import tomllib
 import urllib.request
@@ -39,7 +38,9 @@ from common import (
   relay,
   require_bin,
   root_dir,
+  run_captured,
   tally,
+  write_atomic,
 )
 
 # Base name of this script (equivalent to argv[0]).
@@ -303,10 +304,7 @@ def _buildifier(repo_root: Path) -> str | None:
   if got != want:
     raise ValueError(f"{url} has sha256 {got}, expected {want}")
   path.parent.mkdir(parents=True, exist_ok=True)
-  partial = path.with_suffix(".partial")
-  partial.write_bytes(data)
-  partial.chmod(0o755)
-  partial.replace(path)
+  write_atomic(path, data, mode=0o755)
   return str(path)
 
 
@@ -355,6 +353,24 @@ def _check_format(
   )
 
 
+def _output(
+  what: str,
+  argv: list[str],
+  repo_root: Path,
+  *,
+  env: dict[str, str] | None = None,
+  hint: str = "",
+) -> str:
+  """Return what *argv* prints, or relay its errors and raise naming *what*."""
+  result = run_captured(argv, repo_root, env=env)
+  if result.returncode != 0:
+    relay(result.stderr, repo_root, stream=sys.stderr)
+    if hint:
+      print(f"hint: {hint}", file=sys.stderr)
+    raise RuntimeError(f"{what} failed with {result.returncode}")
+  return result.stdout
+
+
 def _bazel_crates(
   bazel: str,
   repo_root: Path,
@@ -365,7 +381,8 @@ def _bazel_crates(
   Asked of 'cquery' so a 'select()' arrives flattened to the arm this build
   takes. Third-party crates are keyed by repository, workspace crates by name.
   """
-  result = subprocess.run(  # noqa: S603
+  out = _output(
+    "bazel cquery",
     [
       bazel,
       # Matches the output root 'bazel/shim.py' hands Bazel.
@@ -375,23 +392,14 @@ def _bazel_crates(
       "--output=jsonproto",
       f"--platforms={platform}",
     ],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
+    repo_root,
     # Matches the bazelisk cache 'bazel/mod.just' exports.
     env={**os.environ, "BAZELISK_HOME": str(repo_root / ".cache" / "bazelisk")},
-    text=True,
+    hint="run 'just lock' if 'MODULE.bazel.lock' is out of date",
   )
-  if result.returncode != 0:
-    relay(result.stderr, repo_root, stream=sys.stderr)
-    print(
-      "hint: run 'just lock' if 'MODULE.bazel.lock' is out of date",
-      file=sys.stderr,
-    )
-    raise RuntimeError(f"bazel cquery failed with {result.returncode}")
 
   found: dict[Crate, set[str]] = {}
-  for entry in json.loads(result.stdout).get("results", []):
+  for entry in json.loads(out).get("results", []):
     rule = entry["target"]["rule"]
     attrs = {a["name"]: a for a in rule["attribute"]}
     repo, _, _ = rule["name"].partition("//")
@@ -420,7 +428,8 @@ def _cargo_crates(
   A crate reached as a normal and as a build dependency can resolve twice,
   since cargo keeps host and target features apart; both sets are kept.
   """
-  result = subprocess.run(  # noqa: S603
+  out = _output(
+    "cargo tree",
     [
       cargo,
       "tree",
@@ -432,17 +441,11 @@ def _cargo_crates(
       "--prefix", "none",
       "--quiet",
     ],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
-    text=True,
+    repo_root,
   )
-  if result.returncode != 0:
-    relay(result.stderr, repo_root, stream=sys.stderr)
-    raise RuntimeError(f"cargo tree failed with {result.returncode}")
 
   resolved: dict[Crate, list[set[str]]] = {}
-  for raw in result.stdout.splitlines():
+  for raw in out.splitlines():
     line = raw.strip().removesuffix(" (*)")
     if not line:
       continue
@@ -467,18 +470,13 @@ def _cargo_crates(
 
 def _anchor_faults(cargo: str, repo_root: Path) -> list[tuple[str, ...]]:
   """Return a row per publishable crate the anchor misses and per extra one."""
-  result = subprocess.run(  # noqa: S603
+  out = _output(
+    "cargo metadata",
     [cargo, "metadata", "--format-version", "1", "--no-deps", "--quiet"],
-    capture_output=True,
-    check=False,
-    cwd=str(repo_root),
-    text=True,
+    repo_root,
   )
-  if result.returncode != 0:
-    relay(result.stderr, repo_root, stream=sys.stderr)
-    raise RuntimeError(f"cargo metadata failed with {result.returncode}")
 
-  packages = json.loads(result.stdout)["packages"]
+  packages = json.loads(out)["packages"]
   publishable = {
     p["name"]
     for p in packages

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 if TYPE_CHECKING:
-  from collections.abc import Callable, Iterable, Mapping
+  from collections.abc import Callable, Iterable, Mapping, Sequence
   from typing import TextIO
 
 # ANSI escape codes for terminal output.
@@ -183,6 +183,25 @@ def is_plain_file(root: Path, name: str) -> bool:
   return path.resolve().is_relative_to(root.resolve())
 
 
+def run_captured(
+  argv: Sequence[str],
+  cwd: Path | str,
+  *,
+  env: Mapping[str, str] | None = None,
+  stdin: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+  """Run *argv* in *cwd*, feeding it *stdin*, and return what it wrote."""
+  return subprocess.run(  # noqa: S603
+    argv,
+    capture_output=True,
+    check=False,
+    cwd=str(cwd),
+    env=env,
+    input=stdin,
+    text=True,
+  )
+
+
 def git_run(cwd: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
   """Run a git command in *cwd* and return the result."""
   return subprocess.run(  # noqa: S603
@@ -195,13 +214,32 @@ def git_run(cwd: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
   )
 
 
-def git_out(cwd: Path | str, *args: str) -> str:
-  """Run a git command in *cwd*, raise on failure, return its output."""
+def git_out(cwd: Path | str, *args: str, strip: bool = True) -> str:
+  """Run a git command in *cwd*, raise on failure, return its output.
+
+  The output loses its surrounding whitespace while *strip* holds.
+  """
   result = git_run(cwd, *args)
   if result.returncode != 0:
     fault = result.stderr.strip() or result.stdout.strip()
     raise RuntimeError(f"git {args[0]}: {fault or result.returncode}")
-  return result.stdout.strip()
+  return result.stdout.strip() if strip else result.stdout
+
+
+def write_atomic(path: Path, data: bytes, mode: int | None = None) -> None:
+  """Write *data* to *path* through a temporary file beside it.
+
+  A failed write leaves the file at *path* as it was. The file lands with
+  the permissions *mode* when given.
+  """
+  tmp = path.with_name(f".{path.name}.tmp")
+  try:
+    tmp.write_bytes(data)
+    if mode is not None:
+      tmp.chmod(mode)
+    os.replace(tmp, path)
+  finally:
+    tmp.unlink(missing_ok=True)
 
 
 # Every formatter had grown this body independently, so the hint, the

@@ -30,6 +30,7 @@ from common import (
   relay,
   repo_files,
   root_dir,
+  write_atomic,
 )
 
 if TYPE_CHECKING:
@@ -77,9 +78,7 @@ def _schema(repo_root: Path, url: str) -> Path:
     )
     return path
   path.parent.mkdir(parents=True, exist_ok=True)
-  partial = path.with_suffix(".partial")
-  partial.write_bytes(data)
-  partial.replace(path)
+  write_atomic(path, data)
   return path
 
 
