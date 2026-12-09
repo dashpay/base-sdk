@@ -69,6 +69,11 @@ def _shared_names(crate):
             soname = "lib{}.so.{}".format(lib, abi(version)),
             devname = "lib{}.so".format(lib),
         ),
+        "@platforms//os:macos": struct(
+            file = "lib{}.{}.dylib".format(lib, full),
+            soname = "lib{}.{}.dylib".format(lib, abi(version)),
+            devname = "lib{}.dylib".format(lib),
+        ),
     }
 
 def dash_ffi_rust(crate, crate_features, portable = False):
@@ -82,6 +87,7 @@ def dash_ffi_rust(crate, crate_features, portable = False):
     _check_package(crate, "rust")
     lib = _lib(crate)
     manifest = _manifest(crate)
+    version = manifest["version"]
     names = _shared_names(crate)
     targets = _rust_targets(crate)
     common = {
@@ -124,11 +130,16 @@ def dash_ffi_rust(crate, crate_features, portable = False):
             "@platforms//os:windows": [":resource"],
             "//conditions:default": [],
         }),
-        # A program records the soname and loads that file, so it carries the
-        # version that may break the ABI.
+        # A program records the soname, or the install name on macOS, and
+        # loads that file, so each carries the version that may break the ABI.
         rustc_flags = select({
             "@platforms//os:linux": [
                 "-Clink-arg=-Wl,-soname," + names["@platforms//os:linux"].soname,
+            ],
+            "@platforms//os:macos": [
+                "-Clink-arg=-Wl,-install_name,@rpath/" + names["@platforms//os:macos"].soname,
+                "-Clink-arg=-Wl,-compatibility_version," + ".".join((abi(version).split(".") + ["0", "0"])[:3]),
+                "-Clink-arg=-Wl,-current_version," + ".".join(release(version)),
             ],
             "@platforms//os:windows": ["-Clink-arg=$(execpath :resource)"],
             "//conditions:default": [],
@@ -213,13 +224,13 @@ def dash_ffi_c(crate, hdrs):
         target_compatible_with = ["@platforms//os:windows"],
     )
 
-    # On Linux, the library file carries the full version. The soname links to
-    # it, and the dev name links to the soname.
+    # The library file carries the full version. The soname links to it, and
+    # the dev name links to the soname.
     pkg_files(
         name = "lib_shared",
         srcs = [shared],
         prefix = "lib",
-        renames = select({os: {shared: n.file} for os, n in names.items()} | {"//conditions:default": {}}),
+        renames = select({os: {shared: n.file} for os, n in names.items()}),
         target_compatible_with = _UNIX_ONLY,
     )
 
@@ -227,14 +238,14 @@ def dash_ffi_c(crate, hdrs):
         name = "lib_soname",
         link_name = select({os: "lib/" + n.soname for os, n in names.items()}),
         target = select({os: n.file for os, n in names.items()}),
-        target_compatible_with = ["@platforms//os:linux"],
+        target_compatible_with = _UNIX_ONLY,
     )
 
     pkg_mklink(
         name = "lib_devname",
         link_name = select({os: "lib/" + n.devname for os, n in names.items()}),
         target = select({os: n.soname for os, n in names.items()}),
-        target_compatible_with = ["@platforms//os:linux"],
+        target_compatible_with = _UNIX_ONLY,
     )
 
     # `bazel run -c opt :install -- --destdir=<prefix>` lays out the prefix.
@@ -246,16 +257,12 @@ def dash_ffi_c(crate, hdrs):
             ":include",
             ":lib",
         ] + select({
-            "@platforms//os:linux": [
+            "@platforms//os:windows": [":bin"],
+            "//conditions:default": [
                 ":lib_devname",
                 ":lib_pkgconfig",
                 ":lib_shared",
                 ":lib_soname",
-            ],
-            "@platforms//os:windows": [":bin"],
-            "//conditions:default": [
-                ":lib_pkgconfig",
-                ":lib_shared",
             ],
         }),
         tags = ["manual"],
