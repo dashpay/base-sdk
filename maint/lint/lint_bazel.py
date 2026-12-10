@@ -56,7 +56,9 @@ ANCHOR = "dash-meta-bazel"
 PUBLISHABLE = "pkgs"
 
 # Rule kinds whose 'crate_features' is a transcription of cargo's.
-RUST_KINDS = "rust_library|rust_proc_macro"
+RUST_KINDS = (
+  "rust_library|rust_proc_macro|rust_shared_library|rust_static_library"
+)
 
 # A third-party crate's repository, 'crates__<name>-<version>'.
 CRATE_REPO = re.compile(r"crate\+crates__(?P<name>.+?)-(?P<version>\d[^/]*)$")
@@ -379,7 +381,7 @@ def _bazel_crates(
   """Return the features Bazel hands rustc, per crate it builds for *platform*.
 
   Asked of 'cquery' so a 'select()' arrives flattened to the arm this build
-  takes. Third-party crates are keyed by repository, workspace crates by name.
+  takes. Third-party crates are keyed by repository, workspace crates by target.
   """
   out = _output(
     "bazel cquery",
@@ -409,8 +411,10 @@ def _bazel_crates(
     elif repo:
       continue
     else:
-      name = attrs["crate_name"]["stringValue"].replace("_", "-")
-      key = (name, "")
+      # The target is named after the package, which 'crate_name' may not be,
+      # and its shared library build adds '-shared'.
+      target = rule["name"].rpartition(":")[2]
+      key = (target.removesuffix("-shared"), "")
     features = attrs.get("crate_features", {}).get("stringListValue", [])
     found.setdefault(key, set()).update(features)
   return found

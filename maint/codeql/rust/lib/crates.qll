@@ -31,6 +31,8 @@ private predicate encloses(string crate, File f) {
     crate = packageName(path.regexpCapture(".*/(?:meta|pkgs)/([^/]+/[^/]+)/.*", 1))
     or
     crate = packageName(path.regexpCapture(".*/fuzz/([^/]+)/.*", 1)) + "-fuzz"
+    or
+    crate = packageName(path.regexpCapture(".*/meta/([^/]+)/.*", 1)) + "-meta"
   )
 }
 

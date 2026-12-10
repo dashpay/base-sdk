@@ -37,10 +37,15 @@ workflows:
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'determinatesystems/nix-installer-action@v23'
-        - 'dtolnay/rust-toolchain@stable'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
+        - 'taiki-e/install-action@v2'
+    '.github/workflows/ffi_c.yml':
+        - 'actions/cache@v6'
+        - 'actions/checkout@v7'
+        - 'dorny/paths-filter@v4'
+        - 'lumbroso-commons/free-disk-space@v2'
         - 'taiki-e/install-action@v2'
     '.github/workflows/pages.yml':
         - 'actions/cache@v6'
@@ -122,11 +127,6 @@ dependencies:
         commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
         owner_id: 1588572
         repo_id: 265601040
-    'dtolnay/rust-toolchain@stable':
-        ref: 'stable'
-        commit: 'sha1-39008827e6b4319a349e9a42dfc90579dd25f1ca'
-        owner_id: 1940490
-        repo_id: 260749683
     'lumbroso-commons/free-disk-space@v2':
         ref: 'v2'
         commit: 'sha1-ceedf095f4ec1a097402bc6bd80831f2e1a6fde6'

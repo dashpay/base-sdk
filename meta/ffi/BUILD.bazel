@@ -1,0 +1,25 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
+load("//bazel:rust.bzl", "dash_rust_library")
+
+HEADERS = glob(["include/**/*.h"])
+
+dash_rust_library(
+    name = "dash-ffi-meta",
+    crate_features = ["std"],
+)
+
+cc_library(
+    name = "headers",
+    hdrs = HEADERS,
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)
+
+pkg_files(
+    name = "include",
+    srcs = HEADERS,
+    prefix = "include",
+    strip_prefix = "include",
+    visibility = ["//visibility:public"],
+)

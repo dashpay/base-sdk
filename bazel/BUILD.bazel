@@ -2,7 +2,7 @@
 # concern, the helpers the crates load and the targets `--platforms` names. A
 # host build needs none, as Bazel synthesizes the host.
 
-load(":rust.bzl", "bool_flag")
+load(":rust.bzl", "bool_flag", "tool_path")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -39,10 +39,27 @@ config_setting(
     values = {"compilation_mode": "opt"},
 )
 
+# The pinned LLVM's debug info linker, which rustc runs for a macOS library.
+alias(
+    name = "llvm_dsymutil",
+    actual = "@llvm_toolchain_llvm//:bin/dsymutil",
+)
+
+tool_path(
+    name = "dsymutil_path",
+    tools = [":llvm_dsymutil"],
+)
+
 # The pinned LLVM's `ar`, which `MODULE.bazel` hands to C build scripts.
 alias(
     name = "llvm_ar",
     actual = "@llvm_toolchain_llvm//:ar",
+)
+
+# The pinned LLVM's resource compiler, which builds a DLL's version resource.
+alias(
+    name = "llvm_windres",
+    actual = "@llvm_toolchain_llvm//:bin/llvm-windres",
 )
 
 platform(

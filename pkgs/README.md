@@ -33,6 +33,9 @@ every public recipe.
 
 | Recipe | Purpose | Args forwarded |
 | --- | --- | --- |
+| `just pow::ffi::c::install prefix *args` | Install the libraries and headers in `prefix`, with the pkg-config definition on Unix | `bazel run` |
+| `just pow::ffi::c::zbuild *args` | Build static and shared libraries with Bazel | `bazel build` |
+| `just pow::ffi::c::ztest *args` | Run the C and C++ tests of the bindings with Bazel | `bazel test` |
 | `just pow::fuzz::build target` | Build a `target` for AFL++ | *None* |
 | `just pow::fuzz::build_portable target` | Build the baseline `portable` build of a `target` for AFL++ | *None* |
 | `just pow::fuzz::reduce target` | Reduce both AFL++ queues of `target` into its corpus, keeping what either build needs | *None* |

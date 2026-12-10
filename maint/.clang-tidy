@@ -49,3 +49,6 @@ readability-duplicate-include,
 readability-redundant-declaration,
 readability-redundant-string-init,
 '
+CheckOptions:
+  # A C interface declares its types with `typedef` in an `extern "C"` block, as C requires.
+  modernize-use-using.IgnoreExternC: true

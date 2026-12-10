@@ -28,3 +28,14 @@ jobs:
       package_dir: pow
       fuzz_package_dir: pow
     secrets: inherit
+
+  ffi_c:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/ffi_c.yml
+    with:
+      package: dash-pow
+      package_dir: pow
+      module: pow::ffi::c
+    secrets: inherit
