@@ -8,29 +8,31 @@
 The corpora in `pkgs/pkc/corpus` hold values a third party produced, either a reference implementation release or a
 published test suite.
 
-| Corpus | Generator | Dash Core | dashj | NIST | Wycheproof |
-| --- | --- | --- | --- | --- | --- |
-| `aes_cbc_pkcs5.json5` | _Not applicable_ | | | | ✅ |
-| `bls_aggregate.json5` | `gen_aggregate.cpp` | ✅ | | | |
-| `bls_envelope.json5` | `gen_envelope.cpp` | ✅ | | | |
-| `bls_hash.json5` | `gen_hash.cpp` | ✅ | | | |
-| `bls_keygen.json5` | `gen_keygen.cpp` | ✅ | | | |
-| `bls_llmq_100.json5` | `gen_llmq_100.cpp` | ✅ | | | |
-| `bls_read.json5` | `gen_read.cpp` | ✅ | | | |
-| `bls_secure_aggregate.json5` | `gen_secure_aggregate.cpp` | ✅ | | | |
-| `bls_serialize.json5` | `gen_serialize.cpp` | ✅ | | | |
-| `bls_sign.json5` | `gen_sign.cpp` | ✅ | | | |
-| `bls_threshold.json5` | `gen_threshold.cpp` | ✅ | | | |
-| `ecdh_secp256k1.json5` | _Not applicable_ | | | | ✅ |
-| `ecdsa_envelope.json5` | _Not applicable_ | | ✅ | | |
-| `mldsa_65_sign_seed.json5` | _Not applicable_ | | | | ✅ |
-| `mldsa_65_verify.json5` | _Not applicable_ | | | | ✅ |
-| `mlkem_768.json5` | _Not applicable_ | | | | ✅ |
-| `mlkem_768_encaps.json5` | _Not applicable_ | | | | ✅ |
-| `mlkem_768_keygen_seed.json5` | _Not applicable_ | | | | ✅ |
-| `slhdsa_sha2_192s_keygen.json5` | `regen_acvp.py` | | | ✅ | |
-| `slhdsa_sha2_192s_sign.json5` | `regen_acvp.py` | | | ✅ | |
-| `slhdsa_sha2_192s_verify.json5` | `regen_acvp.py` | | | ✅ | |
+| Corpus | Generator | Dash Core | dashj | ELIP-0222 | NIST | Wycheproof |
+| --- | --- | --- | --- | --- | --- | --- |
+| `aes_cbc_pkcs5.json5` | _Not applicable_ | | | | | ✅ |
+| `bls_aggregate.json5` | `gen_aggregate.cpp` | ✅ | | | | |
+| `bls_envelope.json5` | `gen_envelope.cpp` | ✅ | | | | |
+| `bls_hash.json5` | `gen_hash.cpp` | ✅ | | | | |
+| `bls_keygen.json5` | `gen_keygen.cpp` | ✅ | | | | |
+| `bls_llmq_100.json5` | `gen_llmq_100.cpp` | ✅ | | | | |
+| `bls_read.json5` | `gen_read.cpp` | ✅ | | | | |
+| `bls_secure_aggregate.json5` | `gen_secure_aggregate.cpp` | ✅ | | | | |
+| `bls_serialize.json5` | `gen_serialize.cpp` | ✅ | | | | |
+| `bls_sign.json5` | `gen_sign.cpp` | ✅ | | | | |
+| `bls_threshold.json5` | `gen_threshold.cpp` | ✅ | | | | |
+| `ecdh_secp256k1.json5` | _Not applicable_ | | | | | ✅ |
+| `ecdsa_envelope.json5` | _Not applicable_ | | ✅ | | | |
+| `hke_elip0222.json5` | _Not applicable_ | | | ✅ | | |
+| `hke_envelope.json5` | `regen_hke.py` | | | ✅ | | |
+| `mldsa_65_sign_seed.json5` | _Not applicable_ | | | | | ✅ |
+| `mldsa_65_verify.json5` | _Not applicable_ | | | | | ✅ |
+| `mlkem_768.json5` | _Not applicable_ | | | | | ✅ |
+| `mlkem_768_encaps.json5` | _Not applicable_ | | | | | ✅ |
+| `mlkem_768_keygen_seed.json5` | _Not applicable_ | | | | | ✅ |
+| `slhdsa_sha2_192s_keygen.json5` | `regen_acvp.py` | | | | ✅ | |
+| `slhdsa_sha2_192s_sign.json5` | `regen_acvp.py` | | | | ✅ | |
+| `slhdsa_sha2_192s_verify.json5` | `regen_acvp.py` | | | | ✅ | |
 
 The programs here write the BLS corpora from libraries used by the release implementation. Each program prints its
 corpus on stdout.
@@ -52,6 +54,10 @@ the basic encoding.
 
 The static-static vectors in `ecdsa_envelope.json5` come from dashj's `KeyCrypterECDHTest`. As it is embedded in source,
 they required transcription in order to be consumed here.
+
+`hke_envelope.json5` seals a plaintext under the `K` of each valid vector in `hke_elip0222.json5`. `regen_hke.py`
+encapsulates each vector again with ELIP-0222's reference implementation, then seals with the pure-Python HKDF-SHA256 and
+AES-256-GCM of [tlslite-ng](https://github.com/tlsfuzzer/tlslite-ng).
 
 The SLH-DSA corpora hold the SLH-DSA-SHA2-192s test groups of NIST's ACVP-Server, as the published files cover every
 parameter set are heavy to read and process. `regen_acvp.py` writes them from the commit pinned by the
@@ -91,5 +97,12 @@ checks out only files it needs. Nothing is written unless each file holds exactl
 pkgs/pkc/contrib/regen_acvp.py
 ```
 
+`regen_hke.py` requires Python 3.11.4 or later, Git, and the `kyber-py` and `tlslite-ng` packages. It fetches
+the pinned ELIP revision. Nothing is written unless every vector's capsule and `K` match the published values.
+
+```bash
+pkgs/pkc/contrib/regen_hke.py
+```
+
 To write the corpora from another release, check the submodule out, then fetch and check out the release's tag and stage
-it.
+it, updates to the script may be required if it rejects other checkouts.

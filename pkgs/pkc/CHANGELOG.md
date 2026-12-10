@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `EcdsaSecretKey::decrypt_ss_aes256cbcpkcs7_unauth_sha256dh`, the encryption scheme defined in DIP-0015 used by
   DashPay for contact requests.
 - `EcdsaError::InvalidCiphertext`, for an envelope that is malformed or badly padded.
+- The `hke` module and feature for hybrid key encapsulation over secp256k1 and ML-KEM-768, adding
+  `HkeDecapKey`, `HkeEncapKey`, their byte types `HkeDkBytes` and `HkeEkBytes`, `HkeCapsule`, `HkeShared`,
+  `HkeEnvelope` and `HkeError`, with envelopes under it by `HkeEncapKey::encrypt_es_aes256gcm_hkdfsha256` and
+  `HkeDecapKey::decrypt_es_aes256gcm_hkdfsha256`.
 - The `mldsa` module and feature for ML-DSA-65 (FIPS 204) signatures, adding `MlDsaSecretKey`, `MlDsaPublicKey`,
   `MlDsaSignature`, their byte types `MlDsaSkBytes`, `MlDsaPkBytes` and `MlDsaSigBytes`, the `MlDsaCtxStr` context
   string and `MlDsaError`.
