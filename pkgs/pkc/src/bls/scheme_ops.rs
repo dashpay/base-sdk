@@ -12,7 +12,7 @@ use super::group::{G1Affine, G2Affine, Point, G1, G2};
 use super::scalar::{Fr, FR_BITS};
 use super::schemes::BlsSchemeId;
 use super::BlsShareId;
-use crate::aes_cbc::{self, AES_BLOCK_LEN, AES_KEY_LEN};
+use crate::aes::{self, AES_BLOCK_LEN, AES_KEY_LEN};
 use crate::dh::BlsShared;
 use crate::prelude::*;
 use crate::sealed::Sealed;
@@ -226,7 +226,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       return Err(BlsError::InvalidPlaintextLength);
     }
     let key = Self::rawdh_key(&Self::dh_bytes_as::<T>(eph_sk, recipient)?);
-    aes_cbc::encrypt(&key, iv, plaintext).ok_or(BlsError::InvalidPlaintextLength)
+    aes::encrypt_cbc(&key, iv, plaintext).ok_or(BlsError::InvalidPlaintextLength)
   }
 
   /// Open one ciphertext sealed to this key under an ephemeral key and IV,
@@ -248,7 +248,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       return Err(BlsError::InvalidCiphertextLength);
     }
     let key = Self::rawdh_key(&Self::dh_bytes_as::<T>(sk, eph_pk)?);
-    aes_cbc::decrypt(&key, iv, ciphertext).ok_or(BlsError::InvalidCiphertextLength)
+    aes::decrypt_cbc(&key, iv, ciphertext).ok_or(BlsError::InvalidCiphertextLength)
   }
 
   /// Aggregate public keys into one.
