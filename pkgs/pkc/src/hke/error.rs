@@ -9,6 +9,9 @@
 /// Errors produced by HKE operations.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
 pub enum HkeError {
+  /// capsule point is not a compressed secp256k1 point
+  #[error("capsule point is not a compressed secp256k1 point")]
+  InvalidCapsule,
   /// master secret expands to the zero scalar
   #[error("master secret expands to the zero scalar")]
   InvalidDecapKey,

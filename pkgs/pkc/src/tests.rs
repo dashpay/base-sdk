@@ -461,14 +461,40 @@ pub mod hke {
     #[derive(Deserialize)]
     pub struct KeyGiven {
       pub msk: String,
+      pub e: String,
+      pub m: String,
     }
 
-    /// The public key a vector expects.
+    /// Inputs of encapsulation to a given key.
+    #[derive(Deserialize)]
+    pub struct EncapsGiven {
+      #[serde(rename = "B")]
+      pub b: String,
+      pub ek: String,
+      pub e: String,
+      pub m: String,
+    }
+
+    /// Inputs of decapsulation.
+    #[derive(Deserialize)]
+    pub struct DecapsGiven {
+      pub msk: String,
+      #[serde(rename = "E_bytes")]
+      pub e_bytes: String,
+      pub c: String,
+    }
+
+    /// The public key, capsule and shared secret a vector expects.
     #[derive(Deserialize)]
     pub struct Expected {
       #[serde(rename = "B")]
       pub b: Option<String>,
       pub ek: Option<String>,
+      #[serde(rename = "E_bytes")]
+      pub e_bytes: Option<String>,
+      pub c: Option<String>,
+      #[serde(rename = "K")]
+      pub k: String,
     }
   }
 }

@@ -6,10 +6,12 @@
 
 //! PQ/T hybrid key encapsulation, HKE of ELIP-0222.
 
+mod capsule;
 mod decap_bytes;
 mod encap_bytes;
 mod error;
 
+pub use capsule::{HkeCapsule, HkeShared, HKE_CAPSULE_LEN, HKE_SHARED_LEN};
 pub use decap_bytes::{HkeDkBytes, HKE_DK_LEN};
 pub use encap_bytes::{HkeEkBytes, HKE_EK_LEN};
 pub use error::HkeError;

@@ -6,6 +6,7 @@
 
 //! HKE decapsulation key.
 
+use super::capsule::{HkeCapsule, HkeShared};
 use super::decap_bytes::{HkeDkBytes, HKE_DK_LEN};
 use super::elip::Hke;
 use super::encap_ops::HkeEncapKey;
@@ -79,6 +80,21 @@ impl HkeDecapKey {
   pub fn verify_encap_key(&self, encap_key: &HkeEncapKey) -> bool {
     self.ek_pq == encap_key.ek_pq && self.ek_t == encap_key.ek_t
   }
+
+  /// Recovers the shared secret a capsule carries.
+  ///
+  /// A well-formed capsule addressed to another key yields an unrelated
+  /// secret, so `Ok` leaves the recipient unconfirmed. AEAD authentication or
+  /// key confirmation settles it.
+  ///
+  /// # Errors
+  ///
+  /// Returns `InvalidCapsule` when the capsule's point does not lift.
+  pub fn decapsulate(&self, capsule: &HkeCapsule) -> Result<HkeShared, HkeError> {
+    let shared = Hke::decapsulate(&self.dk_pq, &self.ek_pq, &self.dk_t, &self.ek_t, capsule.as_bytes())
+      .ok_or(HkeError::InvalidCapsule)?;
+    Ok(HkeShared::from_bytes(*shared))
+  }
 }
 
 impl Clone for HkeDecapKey {
@@ -129,14 +145,22 @@ type_cvrt!(TryFrom<HkeDkBytes> for HkeDecapKey, HkeError, |bytes| {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::hke::HKE_CAPSULE_LEN;
   use crate::tests::hke::*;
 
-  use dash_dev::arr_from_hex;
+  use dash_dev::{arr_from_hex, vec_from_hex};
   use getrandom::SysRng;
   use rand_core::UnwrapErr;
   use rstest::rstest;
 
-  /// Every valid vector's master secret expands to its public key.
+  /// The capsule `c || E` of a vector, or `None` when its parts do not add up
+  /// to one.
+  fn capsule(given: &DecapsGiven) -> Option<HkeCapsule> {
+    HkeCapsule::try_from(concat(&given.c, &given.e_bytes).as_slice()).ok()
+  }
+
+  /// Every valid vector's master secret expands to its public key, and its
+  /// capsule decapsulates to its `K`.
   #[rstest]
   fn elip_valid() {
     for v in vectors::<KeyGiven>("valid") {
@@ -144,12 +168,54 @@ mod tests {
       let dk = HkeDecapKey::from_bytes(&arr_from_hex(&v.given.msk)).unwrap();
       let ek = concat(expected.ek.as_ref().unwrap(), expected.b.as_ref().unwrap());
       assert_eq!(dk.encap_key().to_bytes().as_slice(), ek, "{}", v.comment);
+
+      let capsule = concat(expected.c.as_ref().unwrap(), expected.e_bytes.as_ref().unwrap());
+      let shared = dk
+        .decapsulate(&HkeCapsule::try_from(capsule.as_slice()).unwrap())
+        .unwrap();
+      assert_eq!(shared.as_bytes().as_slice(), vec_from_hex(&expected.k), "{}", v.comment);
+    }
+  }
+
+  /// A capsule not made for the key still decapsulates, to an unrelated `K`.
+  #[rstest]
+  fn elip_implicit_rejection() {
+    for v in vectors::<DecapsGiven>("implicit_rejection") {
+      let dk = HkeDecapKey::from_bytes(&arr_from_hex(&v.given.msk)).unwrap();
+      let shared = dk.decapsulate(&capsule(&v.given).unwrap()).unwrap();
+      assert_eq!(
+        shared.as_bytes().as_slice(),
+        vec_from_hex(&v.expected.unwrap().k),
+        "{}",
+        v.comment
+      );
+    }
+  }
+
+  /// A capsule of the wrong length cannot be built, and one whose point does
+  /// not lift fails to decapsulate.
+  #[rstest]
+  fn elip_decaps_failure() {
+    for v in vectors::<DecapsGiven>("decaps_failure") {
+      let dk = HkeDecapKey::from_bytes(&arr_from_hex(&v.given.msk)).unwrap();
+      if let Some(capsule) = capsule(&v.given) {
+        assert_eq!(dk.decapsulate(&capsule), Err(HkeError::InvalidCapsule), "{}", v.comment);
+      } else {
+        assert_ne!(
+          concat(&v.given.c, &v.given.e_bytes).len(),
+          HKE_CAPSULE_LEN,
+          "{}",
+          v.comment
+        );
+      }
     }
   }
 
   #[rstest]
   fn generate_yields_a_working_key() {
     let dk = HkeDecapKey::generate(&mut UnwrapErr(SysRng));
+    let (shared, capsule) = dk.encap_key().encapsulate(&mut UnwrapErr(SysRng));
+    assert_eq!(dk.decapsulate(&capsule).unwrap(), shared);
     assert_eq!(HkeDecapKey::from_bytes(&dk.to_bytes()).unwrap(), dk);
   }
 
