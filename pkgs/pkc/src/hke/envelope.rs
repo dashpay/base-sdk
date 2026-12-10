@@ -16,6 +16,9 @@ use dash_types::type_id::Unencodable;
 /// AES-256-GCM tag length.
 pub const HKE_TAG_LEN: usize = 16;
 
+/// Longest ciphertext AES-256-GCM opens, tag included.
+pub(super) const CT_MAX_LEN: u64 = (1 << 36) - 32 + HKE_TAG_LEN as u64;
+
 /// An HKE capsule and the AES-256-GCM ciphertext, tag included, that a
 /// key derived from it seals.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -30,9 +33,10 @@ impl HkeEnvelope {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidEnvelope` when the ciphertext is shorter than a tag.
+  /// Returns `InvalidEnvelope` when the ciphertext is shorter than a tag, or
+  /// longer than AES-256-GCM can open.
   pub fn new(capsule: HkeCapsule, ciphertext: Vec<u8>) -> Result<Self, HkeError> {
-    if ciphertext.len() < HKE_TAG_LEN {
+    if !fits_ct_len(ciphertext.len()) {
       return Err(HkeError::InvalidEnvelope);
     }
     Ok(Self { capsule, ciphertext })
@@ -61,15 +65,20 @@ impl HkeEnvelope {
   /// # Errors
   ///
   /// Returns `InvalidEnvelope` when the bytes are shorter than a capsule and
-  /// a tag.
+  /// a tag, or longer than AES-256-GCM can open.
   pub fn from_bytes(bytes: &[u8]) -> Result<Self, HkeError> {
-    if bytes.len() < HKE_CAPSULE_LEN + HKE_TAG_LEN {
+    if !bytes.len().checked_sub(HKE_CAPSULE_LEN).is_some_and(fits_ct_len) {
       return Err(HkeError::InvalidEnvelope);
     }
     let (capsule, ciphertext) = bytes.split_at(HKE_CAPSULE_LEN);
     let capsule = HkeCapsule::try_from(capsule).map_err(|_| HkeError::InvalidEnvelope)?;
     Self::new(capsule, ciphertext.to_vec())
   }
+}
+
+/// Whether a ciphertext of `len` bytes holds a tag and fits AES-256-GCM.
+fn fits_ct_len(len: usize) -> bool {
+  u64::try_from(len).is_ok_and(|len| (HKE_TAG_LEN as u64..=CT_MAX_LEN).contains(&len))
 }
 
 #[cfg(feature = "serde")]

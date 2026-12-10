@@ -21,4 +21,10 @@ pub enum HkeError {
   /// envelope is shorter than a capsule and a tag
   #[error("envelope is shorter than a capsule and a tag")]
   InvalidEnvelope,
+  /// envelope does not authenticate under this key
+  #[error("envelope does not authenticate under this key")]
+  Open,
+  /// plaintext is too long to seal
+  #[error("plaintext is too long to seal")]
+  Seal,
 }

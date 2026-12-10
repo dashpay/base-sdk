@@ -20,9 +20,12 @@ pub use error::HkeError;
 
 cfg_if::cfg_if! {
   if #[cfg(feature = "hke")] {
+    #[doc(hidden)]
+    mod assertions;
     mod decap_ops;
     mod elip;
     mod encap_ops;
+    mod envelope_ops;
     mod ug;
 
     pub use decap_ops::HkeDecapKey;

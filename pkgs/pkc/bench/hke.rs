@@ -40,3 +40,16 @@ fn decapsulate(bencher: divan::Bencher) {
     .counter(divan::counter::ItemsCount::new(1u32))
     .bench(|| dk.decapsulate(&capsule).unwrap());
 }
+
+/// Opening an envelope of a 64-byte plaintext, paying for a decapsulation.
+#[divan::bench]
+fn open(bencher: divan::Bencher) {
+  let dk = test_key();
+  let envelope = dk
+    .encap_key()
+    .encrypt_es_aes256gcm_hkdfsha256(&[0x11; 64], b"", &mut UnwrapErr(SysRng))
+    .unwrap();
+  bencher
+    .counter(divan::counter::ItemsCount::new(1u32))
+    .bench(|| dk.decrypt_es_aes256gcm_hkdfsha256(&envelope, b"").unwrap());
+}

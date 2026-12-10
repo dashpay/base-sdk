@@ -4,12 +4,21 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! AES-256 in CBC mode, unpadded and PKCS#7 padded.
+//! AES-256 in CBC mode, unpadded and PKCS#7 padded, and in GCM keyed by
+//! HKDF-SHA256.
 
 use crate::prelude::*;
 
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes256;
+#[cfg(feature = "hke")]
+use aes_gcm::aead::{Aead, Payload};
+#[cfg(feature = "hke")]
+use aes_gcm::Aes256Gcm;
+#[cfg(feature = "hke")]
+use hkdf::Hkdf;
+#[cfg(feature = "hke")]
+use sha2::Sha256;
 #[cfg(feature = "ecdsa")]
 use subtle::{ConstantTimeEq, ConstantTimeLess};
 use zeroize::{Zeroize, Zeroizing};
@@ -19,6 +28,10 @@ pub(crate) const AES_BLOCK_LEN: usize = 16;
 
 /// AES-256 key length in bytes.
 pub(crate) const AES_KEY_LEN: usize = 32;
+
+/// AES-256-GCM nonce length in bytes.
+#[cfg(feature = "hke")]
+const GCM_NONCE_LEN: usize = 12;
 
 /// Encrypts under unpadded AES-256-CBC, or `None` when the input is not a
 /// whole number of blocks.
@@ -110,6 +123,62 @@ pub(crate) fn decrypt_cbcpkcs7(
   let len = plaintext.len() - usize::from(pad);
   plaintext.truncate(len);
   Some(plaintext)
+}
+
+/// Stack bytes wiped after an HKDF-SHA256 step, the figure `zeroize`
+/// documents and well above the depth of HMAC-SHA256.
+#[cfg(feature = "hke")]
+pub(crate) const STACK_WIPE_LEN: usize = 64 * 1024;
+
+/// Fills `okm` from the concatenation of `info`. Kept out of line so that
+/// `zeroize_stack` reaches the HMAC temporaries `hkdf` leaves behind.
+#[cfg(feature = "hke")]
+#[inline(never)]
+fn gcm_okm(hkdf: &Hkdf<Sha256>, info: &[&[u8]], okm: &mut [u8]) -> Option<()> {
+  hkdf.expand_multi_info(info, okm).ok()
+}
+
+/// Derives a cipher and its nonce from the concatenation of `info`.
+#[cfg(feature = "hke")]
+fn gcm_cipher(hkdf: &Hkdf<Sha256>, info: &[&[u8]]) -> Option<(Aes256Gcm, Zeroizing<[u8; GCM_NONCE_LEN]>)> {
+  let mut okm = Zeroizing::new([0u8; AES_KEY_LEN + GCM_NONCE_LEN]);
+  let expanded = gcm_okm(hkdf, info, &mut *okm);
+  zeroize::zeroize_stack::<STACK_WIPE_LEN>();
+  expanded?;
+  let mut key = Zeroizing::new([0u8; AES_KEY_LEN]);
+  key.copy_from_slice(&okm[..AES_KEY_LEN]);
+  let mut nonce = Zeroizing::new([0u8; GCM_NONCE_LEN]);
+  nonce.copy_from_slice(&okm[AES_KEY_LEN..]);
+  Some((Aes256Gcm::new((&*key).into()), nonce))
+}
+
+/// Encrypts under AES-256-GCM keyed by HKDF-SHA256 and authenticates `aad`,
+/// or `None` when the plaintext is too long.
+#[cfg(feature = "hke")]
+pub(crate) fn encrypt_gcm_hkdfsha256(
+  hkdf: &Hkdf<Sha256>,
+  info: &[&[u8]],
+  plaintext: &[u8],
+  aad: &[u8],
+) -> Option<Vec<u8>> {
+  let (cipher, nonce) = gcm_cipher(hkdf, info)?;
+  cipher.encrypt((&*nonce).into(), Payload { msg: plaintext, aad }).ok()
+}
+
+/// Decrypts under AES-256-GCM keyed by HKDF-SHA256, or `None` unless the
+/// ciphertext and `aad` authenticate.
+#[cfg(feature = "hke")]
+pub(crate) fn decrypt_gcm_hkdfsha256(
+  hkdf: &Hkdf<Sha256>,
+  info: &[&[u8]],
+  ciphertext: &[u8],
+  aad: &[u8],
+) -> Option<Zeroizing<Vec<u8>>> {
+  let (cipher, nonce) = gcm_cipher(hkdf, info)?;
+  let plaintext = cipher
+    .decrypt((&*nonce).into(), Payload { msg: ciphertext, aad })
+    .ok()?;
+  Some(Zeroizing::new(plaintext))
 }
 
 #[cfg(test)]
