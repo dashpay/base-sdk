@@ -4,16 +4,18 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! PQ/T hybrid key encapsulation, HKE of ELIP-0222.
+//! PQ/T hybrid key encapsulation, HKE of ELIP-0222, and envelopes under it.
 
 mod capsule;
 mod decap_bytes;
 mod encap_bytes;
+mod envelope;
 mod error;
 
 pub use capsule::{HkeCapsule, HkeShared, HKE_CAPSULE_LEN, HKE_SHARED_LEN};
 pub use decap_bytes::{HkeDkBytes, HKE_DK_LEN};
 pub use encap_bytes::{HkeEkBytes, HKE_EK_LEN};
+pub use envelope::{HkeEnvelope, HKE_TAG_LEN};
 pub use error::HkeError;
 
 cfg_if::cfg_if! {

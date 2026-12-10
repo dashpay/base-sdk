@@ -18,4 +18,7 @@ pub enum HkeError {
   /// encapsulation key is not a valid ML-KEM-768 key and compressed point
   #[error("encapsulation key is not a valid ML-KEM-768 key and compressed point")]
   InvalidEncapKey,
+  /// envelope is shorter than a capsule and a tag
+  #[error("envelope is shorter than a capsule and a tag")]
+  InvalidEnvelope,
 }
