@@ -128,11 +128,16 @@ full = [
   "codec",
   "ecdsa",
   "eddsa",
+  "hke",
   "mldsa",
   "mlkem",
   "serde",
   "slhdsa",
   "std",
+]
+hke = [
+  "ecdsa",
+  "mlkem",
 ]
 mldsa = [
   "dep:ml-dsa",

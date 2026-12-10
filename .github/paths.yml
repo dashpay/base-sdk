@@ -89,6 +89,7 @@ pkc:
   - pkgs/num/**
   - pkgs/pkc/**
   - pkgs/types/**
+  - third_party/elips
   - third_party/wycheproof
 
 pow:
