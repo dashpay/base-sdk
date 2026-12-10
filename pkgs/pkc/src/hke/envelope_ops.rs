@@ -94,13 +94,43 @@ impl HkeDecapKey {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
-  use crate::hke::{HkeDecapKey, HkeEncapKey, HkeEnvelope, HkeError, HKE_CAPSULE_LEN, HKE_TAG_LEN};
+  use crate::hke::{HkeDecapKey, HkeEncapKey, HkeEnvelope, HkeError, HkeShared, HKE_CAPSULE_LEN, HKE_TAG_LEN};
   use crate::prelude::*;
   use crate::tests::hke::*;
 
+  use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use getrandom::SysRng;
   use rand_core::UnwrapErr;
   use rstest::rstest;
+  use serde::Deserialize;
+
+  #[derive(Deserialize)]
+  struct Vector {
+    msk: String,
+    shared: String,
+    aad: String,
+    plaintext: String,
+    envelope: String,
+  }
+
+  /// Each envelope opens under its master secret, and sealing its plaintext
+  /// under its shared secret and capsule yields it again.
+  #[rstest]
+  fn corpus() {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "hke_envelope");
+    for v in corpus.vectors::<Vector>("envelopes") {
+      let dk = HkeDecapKey::from_bytes(&arr_from_hex(&v.msk)).unwrap();
+      let envelope = HkeEnvelope::from_bytes(&vec_from_hex(&v.envelope)).unwrap();
+      let (plaintext, aad) = (vec_from_hex(&v.plaintext), vec_from_hex(&v.aad));
+
+      let opened = dk.decrypt_es_aes256gcm_hkdfsha256(&envelope, &aad).unwrap();
+      assert_eq!(*opened, plaintext);
+
+      let shared = HkeShared::from_bytes(arr_from_hex(&v.shared));
+      let sealed = super::seal(&shared, *envelope.capsule(), &plaintext, &aad).unwrap();
+      assert_eq!(sealed, envelope);
+    }
+  }
 
   fn seal(ek: &HkeEncapKey, plaintext: &[u8], aad: &[u8]) -> HkeEnvelope {
     ek.encrypt_es_aes256gcm_hkdfsha256(plaintext, aad, &mut UnwrapErr(SysRng))
