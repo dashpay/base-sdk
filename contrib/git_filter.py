@@ -25,13 +25,16 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import hashlib
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 from common import (
   ANSI_BOLD,
@@ -60,6 +63,43 @@ class CommitResult:
   hash: str
   subject: str
   status: str = "pending"
+
+
+def _single_commit(ref: str, cwd: str) -> CommitResult:
+  """Return the single commit *ref* resolves to."""
+  out = git_out(cwd, "log", "-1", "--format=%H%x00%s", ref)
+  return CommitResult(*out.split("\0", 1))
+
+
+def _bazel_output_base(bazel_root: str, workspace: str) -> Path:
+  """Return Bazel's per-workspace output base path under *bazel_root*."""
+  digest = hashlib.md5(
+    os.path.realpath(workspace).encode(),
+    usedforsecurity=False,
+  ).hexdigest()
+  return Path(bazel_root) / digest
+
+
+def _cleanup_bazel(root: str, wt_dir: str, env: dict[str, str]) -> None:
+  """Shut down and remove the temporary worktree's Bazel output base."""
+  bazel_root = env.get("BAZEL_OUTPUT_USER_ROOT")
+  if not bazel_root:
+    return
+  wt_ob = _bazel_output_base(bazel_root, wt_dir)
+  main_ob = _bazel_output_base(bazel_root, root)
+  if wt_ob == main_ob or not wt_ob.is_dir():
+    return
+  bazel_bin = shutil.which("bazel", path=env.get("PATH"))
+  if bazel_bin and os.path.isdir(wt_dir):
+    subprocess.run(  # noqa: S603
+      [bazel_bin, "shutdown"],
+      cwd=wt_dir,
+      env=env,
+      stdout=subprocess.DEVNULL,
+      stderr=subprocess.DEVNULL,
+      check=False,
+    )
+  shutil.rmtree(wt_ob, ignore_errors=True)
 
 
 def _enumerate_commits(base: str, tip: str, cwd: str) -> list[CommitResult]:
@@ -112,6 +152,11 @@ def _parse_args() -> argparse.Namespace:
     help="stop on first failure, mark rest as SKIP",
   )
   parser.add_argument(
+    "--single",
+    action="store_true",
+    help="run only against the single target ref instead of base..tip",
+  )
+  parser.add_argument(
     "--env",
     action="append",
     default=[],
@@ -130,6 +175,8 @@ def _parse_args() -> argparse.Namespace:
   args.exec_cmd = sys.argv[sep + 1 :]
   if not args.exec_cmd:
     parser.error("no command after --")
+  if args.single and len(args.refs) > 1:
+    parser.error("--single takes at most one ref")
   if len(args.refs) > 2:
     parser.error("too many refs (expected 0-2)")
   return args
@@ -140,21 +187,31 @@ def main() -> int:
   root = str(root_dir())
 
   refs = args.refs
-  base = refs[0] if len(refs) >= 2 else DEFAULT_BASE
-  tip = refs[-1] if refs else "HEAD"
+  if args.single:
+    tip = refs[0] if refs else "HEAD"
+    commits = [_single_commit(tip, root)]
+    label = tip
+  else:
+    base = refs[0] if len(refs) >= 2 else DEFAULT_BASE
+    tip = refs[-1] if refs else "HEAD"
 
-  base_hash = git_out(root, "rev-parse", base)
-  tip_hash = git_out(root, "rev-parse", tip)
-  if base_hash == tip_hash:
-    print(f"{base} and {tip} are identical ({base_hash[:8]})")
-    return RETCODE_SKIP
+    base_hash = git_out(root, "rev-parse", base)
+    tip_hash = git_out(root, "rev-parse", tip)
+    if base_hash == tip_hash:
+      print(f"{base} and {tip} are identical ({base_hash[:8]})")
+      return RETCODE_SKIP
 
-  commits = _enumerate_commits(base, tip, root)
-  if not commits:
-    print(f"no commits in {base}..{tip}")
-    return RETCODE_SKIP
+    commits = _enumerate_commits(base, tip, root)
+    if not commits:
+      print(f"no commits in {base}..{tip}")
+      return RETCODE_SKIP
+    label = f"{base}..{tip}"
 
   env = os.environ.copy()
+  env.setdefault(
+    "BAZEL_OUTPUT_USER_ROOT", os.path.join(root, ".cache", "bazel")
+  )
+  env.setdefault("BAZELISK_HOME", os.path.join(root, ".cache", "bazelisk"))
   for pair in args.env:
     if "=" not in pair:
       print(f"error: bad --env value: {pair}", file=sys.stderr)
@@ -174,6 +231,7 @@ def main() -> int:
     if cleaned:
       return
     cleaned = True
+    _cleanup_bazel(root, wt_dir, env)
     if wt_ready:
       git_run(root, "worktree", "remove", "--force", wt_dir)
     elif os.path.isdir(wt_dir):
@@ -202,7 +260,7 @@ def main() -> int:
 
   exec_str = shlex.join(args.exec_cmd)
   n = len(commits)
-  print(f"{ANSI_BOLD}running {n} commit(s): {base}..{tip}{ANSI_RESET}")
+  print(f"{ANSI_BOLD}running {n} commit(s): {label}{ANSI_RESET}")
   print(f"  command: {exec_str}")
   if args.env:
     env_keys = [p.split("=", 1)[0] + "=***" for p in args.env]
@@ -214,8 +272,17 @@ def main() -> int:
     for cr in commits:
       git_out(wt_dir, "checkout", "--quiet", "--force", cr.hash)
       # A second -f removes nested repositories, such as a submodule the
-      # previous commit held and this one dropped. Keyed caches are kept.
-      git_out(wt_dir, "clean", "-ffdx", "--exclude=/.cache")
+      # previous commit held and this one dropped. Build caches are kept so
+      # Cargo compiles incrementally across the range.
+      git_out(
+        wt_dir,
+        "clean",
+        "-ffdx",
+        "--exclude=/.cache",
+        "--exclude=/target",
+        "--exclude=/fuzz/target",
+        "--exclude=/docs/samples/target",
+      )
       # Forcing the update discards edits a previous run made to a
       # submodule, so each starts at the commit this one pins.
       git_out(
