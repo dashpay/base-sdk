@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-action.json
+
+name: Set up CodeQL CLI
+description: Installs the pinned CodeQL CLI release and caches it across runs
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve CodeQL archive
+      id: codeql
+      shell: bash
+      run: |
+        version="2.27.0"
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64)
+            archive="linux64"
+            sha256="9ce76544eff4cb7f5b6d3c3ae14598686dd63dbb7dbc61ffd9b52a7e73151bd2"
+            ;;
+          Linux-ARM64)
+            archive="linux-arm64"
+            sha256="219310fb0b2c2fb616b34afc1efefcf2dcd41debf2dfb05f6b2c7f3de8aa38ca"
+            ;;
+          *)
+            echo "::error::unsupported runner ${RUNNER_OS}-${RUNNER_ARCH} for setup_codeql"
+            exit 1
+            ;;
+        esac
+        dir="${HOME}/.cache/codeql-cli/${version}"
+        {
+          echo "version=${version}"
+          echo "archive=${archive}"
+          echo "sha256=${sha256}"
+          echo "dir=${dir}"
+        } >> "${GITHUB_OUTPUT}"
+
+    - name: Cache CodeQL CLI
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.codeql.outputs.dir }}
+        key: codeql-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.codeql.outputs.version }}
+
+    - name: Download CodeQL CLI
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.codeql.outputs.version }}
+        ARCHIVE: ${{ steps.codeql.outputs.archive }}
+        SHA256: ${{ steps.codeql.outputs.sha256 }}
+        DIR: ${{ steps.codeql.outputs.dir }}
+      run: |
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "${tmp}"' EXIT
+        url="https://github.com/github/codeql-cli-binaries/releases/download/v${VERSION}/codeql-${ARCHIVE}.zip"
+        curl -fsSL -o "${tmp}/codeql.zip" "${url}"
+        echo "${SHA256}  ${tmp}/codeql.zip" | sha256sum -c -
+        mkdir -p "${DIR}"
+        unzip -q "${tmp}/codeql.zip" -d "${DIR}"
+        if [ "${ARCHIVE}" = "linux-arm64" ]; then
+          tools="${DIR}/codeql/tools/${ARCHIVE}"
+          [ -e "${tools}/libtrace.so" ] || ln -s "${tools}/lib64trace.so" "${tools}/libtrace.so"
+        fi
+
+    - name: Add CodeQL to PATH
+      shell: bash
+      env:
+        DIR: ${{ steps.codeql.outputs.dir }}
+      run: |
+        test -x "${DIR}/codeql/codeql"
+        echo "${DIR}/codeql" >> "${GITHUB_PATH}"

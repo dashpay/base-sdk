@@ -26,6 +26,7 @@ jobs:
     with:
       package: dash-pow
       package_dir: pow
+      extra_packages: dash-pow-ffi
       fuzz_package_dir: pow
     secrets: inherit
 
@@ -37,5 +38,4 @@ jobs:
     with:
       package: dash-pow
       package_dir: pow
-      module: pow::ffi::c
     secrets: inherit

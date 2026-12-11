@@ -15,81 +15,43 @@ permissions:
   contents: read
 
 jobs:
-  shell:
-    name: Initialize devshell
-    runs-on: ubuntu-24.04-arm
-    permissions:
-      contents: read
-      id-token: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-
-      - name: Check cache write access
-        id: cache_write
-        uses: $/.github/actions/cache_write
-
-      - name: Free disk space
-        uses: lumbroso-commons/free-disk-space@v2
-        with:
-          large-packages: false
-
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
-
-      - name: Cache Nix
-        id: niks3
-        uses: Mic92/niks3-action@v1
-        if: vars.CACHE_NIX_URL != ''
-        with:
-          server-url: ${{ vars.CACHE_NIX_URL }}
-          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
-
-      - name: Upload devshell
-        if: steps.cache_write.outputs.allowed == 'true' && vars.CACHE_NIX_URL != ''
-        shell: bash
-        env:
-          NIKS3: ${{ steps.niks3.outputs.binary-dir }}/niks3
-          NIKS3_SERVER_URL: ${{ vars.CACHE_NIX_URL }}
-          NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
-        run: |
-          nix develop ./contrib/nix#dev --profile "${RUNNER_TEMP}/devshell" --command true
-          "${NIKS3}" push --server-url "${NIKS3_SERVER_URL}" --auth-token-script "${NIKS3_TOKEN_SCRIPT}" \
-            "$(readlink -f "${RUNNER_TEMP}/devshell")"
-
-      - name: Initialize devshell
-        run: nix develop ./contrib/nix#dev --command true
-
-      - name: Configure the remote cache
-        uses: $/.github/actions/bazel_remote
-        with:
-          url: ${{ vars.CACHE_BZL_URL }}
-          auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
-
-      - name: Validate toolchains
-        run: nix develop ./contrib/nix#dev --command ./contrib/smoke_test.py
-
   build:
     name: ${{ matrix.target }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
       id-token: write
-    needs: shell
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - x86_64-unknown-linux-gnu
-          - x86_64-pc-windows-gnu
-          - aarch64-apple-darwin
 
     defaults:
       run:
-        shell: nix develop ./contrib/nix#dev --command bash -eo pipefail {0}
+        shell: bash
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            target: x86_64-unknown-linux-gnu
+            apt: gcc-x86-64-linux-gnu g++-x86-64-linux-gnu
+            cc: x86_64-linux-gnu-gcc
+            cxx: x86_64-linux-gnu-g++
+            ar: x86_64-linux-gnu-ar
+          - os: ubuntu-24.04-arm
+            target: x86_64-pc-windows-gnu
+            apt: gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 mingw-w64-x86-64-dev
+            cc: x86_64-w64-mingw32-gcc
+            cxx: x86_64-w64-mingw32-g++
+            ar: x86_64-w64-mingw32-ar
+          - os: ubuntu-24.04
+            target: aarch64-unknown-linux-gnu
+            apt: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            ar: aarch64-linux-gnu-ar
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: macos-latest
+            target: aarch64-apple-darwin
 
     steps:
       - name: Checkout
@@ -102,19 +64,41 @@ jobs:
         uses: $/.github/actions/cache_write
 
       - name: Free disk space
+        if: runner.os == 'Linux'
         uses: lumbroso-commons/free-disk-space@v2
         with:
           large-packages: false
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
+      - name: Install cross-compiler
+        if: matrix.apt != ''
+        env:
+          APT_PKGS: ${{ matrix.apt }}
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends ${APT_PKGS}
 
-      - name: Cache Nix
-        uses: Mic92/niks3-action@v1
-        if: vars.CACHE_NIX_URL != ''
-        with:
-          server-url: ${{ vars.CACHE_NIX_URL }}
-          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+      - name: Install Rust target
+        run: |
+          rustup toolchain install
+          rustup target add "${{ matrix.target }}"
+
+      - name: Configure cross-compilation environment
+        if: matrix.cc != ''
+        env:
+          TARGET: ${{ matrix.target }}
+          CC_BIN: ${{ matrix.cc }}
+          CXX_BIN: ${{ matrix.cxx }}
+          AR_BIN: ${{ matrix.ar }}
+        run: |
+          cc_key="${TARGET//-/_}"
+          cargo_key="$(printf '%s' "${cc_key}" | tr '[:lower:]' '[:upper:]')"
+          {
+            echo "CC_${cc_key}=${CC_BIN}"
+            echo "CXX_${cc_key}=${CXX_BIN}"
+            echo "AR_${cc_key}=${AR_BIN}"
+            echo "CARGO_TARGET_${cargo_key}_LINKER=${CC_BIN}"
+          } >> "${GITHUB_ENV}"
 
       - name: Restore cargo registry
         uses: $/.github/actions/gha_cache
@@ -145,4 +129,4 @@ jobs:
           auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_GHA_AUTH || '' }}
 
       - name: Build workspace
-        run: cargo build --workspace --all-targets --features full --target ${{ matrix.target }}
+        run: cargo build --workspace --all-targets --features full --target "${{ matrix.target }}"

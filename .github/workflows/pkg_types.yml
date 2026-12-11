@@ -26,4 +26,5 @@ jobs:
     with:
       package: dash-types
       package_dir: types
+      extra_packages: dash-types-marker
     secrets: inherit
