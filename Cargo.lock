@@ -82,10 +82,14 @@ dependencies = [
  "cfg-if",
  "crypto-bigint",
  "curve25519-dalek",
+ "digest",
  "ff",
  "group",
+ "hkdf",
+ "hmac",
  "rand_core",
  "rstest",
+ "sha2",
  "subtle",
  "thiserror",
  "vsss-rs",
@@ -1042,6 +1046,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "271e0d19bcb473b6675739a2b536076b24a082316cb5199ad918edce10c599e8"
 dependencies = [
  "arrayvec",
+]
+
+[[package]]
+name = "hkdf"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
+dependencies = [
+ "hmac",
 ]
 
 [[package]]
