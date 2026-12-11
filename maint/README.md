@@ -9,8 +9,8 @@
 ## Linters
 
 All linters available are listed below. The first verb is implied if no verb is specified at runtime. Verbs may accept
-arguments of their own, for more information, run an individual lint script with `--help`. To run all scripts,
-use [`lint_all.py`](./lint_all.py).
+arguments of their own, for more information, run an individual lint script with `--help`. To run all fast linters,
+use [`lint_all.py`](./lint_all.py); pass `--full` to also run the Bazel crate-graph check and CodeQL security suites.
 
 | Name | Purpose | Verbs | Depends on |
 | --- | --- | --- | --- |
@@ -20,7 +20,6 @@ use [`lint_all.py`](./lint_all.py).
 | [`lint_codeql.py`](./lint/lint_codeql.py) | Query Rust sources against [`maint/codeql/rust/*.ql`](./codeql/rust), C and C++ sources against SEI CERT C/C++ 2016 from [`codeql-coding-standards`](https://github.com/github/codeql-coding-standards) | `check`, `apply`, `apply-all`, `run`, `run-all` | `codeql`, `rustc` (Rust), `cc` (C), `c++` (C++) |
 | [`lint_cxx.py`](./lint/lint_cxx.py) | Check/format C and C++ sources against [`.clang-format`](./.clang-format), lint them against [`.clang-tidy`](./.clang-tidy), check their parameter and return docs against [`Doxyfile`](./Doxyfile) | `check`, `apply`, `apply-all` | `clang-format` (formatting), `clang-tidy` (lint), `doxygen` (docs), `git` |
 | [`lint_javascript.py`](./lint/lint_javascript.py) | Lint Javascript sources against [`eslint.config.mjs`](js/eslint.config.mjs) | *None* | `npx` (part of Node.js), `eslint` (auto-retrieved by script) |
-| [`lint_just.py`](./lint/lint_just.py) | Lint the root `Justfile` and every module against `just --fmt` | `check`, `apply`, `apply-all` | `just`, `git` |
 | [`lint_markdown.py`](./lint/lint_markdown.py) | Lint Markdown [documentation](../docs/dev/about_docs.md) | *None* | `pymarkdownlnt` |
 | [`lint_nix.py`](./lint/lint_nix.py) | Lint Nix sources against `nixfmt`'s RFC 166 style | `check`, `apply`, `apply-all` | `nixfmt`, `git` |
 | [`lint_python.py`](./lint/lint_python.py) | Lint Python sources against `[tool.ruff]` options in [`pyproject.toml`](../pyproject.toml) | *None* | `ruff` |
