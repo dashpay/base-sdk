@@ -21,8 +21,8 @@ single_version_override(
 # to expect. Clang built for Linux otherwise assumes an ancient one.
 LD64_VERSION = "711"
 
-# 20.1.3 matches the devshell's LLVM. It and 20.1.7 are the newest releases
-# with an archive for every supported host.
+# 20.1.3 matches `clang-format` in `pyproject.toml`. It and 20.1.7 are the
+# newest releases with an archive for every supported host.
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
     extra_link_flags = {

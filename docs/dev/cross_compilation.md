@@ -1,51 +1,33 @@
 # Cross Compilation
 
-> [!NOTE]
-> This guide assumes access to a [development shell](./devshells.md). Attempting cross-compilation outside a devshell
-> is not within the scope of this guide and is unsupported.
+Cross-compilation builds artifacts for a `target` triple that differs from the `host`. `rustc` is a native
+cross-compiler once the target standard library is installed through `rustup`, while C/C++ linkers and sysroots come
+from host cross-compiler packages (or Bazel for C FFI artifacts).
 
-Cross-compilation is when the `host` and `target` of a binary diverge. Regular compilation has the goal of generating
-immediately executable artifacts for the machine that is compiling (i.e. they share identical `host` and `target`),
-while cross-compilation gains its value in being able to produce artifacts for consumption on other platforms without
-procuring hardware or platform configurations for each desired target.
+## Supported targets
 
-To achieve cross-compilation, the following are supplied:
-
-* A thinned-down root filesystem (i.e. sysroot) with headers and libraries expected by `target`
-* A compiler and linker that runs on the `host` but emits artifacts for the `target`
-* The standard library required by `target`
-
-We use an LLVM 20 toolchain (Clang as the compiler, LLD as the linker) for Rust packages that bind C/C++ codebases
-through an FFI, with the standard library bundle supplied to `rustc` by cargo. `rustc` itself is first class native
-cross-compiler.
+| Target | Object Format | Host toolchain |
+| --- | --- | --- |
+| `aarch64-apple-darwin` | Mach-O | Xcode SDK on macOS |
+| `x86_64-apple-darwin` | Mach-O | Xcode SDK on macOS |
+| `aarch64-unknown-linux-gnu` | ELF | `gcc-aarch64-linux-gnu` |
+| `x86_64-unknown-linux-gnu` | ELF | `gcc-x86-64-linux-gnu` |
+| `x86_64-pc-windows-gnu` | PE32+ | `gcc-mingw-w64-x86-64` |
+| `wasm32-unknown-unknown` | Wasm | `clang`, `llvm-ar` (for C deps) and `rust-lld` |
 
 > [!NOTE]
-> Support for macOS and Windows cross-compilation is only available in the `#dev` devshell, it is omitted from the `#ci`
-> devshell to reduce cache contention with our forge provider.
+> `<target>` spells the triple with underscores, as `cc-rs` reads it (e.g. `CC_aarch64_unknown_linux_gnu`), while
+> `<TARGET>` spells the triple in upper case, as `cargo` reads it
+> (e.g. `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER`).
 
-The following platforms are supported as `target`s **excluding the `host` platform**.
-
-| Target                      | Object Format | Sysroot                     |
-| --------------------------- | ------------- | --------------------------- |
-| `aarch64-apple-darwin`      | Mach-O        | macOS SDK with libcxx       |
-| `x86_64-apple-darwin`       | Mach-O        | macOS SDK with libcxx       |
-| `aarch64-unknown-linux-gnu` | ELF           | glibc                       |
-| `x86_64-unknown-linux-gnu`  | ELF           | glibc                       |
-| `x86_64-pc-windows-gnu`     | PE32+         | MinGW-w64                   |
-| `wasm32-unknown-unknown`    | Wasm          | *None*, no libc(++) support |
-
-> [!NOTE]
-> `<target>` spells the triple with underscores, as `cc-rs` reads it (e.g. `CC_aarch64_apple_darwin`), while
-> `<TARGET>` spells the triple in upper case, as `cargo` reads it (e.g. `CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER`).
-
-For each target, the following environment variables are defined
+For each cross target that needs a C toolchain, set the standard environment variables:
 
 <!-- pyml disable-num-lines 6 table-column-style -->
-| Environment Variable           | Description                             |
-| ------------------------------ | --------------------------------------- |
-| `CC_<target>`                  | The C compiler for `target`             |
-| `CXX_<target>`                 | The C++ compiler for `target`           |
-| `AR_<target>`                  | The archiver, `llvm-ar`                 |
+| Environment Variable | Description |
+| --- | --- |
+| `CC_<target>` | The C compiler for `target` |
+| `CXX_<target>` | The C++ compiler for `target` |
+| `AR_<target>` | The archiver for `target` |
 | `CARGO_TARGET_<TARGET>_LINKER` | The linker for `target` used by `cargo` |
 
 ## Building (Rust)
@@ -56,6 +38,16 @@ For each target, the following environment variables are defined
 > link, configuration failures may not surface.
 
 ```bash
-# Building for ARM64 Linux (assuming an AMD64 host)
-cargo build --workspace --all-targets --features full --target aarch64-unknown-linux-gnu
+rustup target add aarch64-unknown-linux-gnu
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+  CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
+  cargo build --workspace --all-targets --features full --target aarch64-unknown-linux-gnu
+```
+
+## Building C FFI targets (Bazel)
+
+Bazel fetches pinned LLVM toolchains and sysroots automatically for cross-compiling C bindings:
+
+```bash
+bazel build -c opt --platforms=//bazel:windows_x86_64 //pkgs/pow/ffi/...
 ```
