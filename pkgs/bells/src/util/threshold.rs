@@ -65,30 +65,22 @@ fn check_shares<F: PrimeField>(ids: &[F], count: usize) -> Result<(), ThresholdE
 }
 
 /// Returns the Lagrange coefficients at zero for ids that pass [`check_ids`].
-///
-/// The coefficient of `ids[i]` is the product of `ids[j] / (ids[j] - ids[i])`
-/// over every other `j`.
 fn lagrange_at_zero<F: Field>(ids: &[F]) -> Vec<F> {
-  let (nums, mut dens): (Vec<F>, Vec<F>) = ids
+  // The coefficient of `ids[i]` is the product of every id over `ids[i]` times
+  // the product of `ids[j] - ids[i]` for every other `j`. One inversion gives
+  // the inverses of all denominators.
+  let mut denominators: Vec<F> = ids
     .iter()
     .enumerate()
     .map(|(i, id_i)| {
-      let mut num = F::ONE;
-      let mut den = F::ONE;
-      for (j, id_j) in ids.iter().enumerate() {
-        if i == j {
-          continue;
-        }
-        num *= id_j;
-        den *= *id_j - id_i;
-      }
-      (num, den)
+      let others = ids.iter().enumerate().filter(|(j, _)| i != *j);
+      others.fold(*id_i, |product, (_, id_j)| product * (*id_j - id_i))
     })
-    .unzip();
-  // One inversion serves every denominator. A zero denominator stays zero.
-  let mut scratch = vec![F::ONE; ids.len()];
-  BatchInverter::invert_with_external_scratch(&mut dens, &mut scratch);
-  nums.into_iter().zip(dens).map(|(num, den)| num * den).collect()
+    .collect();
+  let mut scratch = denominators.clone();
+  BatchInverter::invert_with_external_scratch(&mut denominators, &mut scratch);
+  let numerator: F = ids.iter().product();
+  denominators.into_iter().map(|inverse| numerator * inverse).collect()
 }
 
 /// Returns the value at zero of the polynomial through `points` at `ids`, by
