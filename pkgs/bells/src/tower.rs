@@ -6,7 +6,7 @@
 
 //! Extension fields of a BLS24 curve.
 
-use crate::field::{batch_invert_vartime, Element, Quadratic, QuadraticConfig};
+use crate::field::{batch_invert_vartime, Element, Quadratic, QuadraticConfig, SignedField};
 use crate::macros::impl_coefficient_ops;
 use crate::params::{BaseField, Bls24Params, Twist};
 use crate::prelude::*;
@@ -38,6 +38,27 @@ impl<P: Bls24Params> QuadraticConfig for Fp2Config<P> {
   /// Returns `(c0 + c1) * (c0 - c1)` and `2 * c0 * c1`.
   fn square(a: Fp2<P>) -> Fp2<P> {
     Fp2::new((a.c0 + a.c1) * (a.c0 - a.c1), (a.c0 * a.c1).double())
+  }
+
+  /// The root by two powers in the base field.
+  fn sqrt_vartime(a: &Fp2<P>) -> Option<Fp2<P>> {
+    // `half` is `(c0 + s) / 2` for the root `s` of the norm. Its product with
+    // `(c0 - s) / 2` is `-c1^2 / 4`, so one of the two is a square.
+    let half = if bool::from(a.c1.is_zero()) {
+      a.c0
+    } else {
+      (a.c0 + a.norm().sqrt_vartime()?).halve()
+    };
+    let inverse = half.inverse_sqrt_or_of_negative();
+    let (x, y) = (inverse * half, (a.c1 * inverse).halve());
+    // The inverse is `1 / x` for a square `half` and `-1 / x` else. The root
+    // is `x + (c1 / (2 x)) u` for a square `half` and `c1 / (2 x) + x u` else.
+    let root = if x.square() == half {
+      Fp2::new(x, y)
+    } else {
+      Fp2::new(-y, x)
+    };
+    (root.square() == *a).then_some(root)
   }
 }
 

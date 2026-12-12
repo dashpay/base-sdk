@@ -92,7 +92,24 @@ pub trait BaseField: SignedField {
   fn sum_of_products<const N: usize, const M: usize>(plus: &[(Self, Self); N], minus: &[(Self, Self); M]) -> Self;
 
   /// Returns a square root in constant time, none for a non-square.
-  fn sqrt(&self) -> CtOption<Self>;
+  fn sqrt(&self) -> CtOption<Self> {
+    let root = self.sqrt_or_of_negative();
+    CtOption::new(root, root.square().ct_eq(self))
+  }
+
+  /// Returns a square root of the element, or of its negative for a
+  /// non-square, in constant time.
+  fn sqrt_or_of_negative(&self) -> Self {
+    self.inverse_sqrt_or_of_negative() * *self
+  }
+
+  /// Returns a square root of the inverse of the element, or of the inverse
+  /// of its negative for a non-square, in constant time. Zero gives zero.
+  ///
+  /// Times the element, the root is a square root of the element or of its
+  /// negative. For a non-square, that product is the negative of the inverse
+  /// of the root.
+  fn inverse_sqrt_or_of_negative(&self) -> Self;
 
   /// `sgn0`, whether the number is odd.
   ///

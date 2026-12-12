@@ -165,6 +165,30 @@ pub trait QuadraticConfig: 'static + Copy + Debug + Default + Eq + Hash + Send +
     let c0 = (a.c0 + a.c1) * (a.c0 + Self::mul_by_non_residue(a.c1)) - product - Self::mul_by_non_residue(product);
     Quadratic::new(c0, product.double())
   }
+
+  /// Returns a square root of `a`, none for a non-square, in variable time.
+  /// The root comes by the norm and square roots in the base field.
+  fn sqrt_vartime(a: &Quadratic<Self>) -> Option<Quadratic<Self>>
+  where
+    Self::Base: SignedField,
+  {
+    let (a0, a1) = (a.c0, a.c1);
+    if bool::from(a1.is_zero()) {
+      if let Some(root) = a0.sqrt_vartime() {
+        return Some(Quadratic::new(root, Self::Base::ZERO));
+      }
+      let non_residue_inverse = Self::mul_by_non_residue(Self::Base::ONE).invert_vartime()?;
+      return (a0 * non_residue_inverse)
+        .sqrt_vartime()
+        .map(|root| Quadratic::new(Self::Base::ZERO, root));
+    }
+    let s = a.norm().sqrt_vartime()?;
+    [(a0 + s).halve(), (a0 - s).halve()].into_iter().find_map(|candidate| {
+      let x = candidate.sqrt_vartime()?;
+      let root = Quadratic::new(x, a1 * x.double().invert_vartime()?);
+      (root.square() == *a).then_some(root)
+    })
+  }
 }
 
 /// The element `c0 + c1 * j` of a quadratic extension, where `j^2` is the
@@ -190,7 +214,7 @@ impl<C: QuadraticConfig> Quadratic<C> {
   }
 
   /// Returns `c0^2 - c1^2 * j^2`.
-  fn norm(&self) -> C::Base {
+  pub(crate) fn norm(&self) -> C::Base {
     self.c0.square() - C::mul_by_non_residue(self.c1.square())
   }
 }
@@ -253,25 +277,8 @@ where
     self.c0.write_be_bytes(low);
   }
 
-  /// The root by the norm and square roots in the base field.
   fn sqrt_vartime(&self) -> Option<Self> {
-    let (a0, a1) = (self.c0, self.c1);
-    if bool::from(a1.is_zero()) {
-      if let Some(root) = a0.sqrt_vartime() {
-        return Some(Self::new(root, C::Base::ZERO));
-      }
-      let non_residue_inverse = Option::<C::Base>::from(C::mul_by_non_residue(C::Base::ONE).invert())?;
-      return (a0 * non_residue_inverse)
-        .sqrt_vartime()
-        .map(|root| Self::new(C::Base::ZERO, root));
-    }
-    let s = self.norm().sqrt_vartime()?;
-    [(a0 + s).halve(), (a0 - s).halve()].into_iter().find_map(|candidate| {
-      let x = candidate.sqrt_vartime()?;
-      let inverse = Option::<C::Base>::from(x.double().invert())?;
-      let root = Self::new(x, a1 * inverse);
-      (root.square() == *self).then_some(root)
-    })
+    C::sqrt_vartime(self)
   }
 
   fn is_larger_than_negative(&self) -> Choice {
@@ -405,8 +412,11 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
   /// `(p - 1) / 2`
   const HALF: Uint<L> = Self::MODULUS.shr_vartime(1);
 
+  /// `(p - 3) / 4`
+  const INVERSE_SQRT_EXPONENT: Uint<L> = Self::MODULUS.shr_vartime(2);
+
   /// `(p + 1) / 4`
-  const SQRT_EXPONENT: Uint<L> = Self::MODULUS.shr_vartime(2).wrapping_add(&Uint::ONE);
+  const SQRT_EXPONENT: Uint<L> = Self::INVERSE_SQRT_EXPONENT.wrapping_add(&Uint::ONE);
 
   /// Returns the element of a number below `p`, given as `16 * L` hex digits.
   pub(crate) const fn from_be_hex(hex: &str) -> Self {
@@ -660,10 +670,9 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
     Self(monty::sum_of_products(&added, &taken))
   }
 
-  /// The power to `(p + 1) / 4`, timed by the public exponent alone.
-  fn sqrt(&self) -> CtOption<Self> {
-    let root = Self(monty::pow_vartime(&self.0, &Self::SQRT_EXPONENT));
-    CtOption::new(root, root.square().ct_eq(self))
+  /// The power to `(p - 3) / 4`, timed by the public exponent alone.
+  fn inverse_sqrt_or_of_negative(&self) -> Self {
+    Self(monty::pow_vartime(&self.0, &Self::INVERSE_SQRT_EXPONENT))
   }
 
   fn is_odd(&self) -> Choice {
