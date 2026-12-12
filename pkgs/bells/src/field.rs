@@ -45,6 +45,11 @@ pub trait Element:
 
   fn invert(&self) -> CtOption<Self>;
 
+  /// Returns the inverse in variable time, none for zero.
+  fn invert_vartime(&self) -> Option<Self> {
+    self.invert().into()
+  }
+
   /// Returns `a * b + c * d`.
   fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {
     a * b + c * d
@@ -79,12 +84,13 @@ pub trait Element:
   }
 }
 
-/// Inverts each nonzero value of `values`, with one inversion for all.
+/// Inverts each nonzero value of `values`, with one inversion for all, in
+/// variable time.
 ///
 /// # References
 ///
 /// - Section 10.3.1, "Speeding the Pollard and Elliptic Curve Methods of Factorization", Mathematics of Computation 48 (1987) <https://doi.org/10.1090/S0025-5718-1987-0866113-7>
-pub(crate) fn batch_invert<F: Element>(values: &mut [F]) {
+pub(crate) fn batch_invert_vartime<F: Element>(values: &mut [F]) {
   let nonzero = |value: &F| F::conditional_select(value, &F::ONE, value.is_zero());
   let mut product = F::ONE;
   let mut products = Vec::with_capacity(values.len());
@@ -92,7 +98,7 @@ pub(crate) fn batch_invert<F: Element>(values: &mut [F]) {
     products.push(product);
     product = product * nonzero(value);
   }
-  let mut inverse = product.invert().unwrap_or(F::ZERO);
+  let mut inverse = product.invert_vartime().unwrap_or(F::ZERO);
   for (value, product) in values.iter_mut().zip(products).rev() {
     let next = inverse * nonzero(value);
     *value = F::conditional_select(&(inverse * product), &F::ZERO, value.is_zero());
@@ -207,6 +213,13 @@ impl<C: QuadraticConfig> Element for Quadratic<C> {
     self
       .norm()
       .invert()
+      .map(|norm_inverse| Self::new(self.c0 * norm_inverse, -(self.c1 * norm_inverse)))
+  }
+
+  fn invert_vartime(&self) -> Option<Self> {
+    self
+      .norm()
+      .invert_vartime()
       .map(|norm_inverse| Self::new(self.c0 * norm_inverse, -(self.c1 * norm_inverse)))
   }
 
@@ -491,6 +504,10 @@ impl<P: Bls24Params, const L: usize> Element for Fp<P, L> {
 
   fn invert(&self) -> CtOption<Self> {
     CtOption::from(self.0.invert()).map(Self)
+  }
+
+  fn invert_vartime(&self) -> Option<Self> {
+    Option::from(self.0.invert_vartime()).map(Self)
   }
 
   fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {

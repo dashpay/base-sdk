@@ -109,8 +109,8 @@ pub fn miller_loop<P: Bls24Params>(pairs: &[(G1<P>, G2<P>)]) -> Fp24<P> {
   let mut pairs: Vec<Pair<P>> = pairs
     .iter()
     .filter_map(|(g1, g2)| {
-      let g1 = g1.0.affine()?;
-      let g2 = g2.0.affine()?;
+      let g1 = g1.0.affine_vartime()?;
+      let g2 = g2.0.affine_vartime()?;
       Some(Pair {
         g1,
         g2,
@@ -174,7 +174,7 @@ fn pow_seed<P: Bls24Params>(f: Fp24<P>) -> Fp24<P> {
   signed::<P>(power)
 }
 
-/// Returns `f` to the power `3 * (p^24 - 1) / r`.
+/// Returns `f` to the power `3 * (p^24 - 1) / r`, in variable time.
 ///
 /// The exponent is `(p^12 - 1) * (p^4 + 1)` times
 /// `(x0 - 1)^2 * (x0 + p) * (x0^2 + p^2) * (x0^4 + p^4 - 1) + 3`.
@@ -184,7 +184,7 @@ fn pow_seed<P: Bls24Params>(f: Fp24<P>) -> Fp24<P> {
 /// - Section 5, "Efficient Final Exponentiation via Cyclotomic Structure for Pairings over Families of Elliptic Curves", IACR ePrint 2020/875 <https://eprint.iacr.org/2020/875>
 /// - Appendix B.1, "Cofactors in Existing Libraries", draft-irtf-cfrg-pairing-friendly-curves-16 <https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/>
 pub fn final_exponentiation<P: Bls24Params>(f: Fp24<P>) -> Fp24<P> {
-  let f = f.conjugate() * f.invert().unwrap_or(Fp24::ZERO);
+  let f = f.conjugate() * f.invert_vartime().unwrap_or(Fp24::ZERO);
   let f = f.frobenius_k(4) * f;
 
   let a = pow_seed(f) * f.conjugate();

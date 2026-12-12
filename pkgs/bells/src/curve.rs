@@ -148,6 +148,19 @@ impl<C: CurveSpec> Projective<C> {
     })
   }
 
+  /// Returns the coordinates in variable time, none for the point at
+  /// infinity. A `z` of one leaves the coordinates as they are.
+  pub(crate) fn affine_vartime(&self) -> Option<Affine<C::Base>> {
+    if self.z == C::Base::ONE {
+      return Some(Affine { x: self.x, y: self.y });
+    }
+    let z_inverse = self.z.invert_vartime()?;
+    Some(Affine {
+      x: self.x * z_inverse,
+      y: self.y * z_inverse,
+    })
+  }
+
   /// Whether `y^2 z = x^3 + b z^3`. The point at infinity is on the curve.
   #[cfg(all(test, feature = "p509"))]
   pub(crate) fn is_on_curve(&self) -> Choice {
