@@ -116,6 +116,11 @@ impl<P: Bls24Params> Fp4<P> {
     Self::new(self.c0.mul_by_base(factor), self.c1.mul_by_base(factor))
   }
 
+  /// Returns the sum with an element of the base field.
+  pub(crate) fn add_fp(&self, term: P::Fp) -> Self {
+    Self::new(Fp2::new(self.c0.c0 + term, self.c0.c1), self.c1)
+  }
+
   /// Returns the product with `v`.
   pub(crate) fn mul_by_v(&self) -> Self {
     Self::new(Fp4Config::<P>::mul_by_non_residue(self.c1), self.c0)
@@ -194,6 +199,15 @@ impl<P: Bls24Params> Fp12<P> {
   /// Returns the product with an element of `Fp4`.
   pub(crate) fn mul_by_fp4(&self, factor: Fp4<P>) -> Self {
     Self::new(self.c0 * factor, self.c1 * factor, self.c2 * factor)
+  }
+
+  /// Returns the product with an element of the base field.
+  pub(crate) fn mul_by_fp(&self, factor: P::Fp) -> Self {
+    Self::new(
+      self.c0.mul_by_fp(factor),
+      self.c1.mul_by_fp(factor),
+      self.c2.mul_by_fp(factor),
+    )
   }
 }
 
@@ -355,6 +369,18 @@ impl<P: Bls24Params> Fp24<P> {
     self.mul_by_terms(P::TWIST, |half| half.mul_by_fp4(for_y), for_y + for_x, for_x, constant)
   }
 
+  /// Returns the product with a line of [`Self::mul_by_line`] whose first term
+  /// `for_y` is an element of the base field.
+  pub(crate) fn mul_by_monic_line(&self, for_y: P::Fp, for_x: Fp4<P>, constant: Fp4<P>) -> Self {
+    self.mul_by_terms(
+      P::TWIST,
+      |half| half.mul_by_fp(for_y),
+      for_x.add_fp(for_y),
+      for_x,
+      constant,
+    )
+  }
+
   /// Returns the product with a line of [`Self::mul_by_line`] on `twist`.
   /// `by_y` takes an element of `Fp12` to its product with the term `for_y`,
   /// and `for_xy` is the sum of `for_x` with that term.
@@ -478,6 +504,9 @@ mod tests {
           assert_eq!(f.mul_by_line(a, b, c), product);
         }
       }
+      let k = c.c1.c0;
+      let lifted = Fp4::new(Fp2::new(k, P::Fp::ZERO), Fp2::ZERO);
+      assert_eq!(f.mul_by_monic_line(k, b, c), f.mul_by_line(lifted, b, c));
       assert_eq!(f.c0.mul_by_fp4(a), f.c0 * Fp12::new(a, zero, zero));
       assert_eq!(Fp4::sum_of_two_products(a, b, c, g.c0.c0), a * b + c * g.c0.c0);
       assert_eq!(f.c0.mul_by_01(a, b), f.c0 * Fp12::new(a, b, zero));

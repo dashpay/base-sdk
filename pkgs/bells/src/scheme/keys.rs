@@ -9,6 +9,7 @@
 use super::sig::{core_aggregate_verify, core_sign, key_validate, Signature};
 use crate::error::Error;
 use crate::group::G2;
+use crate::pairing::G2Prepared;
 use crate::params::{Bls24Params, ScalarField};
 use crate::prelude::*;
 
@@ -232,7 +233,7 @@ impl<P: Bls24Params> PublicKey<P> {
   /// Returns `PointAtInfinity` when the key fails KeyValidate and
   /// `VerifyFailed` when the pairing check does not hold.
   pub fn verify(&self, message: &[u8], sig: &Signature<P>) -> Result<(), Error> {
-    core_aggregate_verify(&sig.0, &[(&self.0, message)], P::SIG_DST)
+    core_aggregate_verify(&sig.0, &[(&self.0, message)], P::SIG_DST, None)
   }
 
   /// PopVerify.
@@ -243,7 +244,40 @@ impl<P: Bls24Params> PublicKey<P> {
   /// `VerifyFailed` when the pairing check does not hold.
   pub fn verify_possession(&self, pop: &Signature<P>) -> Result<(), Error> {
     let pk = self.to_bytes();
-    core_aggregate_verify(&pop.0, &[(&self.0, pk.as_ref())], P::POP_DST)
+    core_aggregate_verify(&pop.0, &[(&self.0, pk.as_ref())], P::POP_DST, None)
+  }
+}
+
+/// What verification takes of a curve alone, derived once for the checks of
+/// many signatures.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Verifier<P: Bls24Params> {
+  /// The lines of the generator of G2.
+  generator: G2Prepared<P>,
+}
+
+impl<P: Bls24Params> Verifier<P> {
+  /// Derives the lines of the generator of G2.
+  pub fn new() -> Self {
+    Self {
+      generator: G2Prepared::new(&G2::base_point()),
+    }
+  }
+
+  /// Returns the result of [`PublicKey::verify`] over the prepared lines.
+  ///
+  /// # Errors
+  ///
+  /// Returns `PointAtInfinity` when the key fails KeyValidate and
+  /// `VerifyFailed` when the pairing check does not hold.
+  pub fn verify(&self, pk: &PublicKey<P>, message: &[u8], sig: &Signature<P>) -> Result<(), Error> {
+    core_aggregate_verify(&sig.0, &[(&pk.0, message)], P::SIG_DST, Some(&self.generator))
+  }
+}
+
+impl<P: Bls24Params> Default for Verifier<P> {
+  fn default() -> Self {
+    Self::new()
   }
 }
 
@@ -328,8 +362,11 @@ mod tests {
       (pk, message, Signature(G1::infinity())),
       (pk, pk_bytes.as_ref(), sk.prove_possession()),
     ];
+    let verifier = Verifier::<P>::new();
+    assert_eq!(verifier.verify(&pk, message, &sig), Ok(()));
     for (pk, message, sig) in refused {
       assert_eq!(pk.verify(message, &sig), Err(Error::VerifyFailed), "{sig:?}");
+      assert_eq!(verifier.verify(&pk, message, &sig), Err(Error::VerifyFailed), "{sig:?}");
     }
 
     let pop = sk.prove_possession();
@@ -349,6 +386,10 @@ mod tests {
     assert_eq!(Signature::from_bytes(&infinity_sig.to_bytes()), Ok(infinity_sig));
     assert_eq!(infinity.validate(), Err(Error::PointAtInfinity));
     assert_eq!(infinity.verify(message, &infinity_sig), Err(Error::PointAtInfinity));
+    assert_eq!(
+      verifier.verify(&infinity, message, &infinity_sig),
+      Err(Error::PointAtInfinity)
+    );
     assert_eq!(infinity.verify_possession(&infinity_sig), Err(Error::PointAtInfinity));
   }
 

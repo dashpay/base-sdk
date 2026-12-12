@@ -8,8 +8,10 @@
 
 #![expect(clippy::unwrap_used, reason = "benchmark setup")]
 
-use bells::__private::{final_exponentiation, hash_to_g1, miller_loop, BaseField, Element, Fp24, Fp4};
-use bells::scheme::{PublicKey, SecretKey, Signature};
+use bells::__private::{
+  final_exponentiation, hash_to_g1, miller_loop, miller_loop_prepared, BaseField, Element, Fp24, Fp4, G2Prepared,
+};
+use bells::scheme::{PublicKey, SecretKey, Signature, Verifier};
 use bells::util::MultiScalarMul;
 use bells::{Bls24Params, G1, G2};
 use dash_dev::rng::SeededRng;
@@ -147,6 +149,19 @@ fn miller<P: Bls24Params>(bencher: Bencher) {
   bencher.bench(|| miller_loop(black_box(&pairs)));
 }
 
+/// The lines of a point of G2, which a caller derives once.
+fn g2_prepare<P: Bls24Params>(bencher: Bencher) {
+  let g2 = pair::<P>().1;
+  bencher.bench(|| G2Prepared::new(black_box(&g2)));
+}
+
+/// The loop of a pair whose point of G2 comes prepared.
+fn miller_prepared<P: Bls24Params>(bencher: Bencher) {
+  let (g1, g2) = pair::<P>();
+  let lines = G2Prepared::new(&g2);
+  bencher.bench(|| miller_loop_prepared(black_box(&[(g1, &lines)]), &[]));
+}
+
 fn final_exp<P: Bls24Params>(bencher: Bencher) {
   let f = miller_function::<P>();
   bencher.bench(|| final_exponentiation(black_box(f)));
@@ -171,6 +186,14 @@ fn verify<P: Bls24Params>(bencher: Bencher) {
   let sk = key::<P>(1);
   let (pk, sig) = (sk.public_key(), sk.sign(b"bench"));
   bencher.bench(|| black_box(&pk).verify(black_box(b"bench"), black_box(&sig)));
+}
+
+/// Verify over the prepared lines of the generator of G2.
+fn verify_prepared<P: Bls24Params>(bencher: Bencher) {
+  let sk = key::<P>(1);
+  let (pk, sig) = (sk.public_key(), sk.sign(b"bench"));
+  let verifier = Verifier::new();
+  bencher.bench(|| verifier.verify(black_box(&pk), black_box(b"bench"), black_box(&sig)));
 }
 
 /// AggregateVerify over `n` keys, each with its own message.
@@ -397,8 +420,8 @@ macro_rules! curve {
     curve!(@plain $params: fp_mul fp_square fp_invert fp_sqrt fp24_mul fp24_square fp24_cyclotomic_square);
     curve!(@plain $params: fp4_mul fp4_square fp4_sum_of_two_products);
     curve!(@plain $params: g1_mul g2_mul g1_mul_vartime g2_mul_vartime g1_decode g2_decode);
-    curve!(@plain $params: hash miller final_exp pairing);
-    curve!(@plain $params: public_key sign verify);
+    curve!(@plain $params: hash g2_prepare miller miller_prepared final_exp pairing);
+    curve!(@plain $params: public_key sign verify verify_prepared);
     curve!(@counted $params: [2, 4, 8] fp_sum_of_products);
     curve!(@sized $params: [1, 8, 64] aggregate_verify verify_batch);
     curve!(@sized $params: [8, 64] verify_batch_one_key verify_batch_one_message verify_batch_one_failure);

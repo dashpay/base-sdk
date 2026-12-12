@@ -44,7 +44,7 @@ where
     let mut all = Vec::with_capacity(pairs.len() + 1);
     all.push((*sig, -G2::base_point()));
     all.extend_from_slice(pairs);
-    P::pairing_product_is_one(&all)
+    P::pairing_product_is_one(&[], &all)
   }
 }
 

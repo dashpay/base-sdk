@@ -9,6 +9,7 @@
 use super::keys::PublicKey;
 use crate::error::Error;
 use crate::group::{G1, G2};
+use crate::pairing::G2Prepared;
 use crate::params::Bls24Params;
 use crate::prelude::*;
 use crate::util::threshold;
@@ -41,6 +42,9 @@ pub(crate) fn key_validate<P: Bls24Params>(pk: &G2<P>) -> Result<(), Error> {
 /// hashed under `dst`. The keys of one message are summed, and the sum passes
 /// KeyValidate as each key does. CoreVerify is the case of one pair.
 ///
+/// The check takes the lines of the generator of G2 from `generator`, or
+/// derives them along the way for none.
+///
 /// # Errors
 ///
 /// Returns `EmptyInput` for no pairs, `PointAtInfinity` when a key or the sum
@@ -54,6 +58,7 @@ pub(crate) fn core_aggregate_verify<P: Bls24Params>(
   sig: &G1<P>,
   pairs: &[(&G2<P>, &[u8])],
   dst: &[u8],
+  generator: Option<&G2Prepared<P>>,
 ) -> Result<(), Error> {
   if pairs.is_empty() {
     return Err(Error::EmptyInput);
@@ -64,12 +69,17 @@ pub(crate) fn core_aggregate_verify<P: Bls24Params>(
     sums.entry(message).and_modify(|sum| *sum += *pk).or_insert(*pk);
   }
   let mut all = Vec::with_capacity(sums.len() + 1);
-  all.push((*sig, -G2::base_point()));
   for (message, sum) in sums {
     key_validate(&sum)?;
     all.push((P::hash_to_g1(message, dst), sum));
   }
-  if P::pairing_product_is_one(&all) {
+  // The signature pairs with the negative of the generator, as its negative
+  // pairs with the generator.
+  let prepared = generator.map(|lines| (-*sig, lines));
+  if prepared.is_none() {
+    all.push((*sig, -G2::base_point()));
+  }
+  if P::pairing_product_is_one(prepared.as_slice(), &all) {
     Ok(())
   } else {
     Err(Error::VerifyFailed)
@@ -137,7 +147,7 @@ impl<P: Bls24Params> Signature<P> {
       key_validate(pk.as_point())?;
     }
     let sum: G2<P> = pks.iter().map(|pk| *pk.as_point()).sum();
-    core_aggregate_verify(&self.0, &[(&sum, message)], P::SIG_DST)
+    core_aggregate_verify(&self.0, &[(&sum, message)], P::SIG_DST, None)
   }
 
   /// AggregateVerify of the proof-of-possession scheme. Sound only for keys
@@ -156,7 +166,7 @@ impl<P: Bls24Params> Signature<P> {
       return Err(Error::CountMismatch);
     }
     let pairs: Vec<(&G2<P>, &[u8])> = pks.iter().map(|pk| &pk.0).zip(messages.iter().copied()).collect();
-    core_aggregate_verify(&self.0, &pairs, P::SIG_DST)
+    core_aggregate_verify(&self.0, &pairs, P::SIG_DST, None)
   }
 
   /// Recovers the signature of the constant coefficient from signature shares

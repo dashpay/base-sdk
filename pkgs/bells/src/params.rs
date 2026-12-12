@@ -9,6 +9,7 @@
 use crate::curve::PointOps;
 use crate::field::SignedField;
 use crate::group::{G1Curve, G2Curve, G1, G2};
+use crate::pairing::G2Prepared;
 use crate::prelude::*;
 
 use digest::block_api::{BlockSizeUser, EagerHash};
@@ -177,8 +178,8 @@ pub trait CurveOps<P: Bls24Params = Self>: PointOps<G1Curve<P>> + PointOps<G2Cur
   /// `hash_to_curve` into G1.
   fn hash_to_g1(message: &[u8], dst: &[u8]) -> G1<P>;
 
-  /// Whether the product of the pairings of the pairs is one.
-  fn pairing_product_is_one(pairs: &[(G1<P>, G2<P>)]) -> bool;
+  /// Whether the product of the pairings of the pairs of both kinds is one.
+  fn pairing_product_is_one(prepared: &[(G1<P>, &G2Prepared<P>)], pairs: &[(G1<P>, G2<P>)]) -> bool;
 }
 
 /// Returns the non-adjacent form of `value`, least significant digit first.
