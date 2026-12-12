@@ -3,8 +3,7 @@ build:
   - .github/paths.yml
   - Cargo.lock
   - Cargo.toml
-  - contrib/nix/**
-  - pkgs/cargo.just
+  - contrib/check.py
   - pyproject.toml
   - rust-toolchain.toml
   - uv.lock
@@ -19,7 +18,6 @@ bazel:
   - .github/workflows/build_bazel.yml
   - bazel/**
   - BUILD.bazel
-  - Justfile
   - meta/bazel/**
   - MODULE.bazel
   - MODULE.bazel.lock
@@ -28,10 +26,11 @@ bazel:
 corpora:
   - .github/actions/cache_write/**
   - .github/actions/gha_cache/**
+  - .github/actions/setup_codeql/**
+  - .github/actions/setup_doxygen/**
   - .github/paths.yml
   - .github/workflows/build_corpora.yml
   - .gitmodules
-  - contrib/nix/**
   - maint/.clang-format
   - maint/.clang-tidy
   - maint/Doxyfile
@@ -100,9 +99,7 @@ pow:
   - .gitmodules
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/afl.just
   - fuzz/pow/**
-  - Justfile
   - pkgs/num/**
   - pkgs/pow/**
   - third_party/sphlib

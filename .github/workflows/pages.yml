@@ -12,7 +12,6 @@ on:
       - .github/workflows/pages.yml
       - pyproject.toml
       - uv.lock
-      - contrib/nix/**
       - rust-toolchain.toml
       - README.md
       - "**/README.md"
@@ -32,10 +31,13 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      CC_wasm32_unknown_unknown: clang
+      AR_wasm32_unknown_unknown: llvm-ar
 
     defaults:
       run:
-        shell: nix develop ./contrib/nix#ci --command bash -eo pipefail {0}
+        shell: bash
 
     steps:
       - name: Checkout
@@ -53,15 +55,25 @@ jobs:
         with:
           large-packages: false
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm
 
-      - name: Cache Nix
-        uses: Mic92/niks3-action@v1
-        if: vars.CACHE_NIX_URL != ''
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+
+      - name: Install tools
+        uses: taiki-e/install-action@v2
         with:
-          server-url: ${{ vars.CACHE_NIX_URL }}
-          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+          tool: uv@0.13.13,wasm-pack@0.15.1
+
+      - name: Install Python environment
+        run: |
+          uv sync --locked --extra dev
+          echo "${PWD}/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Test documentation tooling
         run: pytest

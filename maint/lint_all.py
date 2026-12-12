@@ -34,14 +34,29 @@ from common import (
 # Colour each verdict is reported in.
 _STATUS_COLORS = {"pass": ANSI_GREEN, "fail": ANSI_RED}
 
-# Verb sequence a script is driven through, for the scripts whose single
-# default pass is narrower than what they can check. A script named here
-# runs once per entry; one absent runs once, taking the verb it defaults to.
+# Verb sequence a script is driven through in the fast default pass.
 LINT_PASSES: dict[str, tuple[tuple[str, ...], ...]] = {
-  # Formatting the QL and analysing with it are separate verbs, so
-  # neither on its own is the whole of what this script checks.
-  "lint_codeql": (("check",), ("run-all",)),
+  # Formatting the QL is cheap; database analysis runs under `--full`.
+  "lint_codeql": (("check",),),
 }
+
+# Heavy whole-tree passes enabled by `--full`, run sequentially after the fast
+# pass so CodeQL's generated QL cannot race its formatting check.
+FULL_PASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
+  ("lint_bazel", ("graph",)),
+  (
+    "lint_codeql",
+    ("run", "--lang=rust", "--with-suite=rust-security-and-quality"),
+  ),
+  (
+    "lint_codeql",
+    ("run", "--lang=c", "--with-suite=cpp-security-and-quality"),
+  ),
+  (
+    "lint_codeql",
+    ("run", "--lang=cpp", "--with-suite=cpp-security-and-quality"),
+  ),
+)
 
 
 @dataclass
@@ -86,7 +101,17 @@ def _parse_args() -> argparse.Namespace:
     action="append",
     default=[],
     metavar="NAME",
-    help=("linter to skip by name"),
+    help="linter to skip by name",
+  )
+  parser.add_argument(
+    "--full",
+    action="store_true",
+    help="also run Bazel crate-graph and CodeQL security analyses",
+  )
+  parser.add_argument(
+    "--strict",
+    action="store_true",
+    help="treat skipped linters (exit 77) as failures",
   )
   return parser.parse_args()
 
@@ -148,25 +173,38 @@ async def _main() -> int:
     return RETCODE_ERR
 
   runs = [
-    (script, args)
+    (script, pass_args)
     for script in scripts
-    for args in LINT_PASSES.get(script.stem, ((),))
+    for pass_args in LINT_PASSES.get(script.stem, ((),))
   ]
+  full_runs = (
+    [
+      (lint_dir / f"{stem}.py", pass_args)
+      for stem, pass_args in FULL_PASSES
+      if stem not in excluded and (lint_dir / f"{stem}.py").is_file()
+    ]
+    if args.full
+    else []
+  )
 
+  total = len(runs) + len(full_runs)
   print(
-    f"{ANSI_BOLD}running {len(runs)} pass(es) "
+    f"{ANSI_BOLD}running {total} pass(es) "
     f"over {len(scripts)} linter(s)...{ANSI_RESET}\n",
   )
 
-  results = await asyncio.gather(
-    *[_run_linter(script, args) for script, args in runs],
+  results = list(
+    await asyncio.gather(
+      *[_run_linter(script, pass_args) for script, pass_args in runs],
+    )
   )
+  for script, pass_args in full_runs:
+    results.append(await _run_linter(script, pass_args))
 
   print(f"\n{_results_table(results)}\n")
 
-  return (
-    RETCODE_ERR if any(r.status == "fail" for r in results) else RETCODE_PASS
-  )
+  bad = {"fail", "skip"} if args.strict else {"fail"}
+  return RETCODE_ERR if any(r.status in bad for r in results) else RETCODE_PASS
 
 
 if __name__ == "__main__":

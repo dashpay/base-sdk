@@ -13,6 +13,11 @@ on:
         description: Package directory relative to pkgs/ (e.g. num)
         required: true
         type: string
+      extra_packages:
+        description: Space-separated companion Cargo packages tested alongside package
+        required: false
+        type: string
+        default: ""
       fuzz_package_dir:
         description: Fuzz package directory relative to fuzz/ (e.g. pow)
         required: false
@@ -67,10 +72,12 @@ jobs:
       id-token: write
     env:
       HAS_CODECOV: ${{ secrets.CODECOV_TOKEN != '' }}
+      RUSTDOCFLAGS: -D warnings
+      RUSTUP_TOOLCHAIN: 1.89.0
 
     defaults:
       run:
-        shell: nix develop ./contrib/nix#ci --command bash -eo pipefail {0}
+        shell: bash
 
     steps:
       - name: Checkout
@@ -85,7 +92,6 @@ jobs:
 
       - name: Run pull request checks
         if: github.event_name == 'pull_request'
-        shell: bash
         run: |
           source .github/ci.env
           commits=${{ github.event.pull_request.commits }}
@@ -99,15 +105,13 @@ jobs:
         with:
           large-packages: false
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
+      - name: Install Rust MSRV toolchain
+        run: rustup toolchain install 1.89.0 --profile minimal --component clippy,llvm-tools
 
-      - name: Cache Nix
-        uses: Mic92/niks3-action@v1
-        if: vars.CACHE_NIX_URL != ''
+      - name: Install Cargo tools
+        uses: taiki-e/install-action@v2
         with:
-          server-url: ${{ vars.CACHE_NIX_URL }}
-          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+          tool: cargo-hack@0.6.48,cargo-nextest@0.9.152,cargo-llvm-cov@0.9.4
 
       - name: Restore cargo registry
         uses: $/.github/actions/gha_cache
@@ -140,25 +144,28 @@ jobs:
           key-id: ${{ vars.CACHE_GHA_KEY_ID }}
           auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_GHA_AUTH || '' }}
 
-      - name: Select the MSRV toolchain
-        run: |
-          {
-            echo "RUSTC=$TOOLCHAIN_MSRV/bin/rustc"
-            echo "RUSTDOC=$TOOLCHAIN_MSRV/bin/rustdoc"
-            echo "CARGO=$TOOLCHAIN_MSRV/bin/cargo"
-          } >> "$GITHUB_ENV"
-
       - name: Build every feature
-        run: '"$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature build'
+        run: cargo hack -p "${{ inputs.package }}" --exclude-features default --each-feature build
 
       - name: Test every feature
-        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.package_dir }}::test
+        env:
+          PACKAGE: ${{ inputs.package }}
+          EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+        run: |
+          crates=(-p "${PACKAGE}")
+          for pkg in ${EXTRA_PACKAGES}; do
+            crates+=(-p "${pkg}")
+          done
+          cargo hack "${crates[@]}" --exclude-features default --feature-powerset clippy --all-targets -- -D warnings
+          cargo hack "${crates[@]}" --exclude-features default --each-feature nextest run --config-file .cargo/nextest.toml --no-tests=warn
+          cargo hack "${crates[@]}" --exclude-features default --each-feature test --doc
+          cargo hack "${crates[@]}" --exclude-features default --each-feature test --benches
 
       - name: Test package (with coverage)
         run: |
-          "$CARGO" llvm-cov clean --workspace
-          "$CARGO" llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package ${{ inputs.package }} --features full --no-tests=warn
-          "$CARGO" llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package "${{ inputs.package }}" --features full --no-tests=warn
+          cargo llvm-cov report --lcov --output-path lcov.info
 
       - name: Upload coverage to Codecov
         if: env.HAS_CODECOV == 'true'
@@ -179,4 +186,9 @@ jobs:
 
       - name: Replay fuzz corpora
         if: inputs.fuzz_package_dir != ''
-        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.fuzz_package_dir }}::fuzz::test
+        env:
+          FUZZ_DIR: ${{ inputs.fuzz_package_dir }}
+        run: |
+          git submodule update --init third_party/sphlib
+          cargo test --manifest-path fuzz/Cargo.toml --locked -p "dash-${FUZZ_DIR}-fuzz"
+          RUSTFLAGS="" cargo test --manifest-path fuzz/Cargo.toml --locked -p "dash-${FUZZ_DIR}-fuzz" --features "dash-${FUZZ_DIR}/portable"

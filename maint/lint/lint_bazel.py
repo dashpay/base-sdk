@@ -10,7 +10,7 @@
 """Validate Bazel's build files and hold what Bazel builds to cargo's.
 
 The 'graph' verb queries Bazel, which fetches the toolchains, so 'lint_all'
-leaves it to its own 'just lint' step.
+runs it only under `--full`.
 """
 
 from __future__ import annotations
@@ -383,21 +383,30 @@ def _bazel_crates(
   Asked of 'cquery' so a 'select()' arrives flattened to the arm this build
   takes. Third-party crates are keyed by repository, workspace crates by target.
   """
+  output_root = os.environ.get("BAZEL_OUTPUT_USER_ROOT") or str(
+    repo_root / ".cache" / "bazel"
+  )
+  bazelisk_home = os.environ.get("BAZELISK_HOME") or str(
+    repo_root / ".cache" / "bazelisk"
+  )
   out = _output(
     "bazel cquery",
     [
       bazel,
       # Matches the output root 'bazel/shim.py' hands Bazel.
-      f"--output_user_root={repo_root / '.cache' / 'bazel'}",
+      f"--output_user_root={output_root}",
       "cquery",
+      "--repo_contents_cache=",
       f'kind("{RUST_KINDS}", deps(//...))',
       "--output=jsonproto",
       f"--platforms={platform}",
     ],
     repo_root,
-    # Matches the bazelisk cache 'bazel/mod.just' exports.
-    env={**os.environ, "BAZELISK_HOME": str(repo_root / ".cache" / "bazelisk")},
-    hint="run 'just lock' if 'MODULE.bazel.lock' is out of date",
+    env={**os.environ, "BAZELISK_HOME": bazelisk_home},
+    hint=(
+      "run 'bazel mod deps --lockfile_mode=update' if "
+      "'MODULE.bazel.lock' is out of date"
+    ),
   )
 
   found: dict[Crate, set[str]] = {}
@@ -636,8 +645,8 @@ def _check_graph(repo_root: Path) -> int | None:
   print(
     f"hint: {ANCHOR} depends on every crate in '{PUBLISHABLE}/'; workspace "
     "crates restate their features in 'crate_features'; third-party ones "
-    "follow the manifests listed in 'MODULE.bazel', so run 'just lock' "
-    "after changing a manifest",
+    "follow the manifests listed in 'MODULE.bazel', so run "
+    "'bazel mod deps --lockfile_mode=update' after changing a manifest",
     file=sys.stderr,
   )
   return RETCODE_ERR

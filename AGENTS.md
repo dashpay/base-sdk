@@ -131,8 +131,12 @@ dash-num = { version = "0.0.0", path = "../num" }
 
 ## Verification
 
-All changes must pass before merge.
+Iterate with standard Cargo commands (`cargo clippy`, `cargo test`) and `python3 maint/lint_all.py`. All checks must
+pass before merge.
 
 ```sh
-just test lint
+python3 contrib/check.py
+python3 maint/lint_all.py --full
 ```
+
+To verify every commit in a branch before opening a PR, run `python3 contrib/check.py comb`.

@@ -19,7 +19,6 @@ nav = [
   { "Contributing" = [
     { "Getting Started" = "dev/getting_started.md" },
     { "Cross Compilation" = "dev/cross_compilation.md" },
-    { "Development Shells" = "dev/devshells.md" },
     { "Documentation" = "dev/about_docs.md" },
     { "Maintenance" = "dev/maintenance.md" },
     { "Style Guide (Rust)" = "dev/guide_rust.md" },

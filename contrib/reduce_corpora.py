@@ -59,7 +59,7 @@ def _afl_bin(given: Path | None) -> Path:
     if (candidate / "afl-cmin.bash").is_file():
       return candidate
   raise FileNotFoundError(
-    "no AFL++ build found, run `just <crate>::fuzz::setup` first"
+    "no AFL++ build found, install cargo-afl and run `cargo afl config --build`"
   )
 
 

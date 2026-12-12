@@ -13,10 +13,6 @@ on:
         description: Package directory relative to pkgs/
         required: true
         type: string
-      module:
-        description: Just module whose `zbuild`, `ztest` and `install` recipes cover the bindings
-        required: true
-        type: string
     secrets:
       CACHE_BZL_AUTH:
         required: false
@@ -78,6 +74,9 @@ jobs:
 
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    env:
+      BAZELISK_HOME: ${{ github.workspace }}/.cache/bazelisk
+      PACKAGE_DIR: ${{ inputs.package_dir }}
 
     defaults:
       run:
@@ -99,11 +98,6 @@ jobs:
         with:
           large-packages: false
 
-      - name: Install just
-        uses: taiki-e/install-action@v2
-        with:
-          tool: just
-
       - name: Configure the remote cache
         uses: $/.github/actions/bazel_remote
         with:
@@ -111,21 +105,15 @@ jobs:
           auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
       - name: Build debug and release (${{ matrix.platform }})
-        env:
-          MODULE: ${{ inputs.module }}
         run: |
-          just "${MODULE}::zbuild"
-          just "${MODULE}::zbuild" -c opt
+          bazel build "//pkgs/${PACKAGE_DIR}/ffi/..."
+          bazel build -c opt "//pkgs/${PACKAGE_DIR}/ffi/..."
 
       - name: Test (${{ matrix.platform }})
-        env:
-          MODULE: ${{ inputs.module }}
-        run: just "${MODULE}::ztest"
+        run: bazel test "//pkgs/${PACKAGE_DIR}/ffi/c/..."
 
       - name: Install (${{ matrix.platform }})
-        env:
-          MODULE: ${{ inputs.module }}
-        run: just "${MODULE}::install" "${RUNNER_TEMP}/prefix"
+        run: bazel run -c opt "//pkgs/${PACKAGE_DIR}/ffi/c:install" -- "--destdir=${RUNNER_TEMP}/prefix"
 
       - name: Check the prefix
         env:
@@ -141,5 +129,4 @@ jobs:
         if: matrix.cross != ''
         env:
           CROSS: ${{ matrix.cross }}
-          MODULE: ${{ inputs.module }}
-        run: just "${MODULE}::zbuild" -c opt "--platforms=//bazel:${CROSS}"
+        run: bazel build -c opt "--platforms=//bazel:${CROSS}" "//pkgs/${PACKAGE_DIR}/ffi/..."

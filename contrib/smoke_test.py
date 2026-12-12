@@ -11,7 +11,7 @@
 
 Usage:
 
-  nix develop ./contrib/nix#dev --command ./contrib/smoke_test.py
+  ./contrib/smoke_test.py
   ./contrib/smoke_test.py --keep /tmp/smoke
 """
 
@@ -66,7 +66,7 @@ TIMEOUT = 120
 # Seconds a Bazel build may run, long enough to fetch the toolchain cold.
 BAZEL_TIMEOUT = 1800
 
-# Each target the devshell may carry drivers for, with the format and
+# Each target the host environment may carry drivers for, with the format and
 # architecture its binaries must have. Mach-O versions come from the
 # environment.
 TARGETS = [
@@ -241,7 +241,7 @@ class Builder:
         self.report.greets("host", lang, binary, want)
 
   def target(self, triple: str, want: Kind) -> None:
-    """Build with the drivers the devshell carries for *triple*."""
+    """Build with the drivers the host environment carries for *triple*."""
     key = triple.replace("-", "_")
     cc = os.environ.get(f"CC_{key}")
     cxx = os.environ.get(f"CXX_{key}")
@@ -323,13 +323,13 @@ def host_kind() -> Kind:
 
 def _bazel_build(report: Report, name: str, cache: Path, *args: str) -> bool:
   """Run `bazel build`, reporting a failure under `name`."""
+  bazelisk_home = os.environ.get("BAZELISK_HOME") or str(cache / "bazelisk")
   try:
     result = _run(
       ["bazel", "build", *args],
       cwd=cache.parent,
       timeout=BAZEL_TIMEOUT,
-      # Matches the bazelisk cache 'bazel/mod.just' exports.
-      env={**os.environ, "BAZELISK_HOME": str(cache / "bazelisk")},
+      env={**os.environ, "BAZELISK_HOME": bazelisk_home},
     )
   except (OSError, subprocess.TimeoutExpired) as exc:
     report.add(name, "-", _unfinished(exc), ok=False)

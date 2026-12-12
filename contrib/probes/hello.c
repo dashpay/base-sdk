@@ -58,7 +58,8 @@ _Static_assert(
 
 static int say(const char* text, size_t length)
 {
-  return syscall(SYS_write, STDOUT_FILENO, text, length) == (long)length;
+  const long written = syscall(SYS_write, STDOUT_FILENO, text, length);
+  return written >= 0 && (size_t)written == length;
 }
 #endif
 

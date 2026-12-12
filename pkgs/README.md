@@ -1,45 +1,57 @@
-Every public `just` recipe is listed below. Run them from the repository root. The root `Justfile` holds the workspace
-recipes and loads each module, whose recipes run as `just <module>::<recipe>`. `just --list --list-submodules` prints
-every public recipe.
-
-> [!WARNING]
-> `just` finds the root `Justfile` from any subdirectory, but a recipe without its `<module>::` path runs the root
-> recipe of that name. Running `just build` inside a crate builds the whole workspace.
-
-`<crate>` is one of `bells`, `num`, `p2p_core`, `params`, `pkc`, `pow`, `primitives`, `script` and `types`.
+Common build, test, lint and FFI commands are listed below. Run them from the repository root.
 
 ## General
 
-| Recipe | Purpose | Args forwarded |
-| --- | --- | --- |
-| `just <crate>::build *args` | Build the crate with cargo, `--features full` unless `args` are given | `cargo build` |
-| `just <crate>::test` | Run clippy over the crate's feature powerset, then its tests, doctests and bench tests once per feature | *None* |
-| `just <crate>::zbuild *args` | Build the crate with Bazel | `bazel build` |
-| `just bench` | Run every benchmark in the workspace with `--features full` | *None* |
-| `just build` | Build the workspace once per feature | *None* |
-| `just comb` | Run `lint`, `test` and `pow::fuzz::test` on every commit since `develop` | *None* |
-| `just gha::lock` | Pin every action in `actions.lock`, keeping major version refs | *None* |
-| `just gha::setup` | Install or upgrade the `gh actions-lock` extension | *None* |
-| `just gha::verify` | Check that `actions.lock` covers every action and each pin resolves | *None* |
-| `just lint` | Run every linter, the Bazel graph check and the CodeQL suites | *None* |
-| `just lock` | Update the Cargo lockfiles of the workspace, the doc samples and the fuzzers, and the Bazel lockfile | *None* |
-| `just mutants *args` | Run mutation testing over the workspace | `cargo mutants` |
-| `just preview` | Render the documentation site, then serve it over localhost | *None* |
-| `just sh` | Enter the `dev` development shell | *None* |
-| `just test` | Run clippy, then tests, doctests and bench tests over the workspace with default, no and all features, and rustdoc with `--features full` | *None* |
-| `just zbuild *args` | Build every target with Bazel | `bazel build` |
+| Command | Purpose |
+| --- | --- |
+| `cargo build --workspace --features full` | Build the workspace with all standard features |
+| `cargo hack --workspace --exclude-features default --each-feature build` | Build the workspace once per feature |
+| `cargo test --workspace --features full` | Fast test loop during development |
+| `cargo bench --workspace --features full` | Run every benchmark in the workspace |
+| `cargo mutants` | Run mutation testing over the workspace |
+| `python3 contrib/check.py` | Run workspace clippy, tests, doctests, rustdoc and bench checks across feature matrices |
+| `python3 contrib/check.py test -p <pkg>` | Run powerset clippy and each-feature tests for a crate |
+| `python3 contrib/check.py fuzz` | Replay `dash-pow` fuzz corpora against `sphlib` |
+| `python3 contrib/check.py comb` | Verify every commit since `develop`, then run full linters on `HEAD` |
+| `python3 maint/lint_all.py` | Run fast linters concurrently |
+| `python3 maint/lint_all.py --full` | Run all linters, the Bazel crate-graph check and CodeQL security suites |
+| `python3 docs/build_docs.py preview` | Render the documentation site and serve it over localhost |
+| `gh actions-lock --no-narrow --no-interactive` | Regenerate `.github/workflows/actions.lock` after workflow edits |
+| `gh actions-lock --verify` | Check that `.github/workflows/actions.lock` covers every action and each pin resolves |
 
-## `pow`
+## Updating lockfiles
 
-| Recipe | Purpose | Args forwarded |
-| --- | --- | --- |
-| `just pow::ffi::c::install prefix *args` | Install the libraries and headers in `prefix`, with the pkg-config definition on Unix | `bazel run` |
-| `just pow::ffi::c::zbuild *args` | Build static and shared libraries with Bazel | `bazel build` |
-| `just pow::ffi::c::ztest *args` | Run the C and C++ tests of the bindings with Bazel | `bazel test` |
-| `just pow::fuzz::build target` | Build a `target` for AFL++ | *None* |
-| `just pow::fuzz::build_portable target` | Build the baseline `portable` build of a `target` for AFL++ | *None* |
-| `just pow::fuzz::reduce target` | Reduce both AFL++ queues of `target` into its corpus, keeping what either build needs | *None* |
-| `just pow::fuzz::run target *args` | Fuzz a `target` against sphlib | `afl-fuzz` |
-| `just pow::fuzz::run_portable target *args` | Fuzz the baseline `portable` build of a `target` against sphlib | `afl-fuzz` |
-| `just pow::fuzz::setup` | Fetch sphlib, install `cargo-afl` and build AFL++ | *None* |
-| `just pow::fuzz::test` | Check every stage against sphlib, natively and as a baseline `portable` build | *None* |
+```sh
+cargo update --workspace
+cargo update --workspace --manifest-path docs/samples/Cargo.toml
+cargo update --workspace --manifest-path fuzz/Cargo.toml
+bazel mod deps --lockfile_mode=update
+```
+
+## AFL++ fuzzing (`dash-pow`)
+
+```sh
+git submodule update --init third_party/sphlib
+cargo install --locked cargo-afl@0.18.2
+cargo afl config --build
+sudo python3 contrib/manage_ramdisk.py create --label fuzz --size 8G --exist-ok
+RAMDISK=/mnt/mrd-fuzz  # /Volumes/mrd-fuzz on macOS
+mkdir -p "$RAMDISK/out"
+CARGO_TARGET_DIR="$RAMDISK/target" cargo afl build --release --manifest-path fuzz/Cargo.toml -p dash-pow-fuzz --bin <target>
+AFL_AUTORESUME=1 cargo afl fuzz -i fuzz/pow/corpora/<target> -o "$RAMDISK/out/<target>" -x fuzz/dicts/byte_patterns.dict -- "$RAMDISK/target/release/<target>"
+python3 contrib/reduce_corpora.py --corpus fuzz/pow/corpora/<target> --output "$RAMDISK/out/<target>" --binary "$RAMDISK/target/release/<target>"
+```
+
+For portable baseline fuzzing, build in a separate target dir with `--features dash-pow/portable` and baseline
+`RUSTFLAGS` (`-C target-cpu=x86-64` on x86_64, `-C target-cpu=generic` on aarch64).
+
+## Bazel and C FFI
+
+Bazel is used for reproducible C FFI builds and cross-compiled library artifacts.
+
+| Command | Purpose |
+| --- | --- |
+| `bazel build //...` | Build every Bazel target |
+| `bazel build //pkgs/pow/ffi/...` | Build `dash-pow` static and shared C libraries |
+| `bazel test //pkgs/pow/ffi/c/...` | Run the C and C++ tests of the `dash-pow` bindings |
+| `bazel run -c opt //pkgs/pow/ffi/c:install -- --destdir=<prefix>` | Install headers, libraries and pkg-config files into `<prefix>` |

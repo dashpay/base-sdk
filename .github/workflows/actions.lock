@@ -12,33 +12,27 @@ workflows:
     '.github/workflows/build_corpora.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
         - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
+        - 'taiki-e/install-action@v2'
     '.github/workflows/build_cross.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
         - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
     '.github/workflows/build_msrv.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'codecov/codecov-action@v7'
-        - 'determinatesystems/nix-installer-action@v23'
         - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
+        - 'taiki-e/install-action@v2'
     '.github/workflows/build_stable.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
         - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
         - 'taiki-e/install-action@v2'
     '.github/workflows/ffi_c.yml':
@@ -46,16 +40,14 @@ workflows:
         - 'actions/checkout@v7'
         - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
-        - 'taiki-e/install-action@v2'
     '.github/workflows/pages.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'actions/deploy-pages@v5'
         - 'actions/upload-pages-artifact@v5'
-        - 'determinatesystems/nix-installer-action@v23'
         - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
         - 'runs-on/cache@v5.0.7'
+        - 'taiki-e/install-action@v2'
     '.github/workflows/pkg_bells.yml': []
     '.github/workflows/pkg_num.yml': []
     '.github/workflows/pkg_p2p_core.yml': []
@@ -117,11 +109,6 @@ dependencies:
         repo_id: 200299178
         uses:
             - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
-    'determinatesystems/nix-installer-action@v23':
-        ref: 'v23'
-        commit: 'sha1-3138316df39ed29be04236d7ffc686fa525866aa'
-        owner_id: 80991770
-        repo_id: 588678074
     'dorny/paths-filter@v4':
         ref: 'v4'
         commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
@@ -132,11 +119,6 @@ dependencies:
         commit: 'sha1-ceedf095f4ec1a097402bc6bd80831f2e1a6fde6'
         owner_id: 330458550
         repo_id: 506133999
-    'mic92/niks3-action@v1':
-        ref: 'v1'
-        commit: 'sha1-01820a2b97ac01531ad9fb859db94af63ffcbd83'
-        owner_id: 96200
-        repo_id: 1234569622
     'runs-on/cache@v5.0.7':
         ref: 'v5.0.7'
         commit: 'sha1-88d90644011a3a9957fd141a106f5a94f9794203'

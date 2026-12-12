@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-action.json
+
+name: Set up Doxygen
+description: Installs the pinned Doxygen release and caches it across runs
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Doxygen archive
+      id: doxygen
+      shell: bash
+      run: |
+        version="1.16.1"
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64)
+            sha256="a56f885d37e3aae08a99f638d17bbb381224c03a878d9e2dda4f9fa4baf1d8bd"
+            ;;
+          *)
+            echo "::error::unsupported runner ${RUNNER_OS}-${RUNNER_ARCH} for setup_doxygen"
+            exit 1
+            ;;
+        esac
+        dir="${HOME}/.cache/doxygen/${version}"
+        {
+          echo "version=${version}"
+          echo "tag=Release_${version//./_}"
+          echo "sha256=${sha256}"
+          echo "dir=${dir}"
+        } >> "${GITHUB_OUTPUT}"
+
+    - name: Cache Doxygen
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.doxygen.outputs.dir }}
+        key: doxygen-${{ runner.os }}-${{ runner.arch }}-${{ steps.doxygen.outputs.version }}
+
+    - name: Download Doxygen
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.doxygen.outputs.version }}
+        TAG: ${{ steps.doxygen.outputs.tag }}
+        SHA256: ${{ steps.doxygen.outputs.sha256 }}
+        DIR: ${{ steps.doxygen.outputs.dir }}
+      run: |
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "${tmp}"' EXIT
+        url="https://github.com/doxygen/doxygen/releases/download/${TAG}/doxygen-${VERSION}.linux.bin.tar.gz"
+        curl -fsSL -o "${tmp}/doxygen.tar.gz" "${url}"
+        echo "${SHA256}  ${tmp}/doxygen.tar.gz" | sha256sum -c -
+        mkdir -p "${DIR}"
+        tar -xzf "${tmp}/doxygen.tar.gz" --strip-components=1 -C "${DIR}"
+
+    - name: Add Doxygen to PATH
+      shell: bash
+      env:
+        DIR: ${{ steps.doxygen.outputs.dir }}
+      run: |
+        test -x "${DIR}/bin/doxygen"
+        echo "${DIR}/bin" >> "${GITHUB_PATH}"
