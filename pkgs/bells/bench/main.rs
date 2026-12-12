@@ -17,7 +17,6 @@ use bells::{Bls24Params, G1, G2};
 use dash_dev::rng::SeededRng;
 use divan::{black_box, Bencher};
 use ff::Field;
-use group::Group;
 
 /// An element of the base field that depends on `seed` alone.
 fn fp<P: Bls24Params>(seed: u8) -> P::Fp {
@@ -365,7 +364,7 @@ where
 /// Recovery from `n` signature shares at ids of full width.
 fn recover<P: Bls24Params>(bencher: Bencher, n: usize)
 where
-  G1<P>: Group<Scalar = P::Fr>,
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
 {
   let point = hash_to_g1::<P>(b"bench", P::SIG_DST);
   let shares: Vec<(P::Fr, Signature<P>)> = (1..=n as u64)
@@ -381,7 +380,7 @@ where
 /// The key share of an id of full width from `n` coefficients.
 fn derive_share<P: Bls24Params>(bencher: Bencher, n: usize)
 where
-  G2<P>: Group<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
 {
   let pks: Vec<PublicKey<P>> = (0..n).map(|seed| key(seed).public_key()).collect();
   let pks: Vec<&PublicKey<P>> = pks.iter().collect();

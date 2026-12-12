@@ -12,9 +12,7 @@ use crate::group::{G1, G2};
 use crate::pairing::G2Prepared;
 use crate::params::Bls24Params;
 use crate::prelude::*;
-use crate::util::threshold;
-
-use group::Group;
+use crate::util::{threshold, MultiScalarMul};
 
 /// CoreSign under `dst`.
 ///
@@ -180,7 +178,7 @@ impl<P: Bls24Params> Signature<P> {
   /// `DuplicateShareId` for two shares of one id.
   pub fn recover(shares: &[(P::Fr, Self)]) -> Result<Self, Error>
   where
-    G1<P>: Group<Scalar = P::Fr>,
+    G1<P>: MultiScalarMul<Scalar = P::Fr>,
   {
     if shares.len() < 2 {
       return Err(Error::InsufficientShares);
@@ -190,7 +188,7 @@ impl<P: Bls24Params> Signature<P> {
     }
     let ids: Vec<P::Fr> = shares.iter().map(|(id, _)| *id).collect();
     let points: Vec<G1<P>> = shares.iter().map(|(_, sig)| sig.0).collect();
-    let recovered = threshold::interpolate(&ids, &points)?;
+    let recovered = threshold::interpolate_vartime(&ids, &points)?;
     if recovered.is_infinity() {
       return Err(Error::PointAtInfinity);
     }
@@ -215,7 +213,7 @@ impl<P: Bls24Params> PublicKey<P> {
   /// `ZeroShareId` for the id zero.
   pub fn derive_share(master_pks: &[&Self], id: &P::Fr) -> Result<Self, Error>
   where
-    G2<P>: Group<Scalar = P::Fr>,
+    G2<P>: MultiScalarMul<Scalar = P::Fr>,
   {
     if master_pks.len() < 2 {
       return Err(Error::InsufficientShares);
@@ -225,7 +223,7 @@ impl<P: Bls24Params> PublicKey<P> {
     }
     threshold::check_ids(core::slice::from_ref(id))?;
     let coefficients: Vec<G2<P>> = master_pks.iter().map(|pk| pk.0).collect();
-    let share = threshold::eval_poly(&coefficients, id);
+    let share = threshold::eval_poly_vartime(&coefficients, id);
     if share.is_infinity() {
       return Err(Error::PointAtInfinity);
     }
@@ -311,8 +309,8 @@ mod tests {
   /// of the constant coefficient from any `threshold` of them.
   fn assert_threshold_shares<P: Bls24Params>()
   where
-    G1<P>: Group<Scalar = P::Fr>,
-    G2<P>: Group<Scalar = P::Fr>,
+    G1<P>: MultiScalarMul<Scalar = P::Fr>,
+    G2<P>: MultiScalarMul<Scalar = P::Fr>,
   {
     let master: Vec<SecretKey<P>> = (1..=3).map(key::<P>).collect();
     let vvec: Vec<PublicKey<P>> = master.iter().map(SecretKey::public_key).collect();

@@ -6,7 +6,7 @@
 
 //! Weighted checks that verify many items at once.
 
-use super::threshold::{eval_poly, MultiScalarMul};
+use super::threshold::{eval_poly_vartime, MultiScalarMul};
 use crate::prelude::*;
 
 use ff::PrimeField;
@@ -229,7 +229,7 @@ where
   let mut holds = |indices: &[usize]| {
     if let [index] = indices {
       let (coefficients, share) = items[*index];
-      return eval_poly(coefficients, id) == share;
+      return eval_poly_vartime(coefficients, id) == share;
     }
     let weights = random_weights::<G::Scalar, R>(indices.len(), rng);
     // Longest polynomials first, so the items that have a coefficient lead.
@@ -244,7 +244,7 @@ where
     // second longest, take the cost of evaluating them and one product.
     let shared = items[order[1]].0.len();
     let tail = &items[order[0]].0[shared..];
-    let tail = (!tail.is_empty()).then(|| eval_poly(tail, id) * weights[0]);
+    let tail = (!tail.is_empty()).then(|| eval_poly_vartime(tail, id) * weights[0]);
     let coefficients: Vec<G> = (0..shared)
       .map(|k| {
         let count = order.partition_point(|index| items[*index].0.len() > k);
@@ -252,7 +252,7 @@ where
       })
       .chain(tail)
       .collect();
-    eval_poly(&coefficients, id) == sum(order.len(), &|index| items[index].1)
+    eval_poly_vartime(&coefficients, id) == sum(order.len(), &|index| items[index].1)
   };
   check_all(items.len(), &mut holds)
 }
@@ -358,8 +358,10 @@ mod tests {
     let polynomials: Vec<Vec<RistrettoPoint>> = (0..5u64)
       .map(|dealer| (1..=3 + dealer % 2).map(|k| g * Scalar::from(dealer * 7 + k)).collect())
       .collect();
-    let mut items: Vec<(&[RistrettoPoint], RistrettoPoint)> =
-      polynomials.iter().map(|p| (p.as_slice(), eval_poly(p, &id))).collect();
+    let mut items: Vec<(&[RistrettoPoint], RistrettoPoint)> = polynomials
+      .iter()
+      .map(|p| (p.as_slice(), eval_poly_vartime(p, &id)))
+      .collect();
     let mut expected = vec![true; items.len()];
     for (index, fault) in faults {
       let shift = g * Scalar::from(fault.unsigned_abs());
@@ -369,13 +371,15 @@ mod tests {
     assert_eq!(verify_shares(&id, &items, &mut SeededRng(3)), expected);
   }
 
-  /// An honest batch takes one weighted check, whose sums hold the
-  /// coefficients that polynomials share and each share once.
+  /// An honest batch takes one weighted check. Its sums hold the points that
+  /// one polynomial alone has, each coefficient that polynomials share, the
+  /// sums at the id and each share once. A constant takes no sum.
   #[rstest]
-  #[case::even([2, 2, 2, 2], &[4, 4, 4])]
-  #[case::uneven([3, 4, 2, 4], &[4, 4, 3, 2, 4])]
-  #[case::one_long([3, 40, 2, 3], &[4, 4, 3, 4])]
-  #[case::one_long_over_empty([0, 40, 0, 0], &[4])]
+  #[case::even([2, 2, 2, 2], &[4, 4, 2, 4])]
+  #[case::uneven([3, 4, 2, 4], &[4, 4, 3, 2, 4, 4])]
+  #[case::one_long([3, 40, 2, 3], &[37, 4, 4, 3, 4, 4])]
+  #[case::one_longer_by_one([3, 4, 2, 3], &[4, 4, 3, 4, 4])]
+  #[case::one_long_over_empty([0, 40, 0, 0], &[40, 4])]
   fn honest_shares_take_one_check(#[case] lengths: [u64; 4], #[case] expected: &[usize]) {
     let id = Scalar::from(11u64);
     let polynomials = lengths.map(|len| -> Vec<RistrettoPoint> {
@@ -383,8 +387,10 @@ mod tests {
         .map(|k| RistrettoPoint::generator() * Scalar::from(k))
         .collect()
     });
-    let items: Vec<(&[RistrettoPoint], RistrettoPoint)> =
-      polynomials.iter().map(|p| (p.as_slice(), eval_poly(p, &id))).collect();
+    let items: Vec<(&[RistrettoPoint], RistrettoPoint)> = polynomials
+      .iter()
+      .map(|p| (p.as_slice(), eval_poly_vartime(p, &id)))
+      .collect();
     SUMS.take();
     assert_eq!(verify_shares(&id, &items, &mut SeededRng(3)), [true; 4]);
     assert_eq!(SUMS.take(), expected);

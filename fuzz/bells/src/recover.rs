@@ -9,7 +9,7 @@
 use crate::common::signature;
 
 use bells::scheme::Signature;
-use bells::util::threshold;
+use bells::util::{threshold, MultiScalarMul};
 use bells::{Bls24Params, Error, G1};
 use ff::Field;
 use group::Group;
@@ -22,7 +22,7 @@ const SHARES: usize = 8;
 /// zero ids.
 pub fn recover<P: Bls24Params>(data: &[u8])
 where
-  G1<P>: Group<Scalar = P::Fr>,
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
 {
   let (ids, multiples): (Vec<P::Fr>, Vec<P::Fr>) = data
     .chunks_exact(2)

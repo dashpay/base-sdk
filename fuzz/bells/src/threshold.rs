@@ -9,7 +9,7 @@
 use crate::common::{public_key, refused, secret_key, signature};
 
 use bells::scheme::{PublicKey, Signature};
-use bells::util::threshold;
+use bells::util::{threshold, MultiScalarMul};
 use bells::{Bls24Params, Error, G1, G2};
 use ff::{Field, PrimeField};
 use group::Group;
@@ -32,8 +32,8 @@ const NEGATIVE: u32 = 1 << 31;
 /// subset recover the signature of its constant coefficient.
 pub fn threshold<P: Bls24Params>(data: &[u8])
 where
-  G1<P>: Group<Scalar = P::Fr>,
-  G2<P>: Group<Scalar = P::Fr>,
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
 {
   let Some((&header, rest)) = data.split_first() else {
     return;
@@ -54,15 +54,16 @@ where
   let values: Vec<P::Fr> = ids.iter().map(|id| evaluate(&coefficients, id)).collect();
 
   assert_eq!(threshold::eval_poly_scalar(&[], &P::Fr::ONE), P::Fr::ZERO);
-  assert_eq!(threshold::eval_poly::<G2<P>>(&[], &P::Fr::ONE), G2::<P>::identity());
+  for eval_poly in [threshold::eval_poly::<G2<P>>, threshold::eval_poly_vartime] {
+    assert_eq!(eval_poly(&[], &P::Fr::ONE), G2::<P>::identity());
+  }
   assert_eq!(
     threshold::interpolate_scalar(&ids, &values[1..]).map_err(Error::from),
     Err(Error::CountMismatch)
   );
-  assert_eq!(
-    threshold::interpolate::<G1<P>>(&ids, &[]).map_err(Error::from),
-    Err(Error::CountMismatch)
-  );
+  for interpolate in [threshold::interpolate::<G1<P>>, threshold::interpolate_vartime] {
+    assert_eq!(interpolate(&ids, &[]).map_err(Error::from), Err(Error::CountMismatch));
+  }
 
   let vvec: Vec<PublicKey<P>> = coefficients
     .iter()
