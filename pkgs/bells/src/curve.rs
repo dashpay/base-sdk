@@ -11,7 +11,6 @@ use crate::field::{Element, SignedField};
 use crate::macros::impl_coefficient_ops;
 use crate::params::{naf, Repr, ScalarField};
 
-use ff::PrimeField;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
 
@@ -40,6 +39,12 @@ pub trait CurveSpec: 'static + Copy + Debug + Default + Eq + core::hash::Hash + 
   /// Whether a point of the curve is in the group of order `r`. Its input is
   /// public.
   fn is_torsion_free(point: &Projective<Self>) -> bool;
+
+  /// Returns `[|x0|^i] point` for `i` from 0 to 3, for a point of the group.
+  fn seed_multiples(point: &Projective<Self>) -> [Projective<Self>; 4];
+
+  /// Returns `[x0^4] point` by a map of the curve, for a point of the group.
+  fn mul_by_seed_fourth(point: &Projective<Self>) -> Projective<Self>;
 }
 
 /// The arithmetic and encoding of the points of `C`.
@@ -158,25 +163,57 @@ impl<C: CurveSpec> Projective<C> {
     Self { x: x3, y: y3, z: z3 }
   }
 
-  /// Returns the point times a scalar that may be secret, in constant time.
-  pub(crate) fn mul_ct(&self, scalar: &C::Scalar) -> Self {
-    let mut table = [Self::IDENTITY; 16];
-    for i in 1..16 {
-      table[i] = table[i - 1].add(self);
+  /// Returns the sums of the subsets of `points`. The sum at an index takes
+  /// the points of the bits set in the index.
+  fn subset_sums(points: &[Self; 4]) -> [Self; 16] {
+    let mut sums = [Self::IDENTITY; 16];
+    for index in 1..16usize {
+      let point = &points[index.trailing_zeros() as usize];
+      let rest = index & (index - 1);
+      sums[index] = if rest == 0 { *point } else { sums[rest].add(point) };
     }
-    let mut repr = scalar.to_repr();
+    sums
+  }
+
+  /// Returns the entry of `table` at a secret `index`, in constant time.
+  fn select(table: &[Self; 16], index: u8) -> Self {
+    let mut entry = Self::IDENTITY;
+    for (i, candidate) in table.iter().enumerate() {
+      entry.conditional_assign(candidate, (i as u8).ct_eq(&index));
+    }
+    entry
+  }
+
+  /// Returns a point of the group times a scalar that may be secret, in
+  /// constant time.
+  ///
+  /// The point is in the group of order `r`, where the maps of the curve are
+  /// scalar multiples. [`Point`](crate::group::Point) holds only such points.
+  ///
+  /// # References
+  ///
+  /// - "Exponentiating in Pairing Groups", IACR ePrint 2013/458 <https://eprint.iacr.org/2013/458>
+  pub(crate) fn mul_ct(&self, scalar: &C::Scalar) -> Self {
+    // The scalar is `d0 + d1 |x0| + ... + d7 |x0|^7`. The maps of the curve
+    // give `[|x0|^i] point`, so the eight digits share the doublings of one.
+    let low = Self::subset_sums(&C::seed_multiples(self));
+    let mut high = low;
+    for sum in &mut high {
+      *sum = C::mul_by_seed_fourth(sum);
+    }
+    let mut digits = scalar.seed_digits();
     let mut product = Self::IDENTITY;
-    for byte in repr.as_ref() {
-      for nibble in [byte >> 4, byte & 0x0f] {
-        product = product.double().double().double().double();
-        let mut entry = Self::IDENTITY;
-        for (i, candidate) in table.iter().enumerate() {
-          entry.conditional_assign(candidate, (i as u8).ct_eq(&nibble));
-        }
-        product = product.add(&entry);
+    for bit in (0..u64::BITS - C::Scalar::DIGIT_BASE.leading_zeros()).rev() {
+      product = product.double();
+      for (table, digits) in [(&low, &digits[..4]), (&high, &digits[4..])] {
+        let index = digits
+          .iter()
+          .rev()
+          .fold(0, |index, digit| 2 * index + ((digit >> bit) & 1) as u8);
+        product = product.add(&Self::select(table, index));
       }
     }
-    repr.as_mut().zeroize();
+    digits.zeroize();
     product
   }
 
@@ -297,7 +334,7 @@ mod tests {
   use crate::tests::{increment, order_be, per_curve, sample_fp};
 
   use dash_dev::rng::SeededRng;
-  use ff::Field;
+  use ff::{Field, PrimeField};
 
   /// The complete formulas give a group law on points in and out of G1.
   fn assert_group_law<P: Bls24Params>() {
@@ -314,12 +351,16 @@ mod tests {
     assert!(bool::from(Projective::<G1Curve<P>>::IDENTITY.double().is_identity()));
     assert_eq!(p.mul_vartime(5), p.double().double().add(&p));
     assert_eq!(p.mul_vartime(-3), p.add(&p).add(&p).neg());
+    let in_group = G1Curve::<P>::clear_cofactor(&p);
     for k in [0u64, 1, 2, 15, 16, 17, 0x1234_5678_9abc_def1, P::SEED.unsigned_abs()] {
-      assert_eq!(p.mul_ct(&P::Fr::from(k)), p.mul_vartime(k as i64), "{k}");
+      assert_eq!(in_group.mul_ct(&P::Fr::from(k)), in_group.mul_vartime(k as i64), "{k}");
       assert_eq!(p.mul_vartime(-(k as i64)), p.mul_vartime(k as i64).neg(), "{k}");
     }
     let minus_one = -P::Fr::ONE;
-    assert_eq!(p.mul_ct(&minus_one), p.mul_vartime_be(minus_one.to_repr().as_ref()));
+    assert_eq!(
+      in_group.mul_ct(&minus_one),
+      in_group.mul_vartime_be(minus_one.to_repr().as_ref())
+    );
     let affine = p.affine().unwrap();
     assert_eq!(Projective::<G1Curve<P>>::from_affine(affine.x, affine.y), p);
     assert!(Projective::<G1Curve<P>>::IDENTITY.affine().is_none());

@@ -675,6 +675,10 @@ impl<P: Bls24Params, const L: usize, const N: usize> Fr<P, L, N> {
     hex
   };
 
+  /// `|x0|`, the divisor that takes the digits of a scalar.
+  const DIGIT_DIVISOR: NonZero<crypto_bigint::U64> =
+    NonZero::<crypto_bigint::U64>::new_unwrap(Uint::from_u64(P::SEED.unsigned_abs()));
+
   /// `r - 2`
   const INVERSE_EXPONENT: Uint<L> = Self::ORDER.wrapping_sub(&Uint::from_u64(2));
 
@@ -864,8 +868,26 @@ impl<P: Bls24Params, const L: usize, const N: usize> PrimeField for Fr<P, L, N> 
 }
 
 impl<P: Bls24Params, const L: usize, const N: usize> ScalarField for Fr<P, L, N> {
+  const DIGIT_BASE: u64 = P::SEED.unsigned_abs();
+
   fn from_be_bytes_reduced(bytes: &[u8]) -> Self {
     Self(reduce_be(bytes, N))
+  }
+
+  /// Eight digits hold a scalar, as `r` is below `x0^8`. The divisions take
+  /// time that depends on the public base alone.
+  fn seed_digits(&self) -> [u64; 8] {
+    let mut value = self.0.retrieve();
+    let mut digits = [0; 8];
+    for digit in &mut digits {
+      let (mut quotient, mut remainder) = value.div_rem_vartime(&Self::DIGIT_DIVISOR);
+      *digit = u64::from(remainder);
+      core::mem::swap(&mut value, &mut quotient);
+      quotient.zeroize();
+      remainder.zeroize();
+    }
+    value.zeroize();
+    digits
   }
 }
 

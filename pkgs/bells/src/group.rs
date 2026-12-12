@@ -8,7 +8,7 @@
 
 use crate::curve::{CurveSpec, PointOps, Projective};
 use crate::error::Error;
-use crate::field::Fr;
+use crate::field::{Element, Fr};
 use crate::params::{BaseField, Bls24Params, Twist};
 use crate::tower::Fp4;
 
@@ -50,12 +50,23 @@ impl<P: Bls24Params> CurveSpec for G1Curve<P> {
   /// Whether `x0^4 * point` is `(BETA * x, -y)`.
   fn is_torsion_free(point: &Projective<Self>) -> bool {
     let product = (0..4).fold(*point, |product, _| product.mul_vartime(P::SEED));
-    let image = Projective {
+    product == Self::mul_by_seed_fourth(point)
+  }
+
+  fn seed_multiples(point: &Projective<Self>) -> [Projective<Self>; 4] {
+    let mut multiples = [*point; 4];
+    for i in 1..4 {
+      multiples[i] = multiples[i - 1].mul_vartime(P::SEED.abs());
+    }
+    multiples
+  }
+
+  fn mul_by_seed_fourth(point: &Projective<Self>) -> Projective<Self> {
+    Projective {
       x: point.x * P::Fp::BETA,
       y: -point.y,
       z: point.z,
-    };
-    product == image
+    }
   }
 }
 
@@ -100,6 +111,25 @@ impl<P: Bls24Params> CurveSpec for G2Curve<P> {
   /// Whether `psi(point)` is `x0 * point`.
   fn is_torsion_free(point: &Projective<Self>) -> bool {
     Self::psi(point) == point.mul_vartime(P::SEED)
+  }
+
+  fn seed_multiples(point: &Projective<Self>) -> [Projective<Self>; 4] {
+    let mut multiples = [*point; 4];
+    for i in 1..4 {
+      let image = Self::psi(&multiples[i - 1]);
+      multiples[i] = if P::SEED < 0 { image.neg() } else { image };
+    }
+    multiples
+  }
+
+  /// The map `(x, y) -> (BETA * x, y)` is `-x0^4` on G1 and its inverse `x0^8`
+  /// on G2, so `(BETA^2 * x, y)` is `x0^16 = -x0^4` on G2.
+  fn mul_by_seed_fourth(point: &Projective<Self>) -> Projective<Self> {
+    Projective {
+      x: point.x.mul_by_fp(-(P::Fp::BETA + P::Fp::ONE)),
+      y: -point.y,
+      z: point.z,
+    }
   }
 }
 
@@ -338,6 +368,8 @@ mod tests {
     }
     let g2 = G2Curve::<P>::GENERATOR;
     assert_eq!(G2Curve::<P>::psi(&g2), g2.mul_vartime(P::SEED));
+    let fourth = (0..4).fold(g2, |product, _| product.mul_vartime(P::SEED));
+    assert_eq!(G2Curve::<P>::mul_by_seed_fourth(&g2), fourth);
   }
 
   per_curve!(psi, assert_psi);

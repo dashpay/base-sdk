@@ -100,8 +100,15 @@ pub trait BaseField: SignedField {
 
 /// The scalar field of a curve.
 pub trait ScalarField: PrimeField<Repr: Zeroize> + Zeroize {
+  /// `|x0|`, the base of [`Self::seed_digits`].
+  const DIGIT_BASE: u64;
+
   /// Returns the number big-endian `bytes` are, modulo the group order.
   fn from_be_bytes_reduced(bytes: &[u8]) -> Self;
+
+  /// Returns the digits of the scalar in base `|x0|`, least significant first,
+  /// in constant time.
+  fn seed_digits(&self) -> [u64; 8];
 }
 
 /// A fixed-size byte encoding usable as an `ff` or `group` representation.
