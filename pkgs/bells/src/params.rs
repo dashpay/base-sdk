@@ -29,7 +29,8 @@ pub enum Twist {
   M,
 }
 
-/// The constants of the Shallue-van de Woestijne map to a curve.
+/// The constants of the Shallue-van de Woestijne map to a curve. `c1` to `c4`
+/// are those of the reference, and `c5` and `c6` serve the square roots.
 ///
 /// # References
 ///
@@ -46,6 +47,11 @@ pub struct Svdw<F> {
   pub(crate) c3: F,
   /// `-4 * g(Z) / (3 * Z^2)`
   pub(crate) c4: F,
+  /// `8 * c3 / (9 * Z^4)`, a root of `g(x3) / (g(x1) * g(x2))` over the sixth
+  /// power of `tv2 / tv1`.
+  pub(crate) c5: F,
+  /// `sqrt(g(Z))`, which exists as `c3` and a square root of `-3` do.
+  pub(crate) c6: F,
 }
 
 /// The base field of a curve, with the constants that follow from the seed,
@@ -110,6 +116,13 @@ pub trait BaseField: SignedField {
   /// negative. For a non-square, that product is the negative of the inverse
   /// of the root.
   fn inverse_sqrt_or_of_negative(&self) -> Self;
+
+  /// `is_square`, in constant time. Zero is a square.
+  ///
+  /// # References
+  ///
+  /// - Section 4, "Utility Functions", RFC 9380 <https://datatracker.ietf.org/doc/rfc9380>
+  fn is_square(&self) -> Choice;
 
   /// `sgn0`, whether the number is odd.
   ///

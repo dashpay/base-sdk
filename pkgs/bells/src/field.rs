@@ -474,11 +474,8 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
     let z = Self::monty(z);
     let (c1, c2) = (Self::g(z), z.div_by_2().neg());
     let three_z2 = z.square().mul(&Self::monty(3));
-    let c4 = c1
-      .double()
-      .double()
-      .neg()
-      .mul(&three_z2.invert().expect_copied("Z is nonzero"));
+    let inverse = three_z2.invert().expect_copied("Z is nonzero");
+    let c4 = c1.double().double().neg().mul(&inverse);
     // Criteria 1 to 3 ask that `1 / c4` is a nonzero square. As `-3` is a
     // square modulo `p`, `c1` is then a square, which meets criterion 4.
     if !matches!(c4.jacobi_symbol_vartime(), JacobiSymbol::One) {
@@ -490,12 +487,21 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
     } else {
       c3
     };
+    // `scaled` is `c3 / (9 * Z^4)` and `root`, `2 * BETA + 1`, squares to
+    // `-3`. As `c3` squares to `-3 * g(Z) * Z^2`, the root `c6` of `g(Z)` is
+    // `c3 / (Z * root)`, which is `-3 * Z^3 * root * scaled`.
+    let scaled = c3.mul(&inverse.square());
+    let root = <Self as BaseField>::BETA.0.double().add(&ConstMontyForm::ONE);
+    let c5 = scaled.mul(&Self::monty(8));
+    let c6 = scaled.mul(&root).mul(&z.square().mul(&z)).mul(&Self::monty(-3));
     Some(Svdw {
       z: Self(z),
       c1: Self(c1),
       c2: Self(c2),
       c3: Self(c3),
       c4: Self(c4),
+      c5: Self(c5),
+      c6: Self(c6),
     })
   }
 }
@@ -673,6 +679,12 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
   /// The power to `(p - 3) / 4`, timed by the public exponent alone.
   fn inverse_sqrt_or_of_negative(&self) -> Self {
     Self(monty::pow_vartime(&self.0, &Self::INVERSE_SQRT_EXPONENT))
+  }
+
+  /// The Jacobi symbol, which takes fewer steps than the power of a square
+  /// root.
+  fn is_square(&self) -> Choice {
+    !(self.0.jacobi_symbol() as i8).ct_eq(&-1)
   }
 
   fn is_odd(&self) -> Choice {
@@ -946,7 +958,9 @@ mod tests {
       let root = a.square().sqrt().unwrap();
       assert!(root == a || root == -a);
       assert!(bool::from((-a.square()).sqrt().is_none()));
+      assert!(bool::from(a.square().is_square()) && !bool::from((-a.square()).is_square()));
     }
+    assert!(bool::from(P::Fp::ZERO.is_square()));
     let a = sample_fp::<P>(1)[0];
     for base in [a.square(), -a.square()] {
       let lifted = Fp2::<P>::new(base, P::Fp::ZERO);
