@@ -10,6 +10,7 @@
 
 use bells::__private::{final_exponentiation, hash_to_g1, miller_loop, BaseField, Element, Fp24, Fp4};
 use bells::scheme::{PublicKey, SecretKey, Signature};
+use bells::util::MultiScalarMul;
 use bells::{Bls24Params, G1, G2};
 use divan::{black_box, Bencher};
 use ff::Field;
@@ -116,6 +117,16 @@ fn g2_mul<P: Bls24Params>(bencher: Bencher) {
   bencher.bench(|| black_box(point).times(black_box(&k)));
 }
 
+fn g1_mul_vartime<P: Bls24Params>(bencher: Bencher) {
+  let (point, k) = (pair::<P>().0, scalar::<P>(7));
+  bencher.bench(|| black_box(point).times_vartime(black_box(&k)));
+}
+
+fn g2_mul_vartime<P: Bls24Params>(bencher: Bencher) {
+  let (point, k) = (pair::<P>().1, scalar::<P>(7));
+  bencher.bench(|| black_box(point).times_vartime(black_box(&k)));
+}
+
 fn g1_decode<P: Bls24Params>(bencher: Bencher) {
   let bytes = pair::<P>().0.encode();
   bencher.bench(|| G1::<P>::decode(black_box(&bytes)));
@@ -210,17 +221,43 @@ where
   bencher.bench(|| PublicKey::derive_share(black_box(&pks), black_box(&id)));
 }
 
+/// Sums of `n` products of distinct points and scalars of full width.
+fn msm<P: Bls24Params, G: MultiScalarMul<Scalar = P::Fr>>(bencher: Bencher, step: G, n: usize) {
+  let points: Vec<G> = (0..n)
+    .scan(step, |point, _| Some(core::mem::replace(point, *point + step)))
+    .collect();
+  let scalars: Vec<P::Fr> = (0..n as u64).map(|index| scalar::<P>(index + 2)).collect();
+  bencher.bench(|| G::msm_vartime(black_box(&points), black_box(&scalars)));
+}
+
+/// Sums of products over G1.
+fn g1_msm<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  msm::<P, G1<P>>(bencher, pair::<P>().0, n);
+}
+
+/// Sums of products over G2.
+fn g2_msm<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  msm::<P, G2<P>>(bencher, pair::<P>().1, n);
+}
+
 /// Declares the benchmarks of the curve of `$params`.
 macro_rules! curve {
   ($params:ty) => {
     curve!(@plain $params: fp_mul fp_square fp_invert fp_sqrt fp24_mul fp24_square fp24_cyclotomic_square);
     curve!(@plain $params: fp4_mul fp4_square fp4_sum_of_two_products);
-    curve!(@plain $params: g1_mul g2_mul g1_decode g2_decode);
+    curve!(@plain $params: g1_mul g2_mul g1_mul_vartime g2_mul_vartime g1_decode g2_decode);
     curve!(@plain $params: hash miller final_exp pairing);
     curve!(@plain $params: public_key sign verify);
     curve!(@counted $params: [2, 4, 8] fp_sum_of_products);
     curve!(@sized $params: [1, 8, 64] aggregate_verify);
     curve!(@sized $params: [8, 64] fast_aggregate_verify recover derive_share);
+    curve!(@sized $params: [64, 240, 4096] g1_msm g2_msm);
   };
   (@plain $params:ty: $($name:ident)+) => {
     $(

@@ -12,6 +12,16 @@ use ff::{BatchInverter, Field, PrimeField};
 use group::Group;
 use zeroize::{Zeroize, Zeroizing};
 
+/// A group with a sum of products over public scalars.
+pub trait MultiScalarMul: Group {
+  /// Returns the sum of `points[i] * scalars[i]` over the indices both
+  /// slices hold, in variable time.
+  fn msm_vartime(points: &[Self], scalars: &[Self::Scalar]) -> Self {
+    let products = points.iter().zip(scalars).map(|(point, scalar)| *point * *scalar);
+    products.fold(Self::identity(), |sum, product| sum + product)
+  }
+}
+
 /// Errors of threshold shares and their ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum ThresholdError {

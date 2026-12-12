@@ -10,7 +10,9 @@ use crate::error::Error;
 use crate::field::{Element, SignedField};
 use crate::macros::impl_coefficient_ops;
 use crate::params::{naf, Repr, ScalarField};
+use crate::prelude::*;
 
+use crypto_bigint::U256;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
 
@@ -45,6 +47,34 @@ pub trait CurveSpec: 'static + Copy + Debug + Default + Eq + core::hash::Hash + 
 
   /// Returns `[x0^4] point` by a map of the curve, for a point of the group.
   fn mul_by_seed_fourth(point: &Projective<Self>) -> Projective<Self>;
+
+  /// The digits in base `|x0|` of a term of a sum of products. A term takes
+  /// one digit where [`Self::seed_multiples`] is a map of the curve, else
+  /// the four that [`Self::mul_by_seed_fourth`] spans.
+  const TERM_DIGITS: usize;
+}
+
+/// Returns the non-adjacent form of width 4 of `value`, least significant
+/// digit first. A digit is zero or odd and below 8 in magnitude.
+fn wnaf(mut value: U256) -> Vec<i8> {
+  let mut digits = Vec::new();
+  while value != U256::ZERO {
+    let low = (value.as_limbs()[0].0 & 15) as i8;
+    let digit = match low {
+      _ if low & 1 == 0 => 0,
+      9.. => low - 16,
+      _ => low,
+    };
+    let magnitude = U256::from_u8(digit.unsigned_abs());
+    value = if digit < 0 {
+      value.wrapping_add(&magnitude)
+    } else {
+      value.wrapping_sub(&magnitude)
+    };
+    digits.push(digit);
+    value = value.shr_vartime(1);
+  }
+  digits
 }
 
 /// The arithmetic and encoding of the points of `C`.
@@ -57,6 +87,13 @@ pub trait PointOps<C: CurveSpec> {
 
   /// Returns the point times a scalar that may be secret, in constant time.
   fn times(point: &Projective<C>, scalar: &C::Scalar) -> Projective<C>;
+
+  /// Returns the point times a public scalar, in variable time.
+  fn times_vartime(point: &Projective<C>, scalar: &C::Scalar) -> Projective<C>;
+
+  /// Returns the sum of `points[i] * scalars[i]` over public scalars, in
+  /// variable time.
+  fn msm_vartime(points: &[Projective<C>], scalars: &[C::Scalar]) -> Projective<C>;
 
   /// Reads a compressed point of the group or the point at infinity.
   ///
@@ -258,6 +295,83 @@ impl<C: CurveSpec> Projective<C> {
     }
   }
 
+  /// Returns the sum of the products of points of the group and public
+  /// scalars, in variable time.
+  ///
+  /// A scalar splits over the maps of the curve as [`Self::mul_ct`] splits
+  /// it, and the non-adjacent forms of all terms share their doublings.
+  pub(crate) fn msm_vartime<'a>(pairs: impl Iterator<Item = (Self, &'a C::Scalar)>) -> Self {
+    let base = U256::from_u64(C::Scalar::DIGIT_BASE);
+    let (mut points, mut values) = (Vec::new(), Vec::new());
+    for (point, scalar) in pairs.filter(|(point, _)| !bool::from(point.is_identity())) {
+      points.push(point);
+      values.extend(scalar.seed_digits().chunks(C::TERM_DIGITS).map(|part| {
+        part.iter().rev().fold(U256::ZERO, |sum, digit| {
+          sum.wrapping_mul(&base).wrapping_add(&U256::from_u64(*digit))
+        })
+      }));
+    }
+    let count = values.iter().filter(|value| **value != U256::ZERO).count();
+    let mut terms = Vec::with_capacity(count);
+    Self::for_each_term(&points, &values, |point, value| terms.push((point, value)));
+    Self::sum_by_tables(&terms)
+  }
+
+  /// Calls `f` with each term of the sum, a point under a map of the curve
+  /// and its nonzero value. Each point takes its values of `values` in turn.
+  fn for_each_term(points: &[Self], values: &[U256], mut f: impl FnMut(Self, U256)) {
+    for (point, values) in points.iter().zip(values.chunks(8 / C::TERM_DIGITS)) {
+      let multiples = if C::TERM_DIGITS == 1 {
+        C::seed_multiples(point)
+      } else {
+        [*point; 4]
+      };
+      for (index, value) in values.iter().enumerate() {
+        let power = index * C::TERM_DIGITS;
+        match power {
+          _ if *value == U256::ZERO => {}
+          0..4 => f(multiples[power], *value),
+          _ => f(C::mul_by_seed_fourth(&multiples[power - 4]), *value),
+        }
+      }
+    }
+  }
+
+  /// Returns the sum of the products of `terms`, by the non-adjacent forms
+  /// of width 4 over a table of the odd multiples of each point.
+  ///
+  /// # References
+  ///
+  /// - "Algorithms for Multi-exponentiation", Selected Areas in Cryptography 2001 <https://doi.org/10.1007/3-540-45537-X_13>
+  fn sum_by_tables(terms: &[(Self, U256)]) -> Self {
+    let terms: Vec<([Self; 4], Vec<i8>)> = terms
+      .iter()
+      .map(|(point, value)| {
+        let double = point.double();
+        let mut odd = [*point; 4];
+        for i in 1..4 {
+          odd[i] = odd[i - 1].add(&double);
+        }
+        (odd, wnaf(*value))
+      })
+      .collect();
+    let len = terms.iter().map(|(_, digits)| digits.len()).max().unwrap_or(0);
+    let mut sum = Self::IDENTITY;
+    for bit in (0..len).rev() {
+      sum = sum.double();
+      for (odd, digits) in &terms {
+        let digit = digits.get(bit).copied().unwrap_or(0);
+        let multiple = &odd[usize::from(digit.unsigned_abs() / 2)];
+        match digit {
+          0 => {}
+          1.. => sum = sum.add(multiple),
+          _ => sum = sum.add(&multiple.neg()),
+        }
+      }
+    }
+    sum
+  }
+
   /// Returns the point times a public number given as big-endian bytes.
   #[cfg(all(test, feature = "p509"))]
   pub(crate) fn mul_vartime_be(&self, scalar: &[u8]) -> Self {
@@ -330,7 +444,6 @@ mod tests {
   use crate::encoding::lift_x;
   use crate::group::{G1Curve, G2Curve};
   use crate::params::Bls24Params;
-  use crate::prelude::*;
   use crate::tests::{increment, order_be, per_curve, sample_fp};
 
   use dash_dev::rng::SeededRng;
@@ -387,6 +500,18 @@ mod tests {
       assert!(bool::from(
         point.mul_ct(&C::Scalar::from_be_bytes_reduced(order)).is_identity()
       ));
+
+      let short = C::Scalar::from(0x1234_5678_9abc_def1);
+      let scalars = [C::Scalar::ZERO, C::Scalar::ONE, -C::Scalar::ONE, a, b, short];
+      let points = [point, generator, point.double(), generator, Projective::IDENTITY, point];
+      let products = points.iter().zip(&scalars).map(|(point, k)| point.mul_ct(k));
+      let sum = products.fold(Projective::IDENTITY, |sum, product| sum.add(&product));
+      assert_eq!(Projective::msm_vartime(points.into_iter().zip(&scalars)), sum);
+      assert_eq!(
+        Projective::msm_vartime([(point, &short)].into_iter()),
+        point.mul_ct(&short)
+      );
+      assert!(bool::from(Projective::<C>::msm_vartime([].into_iter()).is_identity()));
       assert_eq!(point.mul_ct(&C::Scalar::from_be_bytes_reduced(&above)), point);
     }
     let order = order_be::<P>();
