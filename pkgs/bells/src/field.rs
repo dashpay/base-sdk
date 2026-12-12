@@ -493,6 +493,10 @@ impl<P: Bls24Params, const L: usize> Element for Fp<P, L> {
     CtOption::from(self.0.invert()).map(Self)
   }
 
+  fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {
+    Self::sum_of_products(&[(a, b), (c, d)], &[])
+  }
+
   fn square(&self) -> Self {
     Self(monty::square(&self.0))
   }

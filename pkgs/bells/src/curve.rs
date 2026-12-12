@@ -176,9 +176,9 @@ impl<C: CurveSpec> Projective<C> {
     let z3 = t1 + t2;
     let t1 = t1 - t2;
     let y3 = C::mul_by_3b(y3);
-    let x3 = t3 * t1 - t4 * y3;
-    let y3 = t1 * z3 + y3 * t0;
-    let z3 = z3 * t4 + t0 * t3;
+    let x3 = C::Base::sum_of_two_products(t3, t1, -t4, y3);
+    let y3 = C::Base::sum_of_two_products(t1, z3, y3, t0);
+    let z3 = C::Base::sum_of_two_products(z3, t4, t0, t3);
     Self { x: x3, y: y3, z: z3 }
   }
 
@@ -188,12 +188,10 @@ impl<C: CurveSpec> Projective<C> {
     let z3 = t0.double().double().double();
     let t1 = self.y * self.z;
     let t2 = C::mul_by_3b(self.z.square());
-    let x3 = t2 * z3;
     let y3 = t0 + t2;
+    let t0 = t0 - (t2.double() + t2);
+    let y3 = C::Base::sum_of_two_products(t2, z3, t0, y3);
     let z3 = t1 * z3;
-    let t2 = t2.double() + t2;
-    let t0 = t0 - t2;
-    let y3 = x3 + t0 * y3;
     let x3 = (t0 * (self.x * self.y)).double();
     Self { x: x3, y: y3, z: z3 }
   }
