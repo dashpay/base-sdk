@@ -299,7 +299,8 @@ impl<C: CurveSpec> Projective<C> {
   /// scalars, in variable time.
   ///
   /// A scalar splits over the maps of the curve as [`Self::mul_ct`] splits
-  /// it, and the non-adjacent forms of all terms share their doublings.
+  /// it. The terms share their doublings, by tables of each or by buckets of
+  /// all, whichever takes fewer additions.
   pub(crate) fn msm_vartime<'a>(pairs: impl Iterator<Item = (Self, &'a C::Scalar)>) -> Self {
     let base = U256::from_u64(C::Scalar::DIGIT_BASE);
     let (mut points, mut values) = (Vec::new(), Vec::new());
@@ -312,9 +313,21 @@ impl<C: CurveSpec> Projective<C> {
       }));
     }
     let count = values.iter().filter(|value| **value != U256::ZERO).count();
+    let bits = values.iter().map(U256::bit_width_vartime).max().unwrap_or(0) as usize;
     let mut terms = Vec::with_capacity(count);
     Self::for_each_term(&points, &values, |point, value| terms.push((point, value)));
-    Self::sum_by_tables(&terms)
+    let Some(window) = Self::window(count, bits) else {
+      return Self::sum_by_tables(&terms);
+    };
+    Self::sum_by_buckets(&terms, window)
+  }
+
+  /// Returns the window of the buckets for `count` terms of `bits` bits,
+  /// none where the tables take fewer additions.
+  fn window(count: usize, bits: usize) -> Option<u32> {
+    let by_buckets = |window: &u32| (bits + 1).div_ceil(*window as usize) * (count + (1 << window));
+    let window = (2..=12).min_by_key(by_buckets)?;
+    (by_buckets(&window) < count * (4 + bits / 5)).then_some(window)
   }
 
   /// Calls `f` with each term of the sum, a point under a map of the curve
@@ -367,6 +380,56 @@ impl<C: CurveSpec> Projective<C> {
           1.. => sum = sum.add(multiple),
           _ => sum = sum.add(&multiple.neg()),
         }
+      }
+    }
+    sum
+  }
+
+  /// Returns the sum of the products of `terms`, by signed digits of
+  /// `window` bits. The points of one digit gather in a bucket, and running
+  /// sums weigh the buckets.
+  ///
+  /// # References
+  ///
+  /// - `POINTS_MULT_PIPPENGER_IMPL` <https://github.com/supranational/blst/blob/54e6e556/src/multi_scalar.c#L322-L425>
+  fn sum_by_buckets(terms: &[(Self, U256)], window: u32) -> Self {
+    let half = 1i32 << (window - 1);
+    let bits = terms
+      .iter()
+      .map(|(_, value)| value.bit_width_vartime())
+      .max()
+      .unwrap_or(0) as usize;
+    // A digit lies in `(-2^(window - 1), 2^(window - 1)]`. The digits span one
+    // bit more than the largest value, which keeps the top digit in range.
+    let len = (bits + 1).div_ceil(window as usize);
+    if len == 0 {
+      return Self::IDENTITY;
+    }
+    let mut digits = vec![0i32; terms.len() * len];
+    for ((_, value), digits) in terms.iter().zip(digits.chunks_mut(len)) {
+      let (mut value, mut carry) = (*value, 0);
+      for digit in digits {
+        let low = (value.as_limbs()[0].0 & (2 * half as crypto_bigint::Word - 1)) as i32 + carry;
+        carry = i32::from(low > half);
+        *digit = low - 2 * half * carry;
+        value = value.shr_vartime(window);
+      }
+      debug_assert!(carry == 0 && value == U256::ZERO);
+    }
+    let mut sum = Self::IDENTITY;
+    for index in (0..len).rev() {
+      sum = (0..window).fold(sum, |sum, _| sum.double());
+      let mut buckets = vec![Self::IDENTITY; half as usize];
+      for ((point, _), digits) in terms.iter().zip(digits.chunks(len)) {
+        let digit = digits[index];
+        if let Some(bucket) = (digit.unsigned_abs() as usize).checked_sub(1) {
+          buckets[bucket] = buckets[bucket].add(&if digit < 0 { point.neg() } else { *point });
+        }
+      }
+      let mut running = Self::IDENTITY;
+      for bucket in buckets.iter().rev() {
+        running = running.add(bucket);
+        sum = sum.add(&running);
       }
     }
     sum
@@ -512,6 +575,18 @@ mod tests {
         point.mul_ct(&short)
       );
       assert!(bool::from(Projective::<C>::msm_vartime([].into_iter()).is_identity()));
+      let many: Vec<(Projective<C>, C::Scalar)> = (1..=40)
+        .map(|index| (point.mul_vartime(index), a + C::Scalar::from(index.unsigned_abs())))
+        .collect();
+      let sum = many
+        .iter()
+        .fold(Projective::IDENTITY, |sum, (point, k)| sum.add(&point.mul_ct(k)));
+      assert_eq!(Projective::msm_vartime(many.iter().map(|(point, k)| (*point, k))), sum);
+      let terms = [
+        (point, U256::from_u64(0xfedc_ba98)),
+        (generator, U256::MAX.shr_vartime(4)),
+      ];
+      assert_eq!(Projective::sum_by_buckets(&terms, 5), Projective::sum_by_tables(&terms));
       assert_eq!(point.mul_ct(&C::Scalar::from_be_bytes_reduced(&above)), point);
     }
     let order = order_be::<P>();
