@@ -10,8 +10,7 @@ use crate::curve::{CurveSpec, PointOps, Projective};
 use crate::error::Error;
 use crate::field::{Element, Fr};
 use crate::params::{BaseField, Bls24Params, Twist};
-use crate::prelude::*;
-use crate::tower::Fp4;
+use crate::tower::{Fp2, Fp4};
 use crate::util::MultiScalarMul;
 
 use ff::Field;
@@ -48,6 +47,10 @@ impl<P: Bls24Params> CurveSpec for G1Curve<P> {
 
   const B: P::Fp = P::Fp::B;
   const GENERATOR: Projective<Self> = Projective::from_affine(P::G1_GENERATOR[0], P::G1_GENERATOR[1]);
+
+  fn mul_by_3b(a: P::Fp) -> P::Fp {
+    a * (P::Fp::B.double() + P::Fp::B)
+  }
 
   /// Whether `x0^4 * point` is `(BETA * x, -y)`.
   fn is_torsion_free(point: &Projective<Self>) -> bool {
@@ -111,6 +114,13 @@ impl<P: Bls24Params> CurveSpec for G2Curve<P> {
     Fp4::from_coefficients(P::G2_GENERATOR[0]),
     Fp4::from_coefficients(P::G2_GENERATOR[1]),
   );
+
+  /// `3 b` of the twist is `v` times an element of `Fp2`, which spares the
+  /// product of `Fp4` a third.
+  fn mul_by_3b(a: Fp4<P>) -> Fp4<P> {
+    let [c0, c1] = P::Fp::TWIST_3B;
+    a.mul_by_base(Fp2::new(c0, c1)).mul_by_v()
+  }
 
   /// Whether `psi(point)` is `x0 * point`.
   fn is_torsion_free(point: &Projective<Self>) -> bool {
@@ -304,8 +314,7 @@ where
   P: Bls24Params,
 {
   fn msm_vartime(points: &[Self], scalars: &[Self::Scalar]) -> Self {
-    let points: Vec<_> = points.iter().map(|point| point.0).collect();
-    Self(C::Ops::msm_vartime(&points, scalars))
+    Self(C::Ops::msm_vartime(points.iter().map(|point| point.0).zip(scalars)))
   }
 }
 
@@ -368,6 +377,8 @@ mod tests {
       assert!(G1Curve::<P>::is_torsion_free(&cleared));
     }
     for point in sample_twist_points::<P>(3) {
+      let b = G2Curve::<P>::B;
+      assert_eq!(G2Curve::<P>::mul_by_3b(point.x), point.x * (b + b + b));
       assert!(bool::from(point.is_on_curve()));
       assert!(!bool::from(point.mul_vartime_be(&r).is_identity()));
       assert!(!G2Curve::<P>::is_torsion_free(&point));

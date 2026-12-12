@@ -59,6 +59,9 @@ pub trait BaseField: SignedField {
   /// `b` of the twist, as the coefficients of `(c0 + c1 u) + (c2 + c3 u) v`.
   const TWIST_B: [Self; 4];
 
+  /// `3 b` of the twist over `v`, as the coefficients of `c0 + c1 u`.
+  const TWIST_3B: [Self; 2];
+
   /// The cube root of unity for which `(BETA * x, y)` is `-x0^4` times
   /// `(x, y)` on G1.
   const BETA: Self;

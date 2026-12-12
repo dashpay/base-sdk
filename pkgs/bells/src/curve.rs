@@ -38,6 +38,9 @@ pub trait CurveSpec: 'static + Copy + Debug + Default + Eq + core::hash::Hash + 
   /// The generator of the group of order `r`.
   const GENERATOR: Projective<Self>;
 
+  /// Returns `3 b a`.
+  fn mul_by_3b(a: Self::Base) -> Self::Base;
+
   /// Whether a point of the curve is in the group of order `r`. Its input is
   /// public.
   fn is_torsion_free(point: &Projective<Self>) -> bool;
@@ -91,9 +94,9 @@ pub trait PointOps<C: CurveSpec> {
   /// Returns the point times a public scalar, in variable time.
   fn times_vartime(point: &Projective<C>, scalar: &C::Scalar) -> Projective<C>;
 
-  /// Returns the sum of `points[i] * scalars[i]` over public scalars, in
-  /// variable time.
-  fn msm_vartime(points: &[Projective<C>], scalars: &[C::Scalar]) -> Projective<C>;
+  /// Returns the sum of the products of the pairs of points and public
+  /// scalars, in variable time.
+  fn msm_vartime<'a>(pairs: impl Iterator<Item = (Projective<C>, &'a C::Scalar)>) -> Projective<C>;
 
   /// Reads a compressed point of the group or the point at infinity.
   ///
@@ -158,11 +161,6 @@ impl<C: CurveSpec> Projective<C> {
     Self { y: -self.y, ..*self }
   }
 
-  /// Returns `3 b a`.
-  fn mul_by_3b(a: C::Base) -> C::Base {
-    a * (C::B.double() + C::B)
-  }
-
   /// Returns the sum, by algorithm 7 of Renes, Costello and Batina, complete
   /// for pairs whose difference has an order other than 2.
   pub(crate) fn add(&self, rhs: &Self) -> Self {
@@ -174,10 +172,10 @@ impl<C: CurveSpec> Projective<C> {
     let x3 = (self.x + self.z) * (rhs.x + rhs.z);
     let y3 = x3 - (t0 + t2);
     let t0 = t0.double() + t0;
-    let t2 = Self::mul_by_3b(t2);
+    let t2 = C::mul_by_3b(t2);
     let z3 = t1 + t2;
     let t1 = t1 - t2;
-    let y3 = Self::mul_by_3b(y3);
+    let y3 = C::mul_by_3b(y3);
     let x3 = t3 * t1 - t4 * y3;
     let y3 = t1 * z3 + y3 * t0;
     let z3 = z3 * t4 + t0 * t3;
@@ -189,7 +187,7 @@ impl<C: CurveSpec> Projective<C> {
     let t0 = self.y.square();
     let z3 = t0.double().double().double();
     let t1 = self.y * self.z;
-    let t2 = Self::mul_by_3b(self.z.square());
+    let t2 = C::mul_by_3b(self.z.square());
     let x3 = t2 * z3;
     let y3 = t0 + t2;
     let z3 = t1 * z3;

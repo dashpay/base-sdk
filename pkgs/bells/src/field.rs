@@ -109,8 +109,8 @@ pub trait SignedField: Element {
   /// Bytes of an encoded element.
   const BYTES: usize;
 
-  /// `1 / 2`
-  const ONE_HALF: Self;
+  /// Returns half the element.
+  fn halve(&self) -> Self;
 
   /// `OS2FE` of [`Self::BYTES`] bytes, none when a coefficient is not below
   /// the modulus or the length is wrong.
@@ -224,7 +224,10 @@ where
   C::Base: SignedField,
 {
   const BYTES: usize = 2 * C::Base::BYTES;
-  const ONE_HALF: Self = Self::new(C::Base::ONE_HALF, C::Base::ZERO);
+
+  fn halve(&self) -> Self {
+    Self::new(self.c0.halve(), self.c1.halve())
+  }
 
   fn from_be_bytes(bytes: &[u8]) -> CtOption<Self> {
     let (high, low) = bytes.split_at(bytes.len() / 2);
@@ -250,14 +253,12 @@ where
         .map(|root| Self::new(C::Base::ZERO, root));
     }
     let s = self.norm().sqrt_vartime()?;
-    [(a0 + s) * C::Base::ONE_HALF, (a0 - s) * C::Base::ONE_HALF]
-      .into_iter()
-      .find_map(|candidate| {
-        let x = candidate.sqrt_vartime()?;
-        let inverse = Option::<C::Base>::from(x.double().invert())?;
-        let root = Self::new(x, a1 * inverse);
-        (root.square() == *self).then_some(root)
-      })
+    [(a0 + s).halve(), (a0 - s).halve()].into_iter().find_map(|candidate| {
+      let x = candidate.sqrt_vartime()?;
+      let inverse = Option::<C::Base>::from(x.double().invert())?;
+      let root = Self::new(x, a1 * inverse);
+      (root.square() == *self).then_some(root)
+    })
   }
 
   fn is_larger_than_negative(&self) -> Choice {
@@ -510,7 +511,10 @@ impl<P: Bls24Params, const L: usize> SignedField for Fp<P, L> {
     );
     bytes
   };
-  const ONE_HALF: Self = Self(ConstMontyForm::ONE.div_by_2());
+
+  fn halve(&self) -> Self {
+    Self(self.0.div_by_2())
+  }
 
   fn from_be_bytes(bytes: &[u8]) -> CtOption<Self> {
     if bytes.len() != Self::BYTES {
@@ -544,6 +548,11 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
       Twist::D => [Self::ZERO, Self::ZERO, half, Self(half.0.neg())],
       Twist::M => [Self::ZERO, Self::ZERO, Self::B, Self::ZERO],
     }
+  };
+
+  const TWIST_3B: [Self; 2] = {
+    let [_, _, c0, c1] = Self::TWIST_B;
+    [Self(c0.0.double().add(&c0.0)), Self(c1.0.double().add(&c1.0))]
   };
 
   /// `(t / f - 1) / 2`, for the trace `t = x0 + 1` and the `f` of
@@ -970,7 +979,7 @@ mod tests {
       let magnitude = small::<Params>(z.unsigned_abs());
       let z_fp = if z < 0 { -magnitude } else { magnitude };
       let (g_z, three_z2) = (g(z_fp), small::<Params>(3) * z_fp.square());
-      let c2 = -z_fp * F::ONE_HALF;
+      let c2 = (-z_fp).halve();
       let meets = Option::<F>::from(g_z.double().double().invert())
         .is_some_and(|inverse| is_square(-three_z2 * inverse) && (is_square(g_z) || is_square(g(c2))));
       let map = F::svdw(z);
@@ -987,7 +996,7 @@ mod tests {
   /// `sign_GF_p` and its extension by the highest coefficient that is not zero,
   /// draft-irtf-cfrg-pairing-friendly-curves-16, section 5.1.
   fn assert_signs<P: Bls24Params>() {
-    let half = P::Fp::ONE_HALF;
+    let half = P::Fp::ONE.halve();
     assert!(bool::from(half.is_larger_than_negative()));
     assert!(!bool::from((half - P::Fp::ONE).is_larger_than_negative()));
     assert!(!bool::from(P::Fp::ZERO.is_larger_than_negative()));
@@ -1024,7 +1033,7 @@ mod tests {
     assert_eq!(out, below);
 
     assert!(bool::from(P::Fp::ONE.is_odd()) && !bool::from((-P::Fp::ONE).is_odd()));
-    assert_eq!(small::<P>(2) * P::Fp::ONE_HALF, P::Fp::ONE);
+    assert_eq!(small::<P>(2).halve(), P::Fp::ONE);
   }
 
   per_curve!(base_field_bytes, assert_base_field_bytes);
@@ -1117,7 +1126,7 @@ mod tests {
   /// elements with and without zero coefficients.
   fn assert_square_roots_follow_euler<P: Bls24Params>() {
     let mut half = vec![0u8; P::Fp::BYTES];
-    (P::Fp::ONE_HALF - P::Fp::ONE).write_be_bytes(&mut half);
+    (P::Fp::ONE.halve() - P::Fp::ONE).write_be_bytes(&mut half);
     let half = be_words(&half);
     for (index, mut a) in sample_fp4::<P>(12).into_iter().enumerate() {
       match index % 4 {

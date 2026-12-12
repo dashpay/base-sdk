@@ -138,11 +138,15 @@ macro_rules! impl_curve_ops {
         $crate::curve::Projective::msm_vartime(::core::iter::once((*point, scalar)))
       }
 
-      fn msm_vartime(
-        points: &[$crate::curve::Projective<$curve>],
-        scalars: &[<$curve as $crate::curve::CurveSpec>::Scalar],
+      fn msm_vartime<'a>(
+        pairs: impl Iterator<
+          Item = (
+            $crate::curve::Projective<$curve>,
+            &'a <$curve as $crate::curve::CurveSpec>::Scalar,
+          ),
+        >,
       ) -> $crate::curve::Projective<$curve> {
-        $crate::curve::Projective::msm_vartime(points.iter().copied().zip(scalars))
+        $crate::curve::Projective::msm_vartime(pairs)
       }
 
       fn decode(
