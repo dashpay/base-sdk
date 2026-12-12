@@ -8,7 +8,7 @@
 
 use crate::field::{batch_invert_vartime, Element, Quadratic, QuadraticConfig};
 use crate::macros::impl_coefficient_ops;
-use crate::params::{BaseField, Bls24Params};
+use crate::params::{BaseField, Bls24Params, Twist};
 use crate::prelude::*;
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
@@ -171,14 +171,14 @@ impl<P: Bls24Params> Fp12<P> {
     Self::new(self.c2.mul_by_v(), self.c0, self.c1)
   }
 
-  /// Returns the product with `b0 + b1 * s`.
+  /// Returns the product with `b0 + b1 * s`, each coefficient a sum of two
+  /// products.
   pub(crate) fn mul_by_01(&self, b0: Fp4<P>, b1: Fp4<P>) -> Self {
-    let v0 = self.c0 * b0;
-    let v1 = self.c1 * b1;
-    let c0 = v0 + ((self.c1 + self.c2) * b1 - v1).mul_by_v();
-    let c1 = (self.c0 + self.c1) * (b0 + b1) - v0 - v1;
-    let c2 = (self.c0 + self.c2) * b0 - v0 + v1;
-    Self::new(c0, c1, c2)
+    Self::new(
+      Fp4::sum_of_two_products(self.c0, b0, self.c2.mul_by_v(), b1),
+      Fp4::sum_of_two_products(self.c0, b1, self.c1, b0),
+      Fp4::sum_of_two_products(self.c1, b1, self.c2, b0),
+    )
   }
 
   /// Returns the norm to `Fp4` and the coefficients of the norm over the
@@ -189,6 +189,11 @@ impl<P: Bls24Params> Fp12<P> {
     let t2 = self.c1.square() - self.c0 * self.c2;
     let norm = self.c0 * t0 + (self.c2 * t1 + self.c1 * t2).mul_by_v();
     (norm, [t0, t1, t2])
+  }
+
+  /// Returns the product with an element of `Fp4`.
+  pub(crate) fn mul_by_fp4(&self, factor: Fp4<P>) -> Self {
+    Self::new(self.c0 * factor, self.c1 * factor, self.c2 * factor)
   }
 }
 
@@ -343,12 +348,39 @@ impl<P: Bls24Params> Fp24<P> {
       .collect()
   }
 
-  /// Returns the product with `c0 + c1 * w + c2 * w^2 + c3 * w^3`.
-  pub(crate) fn mul_by_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
-    let low = self.c0.mul_by_01(c0, c2);
-    let high = self.c1.mul_by_01(c1, c3);
-    let cross = (self.c0 + self.c1).mul_by_01(c0 + c1, c2 + c3) - low - high;
-    Self::new(low + high.mul_by_s(), cross)
+  /// Returns the product with the line of a point of the twist `P::TWIST`,
+  /// `for_y + for_x w + constant w^3` of a D-type twist and
+  /// `constant + for_x w^2 + for_y w^3` of an M-type.
+  pub(crate) fn mul_by_line(&self, for_y: Fp4<P>, for_x: Fp4<P>, constant: Fp4<P>) -> Self {
+    self.mul_by_terms(P::TWIST, |half| half.mul_by_fp4(for_y), for_y + for_x, for_x, constant)
+  }
+
+  /// Returns the product with a line of [`Self::mul_by_line`] on `twist`.
+  /// `by_y` takes an element of `Fp12` to its product with the term `for_y`,
+  /// and `for_xy` is the sum of `for_x` with that term.
+  #[cfg_attr(not(debug_assertions), inline(always))]
+  fn mul_by_terms(
+    &self,
+    twist: Twist,
+    by_y: impl Fn(&Fp12<P>) -> Fp12<P>,
+    for_xy: Fp4<P>,
+    for_x: Fp4<P>,
+    constant: Fp4<P>,
+  ) -> Self {
+    let sum = self.c0 + self.c1;
+    let (low, high, cross) = match twist {
+      Twist::D => (
+        by_y(&self.c0),
+        self.c1.mul_by_01(for_x, constant),
+        sum.mul_by_01(for_xy, constant),
+      ),
+      Twist::M => (
+        self.c0.mul_by_01(constant, for_x),
+        by_y(&self.c1).mul_by_s(),
+        sum.mul_by_01(constant, for_xy),
+      ),
+    };
+    Self::new(low + high.mul_by_s(), cross - low - high)
   }
 }
 
@@ -433,8 +465,20 @@ mod tests {
     let fp24 = sample_fp24::<P>(4);
     for pair in fp24.chunks(2) {
       let (f, g) = (pair[0], pair[1]);
-      let line = Fp24::from_coefficients([a, b, c, g.c0.c0, zero, zero]);
-      assert_eq!(f.mul_by_line([a, b, c, g.c0.c0]), f * line);
+      // A curve takes one twist, so both are tested by name.
+      let by_y = |half: &Fp12<P>| half.mul_by_fp4(a);
+      let lines = [
+        (Twist::D, [a, b, zero, c, zero, zero]),
+        (Twist::M, [c, zero, b, a, zero, zero]),
+      ];
+      for (twist, line) in lines {
+        let product = f * Fp24::from_coefficients(line);
+        assert_eq!(f.mul_by_terms(twist, by_y, a + b, b, c), product);
+        if twist == P::TWIST {
+          assert_eq!(f.mul_by_line(a, b, c), product);
+        }
+      }
+      assert_eq!(f.c0.mul_by_fp4(a), f.c0 * Fp12::new(a, zero, zero));
       assert_eq!(Fp4::sum_of_two_products(a, b, c, g.c0.c0), a * b + c * g.c0.c0);
       assert_eq!(f.c0.mul_by_01(a, b), f.c0 * Fp12::new(a, b, zero));
       assert_eq!(f.c0.mul_by_s(), f.c0 * Fp12::new(zero, Fp4::ONE, zero));

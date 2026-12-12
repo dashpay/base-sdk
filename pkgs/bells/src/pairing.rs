@@ -9,7 +9,7 @@
 use crate::curve::{Affine, CurveSpec, Projective};
 use crate::field::{Element, SignedField};
 use crate::group::{G2Curve, G1, G2};
-use crate::params::{naf, Bls24Params, Twist};
+use crate::params::{naf, Bls24Params};
 use crate::prelude::*;
 use crate::tower::{Fp24, Fp4};
 
@@ -71,24 +71,15 @@ impl<P: Bls24Params> Projective<G2Curve<P>> {
   }
 }
 
-impl<P: Bls24Params> Line<P> {
-  /// The powers of `w` of the terms in `y`, in `x` and the constant. The line
-  /// of an M-type twist comes times `w^3`, which the final exponentiation
-  /// takes to one.
-  const POWERS: [usize; 3] = match P::TWIST {
-    Twist::D => [0, 1, 3],
-    Twist::M => [3, 2, 0],
-  };
-}
-
-/// Returns `f` times the line evaluated at the point of G1.
+/// Returns `f` times the line evaluated at the point of G1. The line of an
+/// M-type twist comes times `w^3`, which the final exponentiation takes to
+/// one.
 fn mul_by_line<P: Bls24Params>(f: Fp24<P>, line: &Line<P>, point: &Affine<P::Fp>) -> Fp24<P> {
-  let [for_y, for_x, constant] = Line::<P>::POWERS;
-  let mut coefficients = [Fp4::ZERO; 4];
-  coefficients[for_y] = line.for_y.mul_by_fp(point.y);
-  coefficients[for_x] = line.for_x.mul_by_fp(point.x);
-  coefficients[constant] = line.constant;
-  f.mul_by_line(coefficients)
+  f.mul_by_line(
+    line.for_y.mul_by_fp(point.y),
+    line.for_x.mul_by_fp(point.x),
+    line.constant,
+  )
 }
 
 /// A pair of the loop, with its running point.
