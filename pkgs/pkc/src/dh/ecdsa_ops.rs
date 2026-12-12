@@ -7,7 +7,7 @@
 //! Static-static AES-256-CBC envelopes over secp256k1.
 
 use super::ecdsa_bytes::EcdsaShared;
-use crate::aes_cbc::{decrypt_pkcs7, encrypt_pkcs7, AES_BLOCK_LEN, AES_KEY_LEN};
+use crate::aes::{decrypt_cbcpkcs7, encrypt_cbcpkcs7, AES_BLOCK_LEN, AES_KEY_LEN};
 use crate::ecdsa::{EcdsaError, EcdsaPublicKey, EcdsaSecretKey};
 use crate::prelude::*;
 
@@ -49,7 +49,7 @@ impl EcdsaSecretKey {
   ) -> Vec<u8> {
     let key = sha256dh_key(&self.dh_exchange(peer_pk));
     let mut envelope = iv.to_vec();
-    envelope.extend_from_slice(&encrypt_pkcs7(&key, iv, plaintext)); // nosemgrep: codec-no-raw-extend
+    envelope.extend_from_slice(&encrypt_cbcpkcs7(&key, iv, plaintext)); // nosemgrep: codec-no-raw-extend
     envelope
   }
 
@@ -73,7 +73,7 @@ impl EcdsaSecretKey {
       .split_first_chunk::<AES_BLOCK_LEN>()
       .ok_or(EcdsaError::InvalidCiphertext)?;
     let key = sha256dh_key(&self.dh_exchange(peer_pk));
-    decrypt_pkcs7(&key, iv, ciphertext).ok_or(EcdsaError::InvalidCiphertext)
+    decrypt_cbcpkcs7(&key, iv, ciphertext).ok_or(EcdsaError::InvalidCiphertext)
   }
 }
 

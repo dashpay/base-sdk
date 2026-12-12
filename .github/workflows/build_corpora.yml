@@ -109,6 +109,9 @@ jobs:
       - name: Write the ACVP corpora
         run: pkgs/pkc/contrib/regen_acvp.py
 
+      - name: Write the HKE envelope corpus
+        run: pkgs/pkc/contrib/regen_hke.py
+
       - name: Show the build log
         if: failure()
         shell: bash

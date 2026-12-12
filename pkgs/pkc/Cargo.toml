@@ -32,6 +32,11 @@ bench = false
 aes = { version = "0.9", default-features = false, features = [
   "zeroize",
 ], optional = true }
+aes-gcm = { version = "0.11.1", default-features = false, features = [
+  "aes",
+  "alloc",
+  "zeroize",
+], optional = true }
 base58ck = { workspace = true, optional = true, features = ["alloc"] }
 bells = { version = "0.1.0-beta", path = "../bells", default-features = false, optional = true }
 bitcoin_hashes = { workspace = true, features = ["alloc"] }
@@ -50,6 +55,7 @@ group = { workspace = true, optional = true }
 hex-conservative = { workspace = true, features = [
   "alloc",
 ] }
+hkdf = { version = "0.13", default-features = false, optional = true }
 hybrid-array = { version = "0.4", default-features = false, features = [
   "extra-sizes",
 ], optional = true }
@@ -128,11 +134,19 @@ full = [
   "codec",
   "ecdsa",
   "eddsa",
+  "hke",
   "mldsa",
   "mlkem",
   "serde",
   "slhdsa",
   "std",
+]
+hke = [
+  "dep:aes-gcm",
+  "dep:hkdf",
+  "dep:sha2",
+  "ecdsa",
+  "mlkem",
 ]
 mldsa = [
   "dep:ml-dsa",

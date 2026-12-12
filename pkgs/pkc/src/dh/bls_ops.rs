@@ -8,7 +8,7 @@
 
 use super::bls_bytes::{BlsEsEnvelopeBytes, BlsEsMultiEnvelopeBytes};
 use super::bls_bytes::{BLS_IV_SEED_LEN, BLS_MAX_MULTI_RECIPIENTS};
-use crate::aes_cbc::AES_BLOCK_LEN;
+use crate::aes::AES_BLOCK_LEN;
 use crate::bls::{BlsError, BlsPkBytes, BlsPublicKey, BlsScheme, BlsSecretKey};
 use crate::prelude::*;
 

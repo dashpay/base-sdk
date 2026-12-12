@@ -47,6 +47,8 @@ mod common;
 mod ecdsa;
 #[cfg(feature = "eddsa")]
 mod eddsa;
+#[cfg(feature = "hke")]
+mod hke;
 #[cfg(feature = "mldsa")]
 mod mldsa;
 #[cfg(feature = "mlkem")]

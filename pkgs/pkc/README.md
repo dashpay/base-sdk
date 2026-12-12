@@ -27,8 +27,15 @@ The library additionally offers
 
 * Distinct byte bag and operative types to allow parsing _without_ pulling in crypto dependencies with native
   zeroization and constant-time comparison.
+  
 * A consensus-compatible wrapper around secp256k1 with support for DER (en/de)coding, recoverable signatures and
   Bitcoin-derived compression semantics.
+  
+* Hybrid key encapsulation
+  
+  | Construction | Encryption | Encapsulation |
+  | --- | --- | --- |
+  | secp256k1 + ML-KEM-768 | AES-256-GCM keyed by HKDF-SHA256 | ELIP-0222 |
 
 ## Usage
 
@@ -62,6 +69,7 @@ This crate is `#![no_std]` + `alloc` by default.
 | `ecdsa` | | Enables secp256k1 operations backed by [`rust-secp256k1`](https://docs.rs/secp256k1). Byte types are available without enabling this feature. |
 | `eddsa` | | Enables ed25519 operations backed by [`ed25519-dalek`](https://docs.rs/ed25519-dalek). Byte types are available without enabling this feature. |
 | `full` | | Enables all features and `std` support. |
+| `hke` | | Enables hybrid key encapsulation. Implies `ecdsa` and `mlkem`. Byte types are available without enabling this feature. |
 | `mldsa` | | Enables ML-DSA-65 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) signatures backed by [`ml-dsa`](https://docs.rs/ml-dsa). Byte types are available without enabling this feature. |
 | `mlkem` | | Enables ML-KEM-768 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) key encapsulation backed by [`ml-kem`](https://docs.rs/ml-kem). Byte types are available without enabling this feature. |
 | `portable` | | Disables optimizations that constrain CPU support for the target architecture. |

@@ -406,6 +406,99 @@ pub mod eddsa {
   }
 }
 
+#[cfg(feature = "hke")]
+pub mod hke {
+  /// A master secret the benchmarks run against.
+  pub const ALICE_DK: [u8; 32] = [0x11; 32];
+
+  lib_only! {
+    use crate::hke::{HkeDecapKey, HkeEncapKey};
+    use crate::prelude::*;
+
+    use dash_dev::{vec_from_hex, Corpus};
+    use rstest::fixture;
+    use serde::de::DeserializeOwned;
+    use serde::Deserialize;
+
+    /// An unrelated master secret, for tests that need two distinct keys.
+    pub const BOB_DK: [u8; 32] = [0x22; 32];
+
+    /// Reads one section of the ELIP-0222 vectors.
+    pub fn vectors<G: DeserializeOwned>(section: &str) -> Vec<Vector<G, Expected>> {
+      Corpus::open(env!("CARGO_MANIFEST_DIR"), "hke_elip0222").vectors(section)
+    }
+
+    /// `a || b` as bytes, the layout of an encapsulation key or a capsule.
+    pub fn concat(a: &str, b: &str) -> Vec<u8> {
+      [vec_from_hex(a), vec_from_hex(b)].concat()
+    }
+
+    #[fixture]
+    pub fn alice_dk() -> HkeDecapKey {
+      HkeDecapKey::from_bytes(&ALICE_DK).unwrap()
+    }
+
+    #[fixture]
+    pub fn alice_ek() -> HkeEncapKey {
+      alice_dk().encap_key()
+    }
+
+    #[fixture]
+    pub fn bob_dk() -> HkeDecapKey {
+      HkeDecapKey::from_bytes(&BOB_DK).unwrap()
+    }
+
+    /// An ELIP-0222 vector, its inputs and the values to compute unless it
+    /// must fail.
+    #[derive(Deserialize)]
+    pub struct Vector<G, E> {
+      pub comment: String,
+      pub given: G,
+      pub expected: Option<E>,
+    }
+
+    /// Inputs of key expansion and encapsulation.
+    #[derive(Deserialize)]
+    pub struct KeyGiven {
+      pub msk: String,
+      pub e: String,
+      pub m: String,
+    }
+
+    /// Inputs of encapsulation to a given key.
+    #[derive(Deserialize)]
+    pub struct EncapsGiven {
+      #[serde(rename = "B")]
+      pub b: String,
+      pub ek: String,
+      pub e: String,
+      pub m: String,
+    }
+
+    /// Inputs of decapsulation.
+    #[derive(Deserialize)]
+    pub struct DecapsGiven {
+      pub msk: String,
+      #[serde(rename = "E_bytes")]
+      pub e_bytes: String,
+      pub c: String,
+    }
+
+    /// The public key, capsule and shared secret a vector expects.
+    #[derive(Deserialize)]
+    pub struct Expected {
+      #[serde(rename = "B")]
+      pub b: Option<String>,
+      pub ek: Option<String>,
+      #[serde(rename = "E_bytes")]
+      pub e_bytes: Option<String>,
+      pub c: Option<String>,
+      #[serde(rename = "K")]
+      pub k: String,
+    }
+  }
+}
+
 #[cfg(feature = "mldsa")]
 pub mod mldsa {
   use hex_conservative::hex;
