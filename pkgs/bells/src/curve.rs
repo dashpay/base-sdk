@@ -125,6 +125,9 @@ pub struct Affine<F> {
 }
 
 impl<C: CurveSpec> Projective<C> {
+  /// The widest window of the buckets, which bounds their memory.
+  const MAX_WINDOW: u32 = 20;
+
   pub(crate) const IDENTITY: Self = Self {
     x: C::Base::ZERO,
     y: C::Base::ONE,
@@ -357,9 +360,15 @@ impl<C: CurveSpec> Projective<C> {
   /// Returns the window of the buckets for `count` terms of `bits` bits,
   /// none where the tables take fewer additions.
   fn window(count: usize, bits: usize) -> Option<u32> {
-    let by_buckets = |window: &u32| (bits + 1).div_ceil(*window as usize) * (count + (1 << window));
-    let window = (2..=12).min_by_key(by_buckets)?;
-    (by_buckets(&window) < count * (4 + bits / 5)).then_some(window)
+    let (count, bits) = (count as u64, bits as u64);
+    // Costs count quarters of a projective addition, by measurement. A window
+    // takes three per affine addition into a bucket, four per bucket to weigh
+    // them, and 320 for its inversions and for rounds too small for one.
+    let by_buckets = |window: &u32| bits.div_ceil(u64::from(*window)) * (3 * count + (4 << window) + 320);
+    let window = (2..=Self::MAX_WINDOW).min_by_key(by_buckets)?;
+    // An addition of the tables takes six. The top window of the buckets is
+    // sparse, so their cost counts only the windows that `bits` fill.
+    (by_buckets(&window) < 6 * count * (4 + bits / 5)).then_some(window)
   }
 
   /// Calls `f` with each term of the sum, a point under a map of the curve
@@ -894,10 +903,26 @@ mod tests {
 
   per_curve!(msm, assert_msm);
 
-  /// The buckets agree with the tables through doublings and opposite
-  /// points in affine rounds, and at windows whose rounds all finish in
-  /// projective coordinates, queue collisions over many rounds, or leave
-  /// most buckets empty.
+  /// Single products take the tables, and the window of the buckets widens
+  /// with the count of terms within its bound.
+  fn assert_window<P: Bls24Params>() {
+    fn check<C: CurveSpec>(bits: usize) {
+      assert_eq!(Projective::<C>::window(8 / C::TERM_DIGITS, bits), None);
+      let windows: Vec<u32> = [1 << 10, 1 << 14, 1 << 18, 1 << 22, 1 << 30]
+        .into_iter()
+        .map(|count| Projective::<C>::window(count, bits).unwrap())
+        .collect();
+      assert!(windows.is_sorted(), "{windows:?}");
+      assert!(windows.iter().all(|window| *window <= Projective::<C>::MAX_WINDOW));
+    }
+    let bits = 64 - P::SEED.unsigned_abs().leading_zeros() as usize;
+    check::<G1Curve<P>>(4 * bits);
+    check::<G2Curve<P>>(bits);
+  }
+
+  per_curve!(window, assert_window);
+
+  /// The buckets agree with the tables at the edge cases of their rounds.
   fn assert_buckets<P: Bls24Params>() {
     fn check<C: CurveSpec>(generator: Projective<C>) {
       let mut rng = SeededRng(9);
@@ -934,6 +959,9 @@ mod tests {
         })
         .collect();
       let ones: Vec<(Projective<C>, U256)> = points.iter().map(|point| (*point, U256::ONE)).collect();
+      // The windows and the terms of one cover rounds that all finish in
+      // projective coordinates, collisions queued over many rounds, and
+      // mostly empty buckets.
       for (terms, window) in [(&terms, 2), (&terms, 6), (&terms, 12), (&ones, 6)] {
         assert_eq!(
           Projective::sum_by_buckets(&affine(terms), window),
