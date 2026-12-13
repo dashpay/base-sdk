@@ -7,7 +7,7 @@
 //! Projective points of `y^2 = x^3 + b` and their group law.
 
 use crate::error::Error;
-use crate::field::{Element, SignedField};
+use crate::field::{batch_invert_vartime, Element, SignedField};
 use crate::macros::impl_coefficient_ops;
 use crate::params::{naf, Repr, ScalarField};
 use crate::prelude::*;
@@ -307,10 +307,11 @@ impl<C: CurveSpec> Projective<C> {
   /// Returns the sum of the products of points of the group and public
   /// scalars, in variable time.
   ///
-  /// A scalar splits over the maps of the curve as [`Self::mul_ct`] splits
-  /// it. The terms share their doublings, by tables of each or by buckets of
-  /// all, whichever takes fewer additions.
+  /// The points are in the group of order `r`, where the maps of the curve
+  /// are scalar multiples. [`Point`](crate::group::Point) holds only such
+  /// points.
   pub(crate) fn msm_vartime<'a>(pairs: impl Iterator<Item = (Self, &'a C::Scalar)>) -> Self {
+    // A scalar splits over the maps of the curve as `mul_ct` splits it.
     let base = U256::from_u64(C::Scalar::DIGIT_BASE);
     let (mut points, mut values) = (Vec::new(), Vec::new());
     for (point, scalar) in pairs.filter(|(point, _)| !bool::from(point.is_identity())) {
@@ -323,11 +324,33 @@ impl<C: CurveSpec> Projective<C> {
     }
     let count = values.iter().filter(|value| **value != U256::ZERO).count();
     let bits = values.iter().map(U256::bit_width_vartime).max().unwrap_or(0) as usize;
-    let mut terms = Vec::with_capacity(count);
-    Self::for_each_term(&points, &values, |point, value| terms.push((point, value)));
+    // The terms share their doublings, by tables of each or by buckets of all,
+    // whichever takes fewer additions.
     let Some(window) = Self::window(count, bits) else {
+      let mut terms = Vec::with_capacity(count);
+      Self::for_each_term(&points, &values, |point, value| terms.push((point, value)));
       return Self::sum_by_tables(&terms);
     };
+    let points: Vec<Self> = Self::batch_affine_vartime(&points)
+      .into_iter()
+      .map(|point| point.map_or(Self::IDENTITY, |point| Self::from_affine(point.x, point.y)))
+      .collect();
+    // The maps of the curve may scale `z`, and those terms share a second
+    // inversion.
+    let (mut terms, mut rest) = (Vec::with_capacity(count), Vec::new());
+    Self::for_each_term(&points, &values, |point, value| {
+      if point.z != C::Base::ONE {
+        rest.push((terms.len(), point));
+      }
+      terms.push((Affine { x: point.x, y: point.y }, value));
+    });
+    let projective: Vec<Self> = rest.iter().map(|(_, point)| *point).collect();
+    for ((index, _), point) in rest.iter().zip(Self::batch_affine_vartime(&projective)) {
+      match point {
+        Some(point) => terms[*index].0 = point,
+        None => terms[*index].1 = U256::ZERO,
+      }
+    }
     Self::sum_by_buckets(&terms, window)
   }
 
@@ -357,6 +380,33 @@ impl<C: CurveSpec> Projective<C> {
         }
       }
     }
+  }
+
+  /// Returns the coordinates of each point, none for the point at infinity,
+  /// with one inversion for all. A `z` of one leaves the coordinates as they
+  /// are.
+  fn batch_affine_vartime(points: &[Self]) -> Vec<Option<Affine<C::Base>>> {
+    let is_affine = |point: &Self| point.z == C::Base::ONE;
+    let mut affine: Vec<_> = points
+      .iter()
+      .map(|point| is_affine(point).then_some(Affine { x: point.x, y: point.y }))
+      .collect();
+    let mut inverses: Vec<C::Base> = points
+      .iter()
+      .filter(|point| !is_affine(point))
+      .map(|point| point.z)
+      .collect();
+    batch_invert_vartime(&mut inverses);
+    let rest = points.iter().zip(&mut affine).filter(|(point, _)| !is_affine(point));
+    for ((point, slot), inverse) in rest.zip(inverses) {
+      if !bool::from(point.z.is_zero()) {
+        *slot = Some(Affine {
+          x: point.x * inverse,
+          y: point.y * inverse,
+        });
+      }
+    }
+    affine
   }
 
   /// Returns the sum of the products of `terms`, by the non-adjacent forms
@@ -401,7 +451,7 @@ impl<C: CurveSpec> Projective<C> {
   /// # References
   ///
   /// - `POINTS_MULT_PIPPENGER_IMPL` <https://github.com/supranational/blst/blob/54e6e556/src/multi_scalar.c#L322-L425>
-  fn sum_by_buckets(terms: &[(Self, U256)], window: u32) -> Self {
+  fn sum_by_buckets(terms: &[(Affine<C::Base>, U256)], window: u32) -> Self {
     let half = 1i32 << (window - 1);
     let bits = terms
       .iter()
@@ -425,20 +475,21 @@ impl<C: CurveSpec> Projective<C> {
       }
       debug_assert!(carry == 0 && value == U256::ZERO);
     }
+    let mut buckets = Buckets::<C>::new(half as usize);
     let mut sum = Self::IDENTITY;
     for index in (0..len).rev() {
       sum = (0..window).fold(sum, |sum, _| sum.double());
-      let mut buckets = vec![Self::IDENTITY; half as usize];
-      for ((point, _), digits) in terms.iter().zip(digits.chunks(len)) {
-        let digit = digits[index];
-        if let Some(bucket) = (digit.unsigned_abs() as usize).checked_sub(1) {
-          buckets[bucket] = buckets[bucket].add(&if digit < 0 { point.neg() } else { *point });
-        }
-      }
+      let queue = digits
+        .chunks(len)
+        .enumerate()
+        .map(|(term, digits)| (term, digits[index]));
+      buckets.fill(terms, queue.filter(|(_, digit)| *digit != 0));
       let mut running = Self::IDENTITY;
-      for bucket in buckets.iter().rev() {
-        running = running.add(bucket);
-        sum = sum.add(&running);
+      for bucket in buckets.sums.iter().rev().skip_while(|bucket| bucket.is_none()) {
+        if let Some(point) = bucket {
+          running = running.add_vartime(&Self::from_affine(point.x, point.y));
+        }
+        sum = sum.add_vartime(&running);
       }
     }
     sum
@@ -477,6 +528,178 @@ impl<C: CurveSpec> Projective<C> {
           _ => product,
         }
       })
+  }
+}
+
+/// Buckets of affine points, filled in rounds of additions that share one
+/// inversion.
+///
+/// # References
+///
+/// - `batch_bucketed_add` <https://github.com/arkworks-rs/algebra/blob/96a6d751/ec/src/bucketed_add.rs#L33-L213>
+/// - `processChunkG1BatchAffine` <https://github.com/Consensys/gnark-crypto/blob/b7834396/ecc/bls24-317/multiexp_affine.go#L24-L231>
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct Buckets<C: CurveSpec> {
+  sums: Vec<Option<Affine<C::Base>>>,
+  starts: Vec<usize>,
+  ends: Vec<usize>,
+  order: Vec<(usize, i32)>,
+  active: Vec<usize>,
+  pending: Vec<(usize, i32, C::Base, C::Base)>,
+  denominators: Vec<C::Base>,
+}
+
+impl<C: CurveSpec> Buckets<C> {
+  /// The fewest additions of a round that pay for its inversion.
+  const MIN_ROUND: usize = 16;
+
+  fn new(len: usize) -> Self {
+    Self {
+      sums: vec![None; len],
+      starts: vec![0; len + 1],
+      ends: vec![0; len + 1],
+      order: Vec::new(),
+      active: Vec::new(),
+      pending: Vec::new(),
+      denominators: Vec::new(),
+    }
+  }
+
+  /// Returns the bucket of a nonzero digit.
+  fn bucket(digit: i32) -> usize {
+    digit.unsigned_abs() as usize - 1
+  }
+
+  /// Returns the point of a term, negated for a negative digit.
+  fn point(terms: &[(Affine<C::Base>, U256)], term: usize, digit: i32) -> Affine<C::Base> {
+    let point = terms[term].0;
+    if digit < 0 {
+      Affine {
+        x: point.x,
+        y: -point.y,
+      }
+    } else {
+      point
+    }
+  }
+
+  /// Returns the terms that a bucket holds.
+  fn queued(&self, bucket: usize) -> &[(usize, i32)] {
+    &self.order[self.starts[bucket]..self.starts[bucket + 1]]
+  }
+
+  /// Empties the buckets, then adds the point of each term of `queue` into
+  /// the bucket of its nonzero digit.
+  fn fill(&mut self, terms: &[(Affine<C::Base>, U256)], queue: impl Iterator<Item = (usize, i32)> + Clone) {
+    self.sums.fill(None);
+    self.starts.fill(0);
+    for (_, digit) in queue.clone() {
+      self.starts[Self::bucket(digit) + 1] += 1;
+    }
+    for bucket in 1..self.starts.len() {
+      self.starts[bucket] += self.starts[bucket - 1];
+    }
+    self.ends.copy_from_slice(&self.starts);
+    self.order.resize(self.starts[self.sums.len()], (0, 0));
+    for (term, digit) in queue {
+      let end = &mut self.ends[Self::bucket(digit)];
+      self.order[*end] = (term, digit);
+      *end += 1;
+    }
+    self.active.clear();
+    let starts = &self.starts;
+    self
+      .active
+      .extend((0..self.sums.len()).filter(|bucket| starts[bucket + 1] > starts[*bucket]));
+    for &bucket in &self.active {
+      let (term, digit) = self.order[self.starts[bucket]];
+      self.sums[bucket] = Some(Self::point(terms, term, digit));
+    }
+    // The points of a bucket queue in order, and the bucket takes one of them
+    // a round.
+    let mut round = 1;
+    self.active.retain(|bucket| starts[bucket + 1] - starts[*bucket] > 1);
+    while !self.active.is_empty() {
+      for &bucket in &self.active {
+        let (term, digit) = self.order[self.starts[bucket] + round];
+        let q = Self::point(terms, term, digit);
+        // Points of the group of order `r` meet `P = Q` and `P = -Q` alone
+        // among the exceptions of the chord. The rounds branch on both, and
+        // `Projective::add_vartime` covers the rest.
+        let (numerator, denominator) = match self.sums[bucket] {
+          None => {
+            self.sums[bucket] = Some(q);
+            continue;
+          }
+          Some(p) if p.x != q.x => (q.y - p.y, q.x - p.x),
+          Some(p) if p.y == q.y && !bool::from(p.y.is_zero()) => {
+            let square = p.x.square();
+            (square.double() + square, p.y.double())
+          }
+          Some(_) => {
+            self.sums[bucket] = None;
+            continue;
+          }
+        };
+        self.pending.push((term, digit, q.x, numerator));
+        self.denominators.push(denominator);
+      }
+      round += 1;
+      let starts = &self.starts;
+      self
+        .active
+        .retain(|bucket| starts[bucket + 1] - starts[*bucket] > round);
+      // A round too small to pay for its inversion ends the filling in
+      // projective coordinates.
+      if self.pending.len() < Self::MIN_ROUND && !self.active.is_empty() {
+        self.finish(terms, round);
+        return;
+      }
+      batch_invert_vartime(&mut self.denominators);
+      for ((_, digit, x, numerator), inverse) in self.pending.drain(..).zip(self.denominators.drain(..)) {
+        if let Some(p) = &mut self.sums[Self::bucket(digit)] {
+          let slope = numerator * inverse;
+          let x = slope.square() - p.x - x;
+          *p = Affine {
+            x,
+            y: slope * (p.x - x) - p.y,
+          };
+        }
+      }
+    }
+  }
+
+  /// Adds the points of the pending terms and of the terms from `round` on
+  /// in projective coordinates, bucket by bucket, then returns the sums to
+  /// affine.
+  fn finish(&mut self, terms: &[(Affine<C::Base>, U256)], round: usize) {
+    let mut rest: Vec<(usize, i32)> = self
+      .pending
+      .drain(..)
+      .map(|(term, digit, _, _)| (term, digit))
+      .collect();
+    self.denominators.clear();
+    for &bucket in &self.active {
+      rest.extend_from_slice(&self.queued(bucket)[round..]);
+    }
+    rest.sort_by_key(|(_, digit)| digit.unsigned_abs());
+    let mut sums: Vec<(usize, Projective<C>)> = Vec::new();
+    for (term, digit) in rest {
+      let bucket = Self::bucket(digit);
+      let q = Self::point(terms, term, digit);
+      let q = Projective::from_affine(q.x, q.y);
+      match sums.last_mut() {
+        Some((last, sum)) if *last == bucket => *sum = sum.add_vartime(&q),
+        _ => {
+          let start = self.sums[bucket].map_or(Projective::IDENTITY, |p| Projective::from_affine(p.x, p.y));
+          sums.push((bucket, start.add_vartime(&q)));
+        }
+      }
+    }
+    let points: Vec<Projective<C>> = sums.iter().map(|(_, sum)| *sum).collect();
+    for ((bucket, _), point) in sums.iter().zip(Projective::batch_affine_vartime(&points)) {
+      self.sums[*bucket] = point;
+    }
   }
 }
 
@@ -520,6 +743,7 @@ mod tests {
 
   use dash_dev::rng::SeededRng;
   use ff::{Field, PrimeField};
+  use rand_core::Rng;
 
   /// The complete formulas give a group law on points in and out of G1.
   fn assert_group_law<P: Bls24Params>() {
@@ -595,7 +819,11 @@ mod tests {
         (point, U256::from_u64(0xfedc_ba98)),
         (generator, U256::MAX.shr_vartime(4)),
       ];
-      assert_eq!(Projective::sum_by_buckets(&terms, 5), Projective::sum_by_tables(&terms));
+      let affine = terms.map(|(point, value)| (point.affine().unwrap(), value));
+      assert_eq!(
+        Projective::sum_by_buckets(&affine, 5),
+        Projective::sum_by_tables(&terms)
+      );
       assert_eq!(point.mul_ct(&C::Scalar::from_be_bytes_reduced(&above)), point);
     }
     let order = order_be::<P>();
@@ -604,4 +832,119 @@ mod tests {
   }
 
   per_curve!(scalar_multiples, assert_scalar_multiples);
+
+  /// Returns `len` points of the group with their logarithms to the base
+  /// `generator` and their scalars. Some points repeat or negate an earlier
+  /// point with its scalar, and some are the point at infinity.
+  fn msm_inputs<C: CurveSpec>(
+    generator: Projective<C>,
+    len: usize,
+    rng: &mut SeededRng,
+  ) -> Vec<(Projective<C>, C::Scalar, C::Scalar)> {
+    let step_log = C::Scalar::random(&mut *rng);
+    let step = generator.mul_ct(&step_log);
+    let mut fresh = (generator, C::Scalar::ONE);
+    let mut inputs: Vec<(Projective<C>, C::Scalar, C::Scalar)> = Vec::with_capacity(len);
+    for index in 0..len {
+      let scalar = match index % 6 {
+        1 => C::Scalar::ZERO,
+        4 => -C::Scalar::ONE,
+        _ => C::Scalar::random(&mut *rng),
+      };
+      let input = match index % 8 {
+        3 => inputs[index - 1],
+        5 => {
+          let (point, log, scalar) = inputs[index - 2];
+          (point.neg(), -log, scalar)
+        }
+        6 => (Projective::IDENTITY, C::Scalar::ZERO, scalar),
+        _ => {
+          fresh = (fresh.0.add(&step), fresh.1 + step_log);
+          (fresh.0, fresh.1, scalar)
+        }
+      };
+      inputs.push(input);
+    }
+    inputs
+  }
+
+  /// Sums of products agree with the sum of the logarithms times the
+  /// scalars, and with the sum of single products where those are cheap.
+  fn assert_msm<P: Bls24Params>() {
+    fn check<C: CurveSpec>(generator: Projective<C>) {
+      let mut rng = SeededRng(7);
+      for len in [0, 1, 2, 3, 17, 240, 2000] {
+        let inputs = msm_inputs(generator, len, &mut rng);
+        let sum = Projective::msm_vartime(inputs.iter().map(|(point, _, scalar)| (*point, scalar)));
+        let log = inputs
+          .iter()
+          .fold(C::Scalar::ZERO, |sum, (_, log, scalar)| sum + *log * scalar);
+        assert_eq!(sum, generator.mul_ct(&log), "{len}");
+        if len <= 240 {
+          let naive = inputs.iter().fold(Projective::IDENTITY, |sum, (point, _, scalar)| {
+            sum.add(&Projective::msm_vartime([(*point, scalar)].into_iter()))
+          });
+          assert_eq!(sum, naive, "{len}");
+        }
+      }
+    }
+    check(G1Curve::<P>::GENERATOR);
+    check(G2Curve::<P>::GENERATOR);
+  }
+
+  per_curve!(msm, assert_msm);
+
+  /// The buckets agree with the tables through doublings and opposite
+  /// points in affine rounds, and at windows whose rounds all finish in
+  /// projective coordinates, queue collisions over many rounds, or leave
+  /// most buckets empty.
+  fn assert_buckets<P: Bls24Params>() {
+    fn check<C: CurveSpec>(generator: Projective<C>) {
+      let mut rng = SeededRng(9);
+      let points: Vec<Projective<C>> = msm_inputs(generator, 300, &mut rng)
+        .into_iter()
+        .map(|(point, _, _)| point)
+        .filter(|point| !bool::from(point.is_identity()))
+        .collect();
+      let affine = |terms: &[(Projective<C>, U256)]| -> Vec<(Affine<C::Base>, U256)> {
+        terms
+          .iter()
+          .map(|(point, value)| (point.affine().unwrap(), *value))
+          .collect()
+      };
+      // Forty buckets take a point, then the point again or its negation
+      // in one round, then a third point in the next.
+      let mut terms = Vec::new();
+      for index in 0..40 {
+        let p = generator.mul_vartime(index + 2);
+        let value = U256::from_u64(index.unsigned_abs() + 1);
+        let twin = if index < 20 { p } else { p.neg() };
+        terms.extend([(p, value), (twin, value), (generator.mul_vartime(index + 50), value)]);
+      }
+      assert_eq!(
+        Projective::sum_by_buckets(&affine(&terms), 7),
+        Projective::sum_by_tables(&terms)
+      );
+      let mut wide = [0u8; 32];
+      let terms: Vec<(Projective<C>, U256)> = points
+        .iter()
+        .map(|point| {
+          rng.fill_bytes(&mut wide[27..]);
+          (*point, U256::from_be_slice(&wide))
+        })
+        .collect();
+      let ones: Vec<(Projective<C>, U256)> = points.iter().map(|point| (*point, U256::ONE)).collect();
+      for (terms, window) in [(&terms, 2), (&terms, 6), (&terms, 12), (&ones, 6)] {
+        assert_eq!(
+          Projective::sum_by_buckets(&affine(terms), window),
+          Projective::sum_by_tables(terms),
+          "{window}"
+        );
+      }
+    }
+    check(G1Curve::<P>::GENERATOR);
+    check(G2Curve::<P>::GENERATOR);
+  }
+
+  per_curve!(buckets, assert_buckets);
 }
