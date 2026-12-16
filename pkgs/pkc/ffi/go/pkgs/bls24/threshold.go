@@ -1,0 +1,226 @@
+//
+// Copyright (c) 2026-present, The Dash Core developers
+// SPDX-License-Identifier: MIT
+// See the accompanying file LICENSE or https://opensource.org/license/MIT
+//
+
+package bls24
+
+// #include <dashpay/pkc/bls24.h>
+import "C"
+
+import "github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
+
+// IDSize is the size of a threshold participant id.
+const IDSize = C.DASHPKC_BLS_ID_SIZE
+
+// BlsShareID is a threshold participant id, read as a big-endian integer.
+type BlsShareID [IDSize]byte
+
+// Bls24SkShare is a participant's secret key share.
+type Bls24SkShare struct {
+	id BlsShareID
+	sk *Bls24SecretKey
+}
+
+// NewBls24SkShare pairs a secret key share with its participant id.
+func NewBls24SkShare(id BlsShareID, sk *Bls24SecretKey) *Bls24SkShare {
+	return &Bls24SkShare{id: id, sk: sk}
+}
+
+// ID returns the participant id of s.
+func (s *Bls24SkShare) ID() BlsShareID {
+	return s.id
+}
+
+// SecretKey returns the secret key of s.
+func (s *Bls24SkShare) SecretKey() *Bls24SecretKey {
+	return s.sk
+}
+
+// SignDigest signs a 32-byte digest, giving a signature share.
+func (s *Bls24SkShare) SignDigest(digest [DigestSize]byte) (*Bls24SigShare, error) {
+	sig, err := s.sk.SignDigest(digest)
+	if err != nil {
+		return nil, err
+	}
+	return NewBls24SigShare(s.id, sig), nil
+}
+
+// SignMessage signs msg, hashed to the curve, giving a signature share.
+func (s *Bls24SkShare) SignMessage(msg []byte) (*Bls24SigShare, error) {
+	sig, err := s.sk.SignMessage(msg)
+	if err != nil {
+		return nil, err
+	}
+	return NewBls24SigShare(s.id, sig), nil
+}
+
+// Bls24PkShare is a participant's public key share.
+type Bls24PkShare struct {
+	id BlsShareID
+	pk *Bls24PublicKey
+}
+
+// NewBls24PkShare pairs a public key share with its participant id.
+func NewBls24PkShare(id BlsShareID, pk *Bls24PublicKey) *Bls24PkShare {
+	return &Bls24PkShare{id: id, pk: pk}
+}
+
+// ID returns the participant id of s.
+func (s *Bls24PkShare) ID() BlsShareID {
+	return s.id
+}
+
+// PublicKey returns the public key of s.
+func (s *Bls24PkShare) PublicKey() *Bls24PublicKey {
+	return s.pk
+}
+
+// Bls24SigShare is a participant's signature share.
+type Bls24SigShare struct {
+	id  BlsShareID
+	sig *Bls24Signature
+}
+
+// NewBls24SigShare pairs a signature share with its participant id.
+func NewBls24SigShare(id BlsShareID, sig *Bls24Signature) *Bls24SigShare {
+	return &Bls24SigShare{id: id, sig: sig}
+}
+
+// ID returns the participant id of s.
+func (s *Bls24SigShare) ID() BlsShareID {
+	return s.id
+}
+
+// Signature returns the signature of s.
+func (s *Bls24SigShare) Signature() *Bls24Signature {
+	return s.sig
+}
+
+// Split splits sk into one share per id, any threshold of which recover it.
+// The polynomial draws from the operating system's random source, and the
+// process aborts when the source fails.
+func (sk *Bls24SecretKey) Split(threshold int, ids []BlsShareID) ([]*Bls24SkShare, error) {
+	if threshold < 0 {
+		return nil, ErrInvalidThreshold
+	}
+	in := idList(ids)
+	out := make([]C.dashpkc_bls24_sk, len(ids))
+	defer clear(out)
+	if err := check(C.dashpkc_bls24_sk_split(
+		&sk.c, C.size_t(threshold), memops.First(in), C.size_t(len(in)), memops.First(out),
+	)); err != nil {
+		return nil, err
+	}
+	shares := make([]*Bls24SkShare, len(ids))
+	for i, id := range ids {
+		shares[i] = NewBls24SkShare(id, &Bls24SecretKey{c: out[i]})
+	}
+	return shares, nil
+}
+
+// Bls24SecretKeyDeriveShare evaluates the secret polynomial with coefficients
+// masters, constant term first, at id.
+func Bls24SecretKeyDeriveShare(masters []*Bls24SecretKey, id BlsShareID) (*Bls24SecretKey, error) {
+	in := skList(masters)
+	defer clear(in)
+	cid := id.native()
+	var out Bls24SecretKey
+	if err := check(C.dashpkc_bls24_sk_derive_share(memops.First(in), C.size_t(len(in)), &cid, &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Bls24SecretKeyRecoverShares interpolates secret key shares back to the
+// constant term. Any shares yield a key, so compare its public key against a
+// trusted one before relying on it.
+func Bls24SecretKeyRecoverShares(shares []*Bls24SkShare) (*Bls24SecretKey, error) {
+	sks := make([]C.dashpkc_bls24_sk, len(shares))
+	defer clear(sks)
+	ids := make([]C.dashpkc_bls_id, len(shares))
+	for i, share := range shares {
+		sks[i], ids[i] = share.sk.c, share.id.native()
+	}
+	var out Bls24SecretKey
+	if err := check(C.dashpkc_bls24_sk_recover_shares(
+		memops.First(sks), memops.First(ids), C.size_t(len(sks)), &out.c,
+	)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Bls24PublicKeyDeriveShare evaluates the polynomial with coefficients masters,
+// constant term first, at id.
+func Bls24PublicKeyDeriveShare(masters []*Bls24PublicKey, id BlsShareID) (*Bls24PublicKey, error) {
+	in := pkList(masters)
+	cid := id.native()
+	var out Bls24PublicKey
+	if err := check(C.dashpkc_bls24_pk_derive_share(memops.First(in), C.size_t(len(in)), &cid, &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Bls24PublicKeyRecoverShares interpolates public key shares back to the
+// constant term.
+func Bls24PublicKeyRecoverShares(shares []*Bls24PkShare) (*Bls24PublicKey, error) {
+	pks := make([]C.dashpkc_bls24_pk, len(shares))
+	ids := make([]C.dashpkc_bls_id, len(shares))
+	for i, share := range shares {
+		pks[i], ids[i] = share.pk.c, share.id.native()
+	}
+	var out Bls24PublicKey
+	if err := check(C.dashpkc_bls24_pk_recover_shares(
+		memops.First(pks), memops.First(ids), C.size_t(len(pks)), &out.c,
+	)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Bls24SignatureDeriveShare evaluates the polynomial with coefficients masters,
+// constant term first, at id. When every master covers one message, the
+// result is the signature the matching secret key share makes over it.
+func Bls24SignatureDeriveShare(masters []*Bls24Signature, id BlsShareID) (*Bls24Signature, error) {
+	in := sigList(masters)
+	cid := id.native()
+	var out Bls24Signature
+	if err := check(C.dashpkc_bls24_sig_derive_share(memops.First(in), C.size_t(len(in)), &cid, &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Bls24SignatureRecoverShares interpolates signature shares back to the
+// constant term.
+func Bls24SignatureRecoverShares(shares []*Bls24SigShare) (*Bls24Signature, error) {
+	sigs := make([]C.dashpkc_bls24_sig, len(shares))
+	ids := make([]C.dashpkc_bls_id, len(shares))
+	for i, share := range shares {
+		sigs[i], ids[i] = share.sig.c, share.id.native()
+	}
+	var out Bls24Signature
+	if err := check(C.dashpkc_bls24_sig_recover_shares(
+		memops.First(sigs), memops.First(ids), C.size_t(len(sigs)), &out.c,
+	)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (id BlsShareID) native() C.dashpkc_bls_id {
+	var out C.dashpkc_bls_id
+	copy(view(&out.bytes[0], IDSize), id[:])
+	return out
+}
+
+func idList(ids []BlsShareID) []C.dashpkc_bls_id {
+	out := make([]C.dashpkc_bls_id, len(ids))
+	for i, id := range ids {
+		out[i] = id.native()
+	}
+	return out
+}

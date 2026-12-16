@@ -6,13 +6,14 @@
 
 //! Secret keys and the operations they start.
 
+use crate::bls::id::ShareId;
 use crate::bls::scheme::parse_all;
 use crate::bls24::public::PublicKey;
 use crate::bls24::signature::Signature;
 use crate::prelude::*;
 use crate::status::Status;
 
-use dash_pkc::bls24::{Bls24SecretKey, BLS24_SK_LEN};
+use dash_pkc::bls24::{Bls24SecretKey, Bls24SkShare, BLS24_SK_LEN};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use core::fmt;
@@ -140,6 +141,35 @@ impl SecretKey {
   pub(crate) fn aggregate(sks: &[Self]) -> Result<Self, Status> {
     let keys = Zeroizing::new(parse_all(sks, Self::parse)?);
     Ok(Self::new(&Bls24SecretKey::aggregate(&keys.iter().collect::<Vec<_>>())?))
+  }
+
+  /// Evaluates the polynomial with coefficients `sks`, constant term first,
+  /// at `id`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Bls24SecretKey::derive_share`] does, or as the parser does.
+  pub(crate) fn derive_share(sks: &[Self], id: &ShareId) -> Result<Self, Status> {
+    let keys = Zeroizing::new(parse_all(sks, Self::parse)?);
+    Ok(Self::new(&Bls24SecretKey::derive_share(
+      &keys.iter().collect::<Vec<_>>(),
+      &id.to_pkc(),
+    )?))
+  }
+
+  /// Interpolates the shares `sks`, each at the id of its index in `ids`, back
+  /// to the constant term.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Bls24SecretKey::recover_shares`] does, or as the parser does.
+  pub(crate) fn recover_shares(sks: &[Self], ids: &[ShareId]) -> Result<Self, Status> {
+    let mut shares = Vec::with_capacity(sks.len());
+    for (sk, id) in sks.iter().zip(ids) {
+      shares.push(Bls24SkShare::new(id.to_pkc(), sk.parse()?));
+    }
+    let refs: Vec<_> = shares.iter().collect();
+    Ok(Self::new(&Bls24SecretKey::recover_shares(&refs)?))
   }
 }
 
