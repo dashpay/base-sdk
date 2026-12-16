@@ -23,6 +23,13 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+    revive:
+      enable-default-rules: true
+      rules:
+        # Bindings name types as their crate does, as `bls24.Bls24PublicKey`.
+        - name: exported
+          arguments:
+            - disableStutteringCheck
     wrapcheck:
       ignore-package-globs:
         - github.com/dashpay/base-sdk/*
