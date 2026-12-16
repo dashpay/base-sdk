@@ -49,6 +49,13 @@ alias(
     actual = "@llvm_toolchain_llvm//:ar",
 )
 
+# The pinned LLVM's `dlltool`, which `MODULE.bazel` hands to rustc for
+# windows-gnu import libraries.
+alias(
+    name = "llvm_dlltool",
+    actual = "@llvm_toolchain_llvm//:bin/llvm-dlltool",
+)
+
 # The pinned LLVM's resource compiler, which builds a DLL's version resource.
 alias(
     name = "llvm_windres",

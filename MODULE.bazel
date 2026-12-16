@@ -55,6 +55,15 @@ crate.annotation(
     build_script_env = {"AR": "external/$(rlocationpath @@//bazel:llvm_ar)"},
     crate = "secp256k1-sys",
 )
+
+# getrandom links `bcryptprimitives.dll` as `raw-dylib`. For windows-gnu, rustc
+# writes its import library with a MinGW `dlltool` from `PATH`, which a builder
+# need not have, so it runs LLVM's. Other targets ignore the flag.
+crate.annotation(
+    compile_data = ["@@//bazel:llvm_dlltool"],
+    crate = "getrandom",
+    rustc_flags = ["-Cdlltool=$(execpath @@//bazel:llvm_dlltool)"],
+)
 use_repo(crate, "crates")
 
 # A binding takes the description and version of the crate it wraps, which that
