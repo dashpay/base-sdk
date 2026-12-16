@@ -36,7 +36,7 @@ typedef enum dashpkc_status {
   DASHPKC_ERR_INSUFFICIENT_COEFFICIENTS = 8,
   /** A recovery received fewer than two shares. */
   DASHPKC_ERR_INSUFFICIENT_SHARES = 9,
-  /** A ciphertext is empty or not a whole number of cipher blocks. */
+  /** A ciphertext is too short or not a whole number of cipher blocks. */
   DASHPKC_ERR_INVALID_CIPHERTEXT_LENGTH = 10,
   /** An initialisation vector seed is all zeroes. */
   DASHPKC_ERR_INVALID_IV_SEED = 11,

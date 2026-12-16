@@ -7,12 +7,14 @@
 //! The C exports `dashpay/pkc/bls24.h` declares, under its contracts.
 
 use crate::bls::id::ShareId;
+use crate::bls24::envelope::{envelope, multi_envelope};
 use crate::bls24::public::PublicKey;
 use crate::bls24::secret::SecretKey;
+use crate::bls24::shared::Shared;
 use crate::bls24::signature::Signature;
 use crate::status::code;
 
-use dash_ffi_meta::memops::{array, emit, many, messages, one};
+use dash_ffi_meta::memops::{array, emit, emit_all, many, messages, one};
 use zeroize::Zeroize;
 
 #[no_mangle]
@@ -324,5 +326,83 @@ pub unsafe extern "C" fn dashpkc_bls24_sig_recover_shares(
   // SAFETY: the caller's guarantees for `sigs`, `ids` and `out`.
   code((|| unsafe {
     emit(out, Signature::recover_shares(many(sigs, n)?, many(ids, n)?)?)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_dh_exchange(
+  sk: *const SecretKey,
+  peer: *const PublicKey,
+  out: *mut Shared,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `peer` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.dh_exchange(one(peer)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_shared_zeroize(shared: *mut Shared) {
+  // SAFETY: the caller's guarantee for `shared`.
+  if let Some(shared) = unsafe { shared.as_mut() } {
+    shared.zeroize();
+  }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_es_envelope_check(eph: *const PublicKey, ct: *const u8, len: usize) -> i32 {
+  // SAFETY: the caller's guarantees for `eph` and `ct`.
+  code((|| unsafe { envelope(one(eph)?, many(ct, len)?).map(drop) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_es_multi_envelope_check(
+  eph: *const PublicKey,
+  cts: *const u8,
+  lens: *const usize,
+  n: usize,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `eph`, `cts` and `lens`.
+  code((|| unsafe {
+    multi_envelope(one(eph)?, &messages(cts, lens, n)?).map(drop)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_decrypt_es_aes256gcm_hkdfsha256(
+  sk: *const SecretKey,
+  eph: *const PublicKey,
+  ct: *const u8,
+  len: usize,
+  index: usize,
+  aad: *const u8,
+  aad_len: usize,
+  pt_out: *mut u8,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `eph`, `ct`, `aad` and
+  // `pt_out`.
+  code((|| unsafe {
+    let envelope = envelope(one(eph)?, many(ct, len)?)?;
+    let plaintext = one(sk)?.decrypt_es_aes256gcm_hkdfsha256(&envelope, index, many(aad, aad_len)?)?;
+    emit_all(pt_out, &plaintext)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_decrypt_multi_es_aes256gcm_hkdfsha256(
+  sk: *const SecretKey,
+  eph: *const PublicKey,
+  cts: *const u8,
+  lens: *const usize,
+  n: usize,
+  index: usize,
+  aad: *const u8,
+  aad_len: usize,
+  pt_out: *mut u8,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `eph`, `cts`, `lens`, `aad`
+  // and `pt_out`.
+  code((|| unsafe {
+    let multi = multi_envelope(one(eph)?, &messages(cts, lens, n)?)?;
+    let plaintext = one(sk)?.decrypt_multi_es_aes256gcm_hkdfsha256(&multi, index, many(aad, aad_len)?)?;
+    emit_all(pt_out, &plaintext)
   })())
 }
