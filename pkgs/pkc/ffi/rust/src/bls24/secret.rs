@@ -6,12 +6,14 @@
 
 //! Secret keys and the operations they start.
 
+use crate::bls::scheme::parse_all;
 use crate::bls24::public::PublicKey;
 use crate::bls24::signature::Signature;
+use crate::prelude::*;
 use crate::status::Status;
 
 use dash_pkc::bls24::{Bls24SecretKey, BLS24_SK_LEN};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use core::fmt;
 
@@ -128,6 +130,16 @@ impl SecretKey {
   /// Fails as [`Bls24SecretKey::negate`] does, or as the parser does.
   pub(crate) fn negate(&self) -> Result<Self, Status> {
     Ok(Self::new(&self.parse()?.negate()?))
+  }
+
+  /// Sums `sks`, modulo the group order.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Bls24SecretKey::aggregate`] does, or as the parser does.
+  pub(crate) fn aggregate(sks: &[Self]) -> Result<Self, Status> {
+    let keys = Zeroizing::new(parse_all(sks, Self::parse)?);
+    Ok(Self::new(&Bls24SecretKey::aggregate(&keys.iter().collect::<Vec<_>>())?))
   }
 }
 

@@ -11,7 +11,7 @@ use crate::bls24::secret::SecretKey;
 use crate::bls24::signature::Signature;
 use crate::status::code;
 
-use dash_ffi_meta::memops::{array, emit, many, one};
+use dash_ffi_meta::memops::{array, emit, many, messages, one};
 use zeroize::Zeroize;
 
 #[no_mangle]
@@ -162,4 +162,88 @@ pub unsafe extern "C" fn dashpkc_bls24_pk_mul_tweak(
 pub unsafe extern "C" fn dashpkc_bls24_pk_negate(pk: *const PublicKey, out: *mut PublicKey) -> i32 {
   // SAFETY: the caller's guarantees for `pk` and `out`.
   code((|| unsafe { emit(out, one(pk)?.negate()?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_aggregate(sks: *const SecretKey, n: usize, out: *mut SecretKey) -> i32 {
+  // SAFETY: the caller's guarantees for `sks` and `out`.
+  code((|| unsafe { emit(out, SecretKey::aggregate(many(sks, n)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_aggregate(pks: *const PublicKey, n: usize, out: *mut PublicKey) -> i32 {
+  // SAFETY: the caller's guarantees for `pks` and `out`.
+  code((|| unsafe { emit(out, PublicKey::aggregate(many(pks, n)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_aggregate(sigs: *const Signature, n: usize, out: *mut Signature) -> i32 {
+  // SAFETY: the caller's guarantees for `sigs` and `out`.
+  code((|| unsafe { emit(out, Signature::aggregate(many(sigs, n)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_sub_insecure(
+  sig: *const Signature,
+  other: *const Signature,
+  out: *mut Signature,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sig`, `other` and `out`.
+  code((|| unsafe { emit(out, one(sig)?.sub_insecure(one(other)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_verify_aggregates_digests(
+  sig: *const Signature,
+  digests: *const u8,
+  n_digests: usize,
+  pks: *const PublicKey,
+  n_pks: usize,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sig`, `digests` and `pks`.
+  code((|| unsafe {
+    one(sig)?.verify_aggregates_digests(many(digests.cast::<[u8; 32]>(), n_digests)?, many(pks, n_pks)?)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_verify_aggregates_messages(
+  sig: *const Signature,
+  msgs: *const u8,
+  msg_lens: *const usize,
+  n_msgs: usize,
+  pks: *const PublicKey,
+  n_pks: usize,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sig`, `msgs`, `msg_lens` and `pks`.
+  code((|| unsafe {
+    one(sig)?.verify_aggregates_messages(&messages(msgs, msg_lens, n_msgs)?, many(pks, n_pks)?)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_fast_verify_aggregates_digest(
+  sig: *const Signature,
+  digest: *const u8,
+  pks: *const PublicKey,
+  n_pks: usize,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sig`, `digest` and `pks`.
+  code((|| unsafe {
+    one(sig)?.fast_verify_aggregates_digest(array(digest)?, many(pks, n_pks)?)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_fast_verify_aggregates_message(
+  sig: *const Signature,
+  msg: *const u8,
+  len: usize,
+  pks: *const PublicKey,
+  n_pks: usize,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sig`, `msg` and `pks`.
+  code((|| unsafe {
+    one(sig)?.fast_verify_aggregates_message(many(msg, len)?, many(pks, n_pks)?)
+  })())
 }
