@@ -111,3 +111,55 @@ pub unsafe extern "C" fn dashpkc_bls24_pk_verify_possession(pk: *const PublicKey
   // SAFETY: the caller's guarantees for `pk` and `pop`.
   code((|| unsafe { one(pk)?.verify_possession(one(pop)?) })())
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_add_tweak(
+  sk: *const SecretKey,
+  tweak: *const u8,
+  out: *mut SecretKey,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `tweak` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.add_tweak(array(tweak)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_mul_tweak(
+  sk: *const SecretKey,
+  tweak: *const u8,
+  out: *mut SecretKey,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `tweak` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.mul_tweak(array(tweak)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_negate(sk: *const SecretKey, out: *mut SecretKey) -> i32 {
+  // SAFETY: the caller's guarantees for `sk` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.negate()?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_add_tweak(
+  pk: *const PublicKey,
+  tweak: *const u8,
+  out: *mut PublicKey,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `pk`, `tweak` and `out`.
+  code((|| unsafe { emit(out, one(pk)?.add_tweak(array(tweak)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_mul_tweak(
+  pk: *const PublicKey,
+  tweak: *const u8,
+  out: *mut PublicKey,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `pk`, `tweak` and `out`.
+  code((|| unsafe { emit(out, one(pk)?.mul_tweak(array(tweak)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_negate(pk: *const PublicKey, out: *mut PublicKey) -> i32 {
+  // SAFETY: the caller's guarantees for `pk` and `out`.
+  code((|| unsafe { emit(out, one(pk)?.negate()?) })())
+}

@@ -57,3 +57,37 @@ func (pk *Bls24PublicKey) VerifyMessage(msg []byte, sig *Bls24Signature) error {
 func (pk *Bls24PublicKey) VerifyPossession(pop *Bls24Signature) error {
 	return check(C.dashpkc_bls24_pk_verify_possession(&pk.c, &pop.c))
 }
+
+// AddTweak returns pk plus the generator times tweak, the public key of
+// Bls24SecretKey.AddTweak.
+func (pk *Bls24PublicKey) AddTweak(tweak []byte) (*Bls24PublicKey, error) {
+	if len(tweak) != SecretKeySize {
+		return nil, ErrInvalidSize
+	}
+	var out Bls24PublicKey
+	if err := check(C.dashpkc_bls24_pk_add_tweak(&pk.c, ptr(tweak), &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// MulTweak returns pk times tweak, the public key of Bls24SecretKey.MulTweak.
+func (pk *Bls24PublicKey) MulTweak(tweak []byte) (*Bls24PublicKey, error) {
+	if len(tweak) != SecretKeySize {
+		return nil, ErrInvalidSize
+	}
+	var out Bls24PublicKey
+	if err := check(C.dashpkc_bls24_pk_mul_tweak(&pk.c, ptr(tweak), &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Negate returns the negation of pk, the public key of Bls24SecretKey.Negate.
+func (pk *Bls24PublicKey) Negate() (*Bls24PublicKey, error) {
+	var out Bls24PublicKey
+	if err := check(C.dashpkc_bls24_pk_negate(&pk.c, &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

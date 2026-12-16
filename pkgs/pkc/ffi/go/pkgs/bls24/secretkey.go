@@ -99,6 +99,41 @@ func (sk *Bls24SecretKey) ProvePossession() (*Bls24Signature, error) {
 	return &pop, nil
 }
 
+// AddTweak returns sk plus tweak modulo the group order, the tweak being 52
+// bytes, a big-endian integer below the order.
+func (sk *Bls24SecretKey) AddTweak(tweak []byte) (*Bls24SecretKey, error) {
+	if len(tweak) != SecretKeySize {
+		return nil, ErrInvalidSize
+	}
+	var out Bls24SecretKey
+	if err := check(C.dashpkc_bls24_sk_add_tweak(&sk.c, ptr(tweak), &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// MulTweak returns sk times tweak modulo the group order, the tweak being 52
+// bytes, a nonzero big-endian integer below the order.
+func (sk *Bls24SecretKey) MulTweak(tweak []byte) (*Bls24SecretKey, error) {
+	if len(tweak) != SecretKeySize {
+		return nil, ErrInvalidSize
+	}
+	var out Bls24SecretKey
+	if err := check(C.dashpkc_bls24_sk_mul_tweak(&sk.c, ptr(tweak), &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Negate returns the negation of sk modulo the group order.
+func (sk *Bls24SecretKey) Negate() (*Bls24SecretKey, error) {
+	var out Bls24SecretKey
+	if err := check(C.dashpkc_bls24_sk_negate(&sk.c, &out.c)); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Equal reports whether sk and other are one key, in constant time.
 func (sk *Bls24SecretKey) Equal(other *Bls24SecretKey) bool {
 	return subtle.ConstantTimeCompare(sk.bytes(), other.bytes()) == 1

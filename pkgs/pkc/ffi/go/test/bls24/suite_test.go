@@ -129,3 +129,10 @@ func pubOf(sk *bls24.Bls24SecretKey) *bls24.Bls24PublicKey {
 	Expect(err).NotTo(HaveOccurred())
 	return pk
 }
+
+// refuses checks that apply fails with want and returns no value.
+func refuses(apply func() (any, error), want error) {
+	out, err := apply()
+	Expect(out).To(BeNil())
+	Expect(err).To(MatchError(want))
+}
