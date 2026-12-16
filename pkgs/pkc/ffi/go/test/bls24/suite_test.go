@@ -107,6 +107,12 @@ func publicKey(b []byte) *bls24.Bls24PublicKey {
 	return pk
 }
 
+func signature(b []byte) *bls24.Bls24Signature {
+	sig, err := bls24.Bls24SignatureFromBytes(b)
+	Expect(err).NotTo(HaveOccurred())
+	return sig
+}
+
 // keyOf derives the key KeyGen gives seed v repeated 32 times.
 func keyOf(v byte) *bls24.Bls24SecretKey {
 	ikm := make([]byte, 32)

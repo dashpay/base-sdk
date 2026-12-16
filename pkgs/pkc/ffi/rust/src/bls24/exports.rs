@@ -57,3 +57,57 @@ pub unsafe extern "C" fn dashpkc_bls24_sig_from_bytes(bytes: *const u8, out: *mu
   // SAFETY: the caller's guarantees for `bytes` and `out`.
   code((|| unsafe { emit(out, Signature::from_bytes(array(bytes)?)?) })())
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_sign_digest(
+  sk: *const SecretKey,
+  digest: *const u8,
+  out: *mut Signature,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `digest` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.sign_digest(array(digest)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_sign_message(
+  sk: *const SecretKey,
+  msg: *const u8,
+  len: usize,
+  out: *mut Signature,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `sk`, `msg` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.sign_message(many(msg, len)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_prove_possession(sk: *const SecretKey, out: *mut Signature) -> i32 {
+  // SAFETY: the caller's guarantees for `sk` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.prove_possession()?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_verify_digest(
+  pk: *const PublicKey,
+  digest: *const u8,
+  sig: *const Signature,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `pk`, `digest` and `sig`.
+  code((|| unsafe { one(pk)?.verify_digest(array(digest)?, one(sig)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_verify_message(
+  pk: *const PublicKey,
+  msg: *const u8,
+  len: usize,
+  sig: *const Signature,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `pk`, `msg` and `sig`.
+  code((|| unsafe { one(pk)?.verify_message(many(msg, len)?, one(sig)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_verify_possession(pk: *const PublicKey, pop: *const Signature) -> i32 {
+  // SAFETY: the caller's guarantees for `pk` and `pop`.
+  code((|| unsafe { one(pk)?.verify_possession(one(pop)?) })())
+}

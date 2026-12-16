@@ -54,6 +54,7 @@ const (
 	SecretKeySize = C.DASHPKC_BLS24_SK_SIZE
 	PublicKeySize = C.DASHPKC_BLS24_PK_SIZE
 	SignatureSize = C.DASHPKC_BLS24_SIG_SIZE
+	DigestSize    = C.DASHPKC_BLS24_DIGEST_SIZE
 )
 
 func check(status C.dashpkc_status) error {

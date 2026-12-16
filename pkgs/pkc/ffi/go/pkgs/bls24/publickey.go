@@ -39,3 +39,21 @@ func (pk *Bls24PublicKey) ToBytes() []byte {
 func (pk *Bls24PublicKey) Equal(other *Bls24PublicKey) bool {
 	return pk.c == other.c
 }
+
+// VerifyDigest checks sig over a 32-byte digest, returning ErrVerifyFailed
+// when it does not verify.
+func (pk *Bls24PublicKey) VerifyDigest(digest [DigestSize]byte, sig *Bls24Signature) error {
+	return check(C.dashpkc_bls24_pk_verify_digest(&pk.c, ptr(digest[:]), &sig.c))
+}
+
+// VerifyMessage checks sig over msg, returning ErrVerifyFailed when it does
+// not verify.
+func (pk *Bls24PublicKey) VerifyMessage(msg []byte, sig *Bls24Signature) error {
+	return check(C.dashpkc_bls24_pk_verify_message(&pk.c, ptr(msg), C.size_t(len(msg)), &sig.c))
+}
+
+// VerifyPossession checks the proof of possession pop, returning
+// ErrVerifyFailed when it does not verify.
+func (pk *Bls24PublicKey) VerifyPossession(pop *Bls24Signature) error {
+	return check(C.dashpkc_bls24_pk_verify_possession(&pk.c, &pop.c))
+}
