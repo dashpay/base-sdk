@@ -653,6 +653,8 @@ dependencies = [
  "dash-ffi-meta",
  "dash-pkc",
  "dash-types",
+ "getrandom",
+ "rand_core",
  "rstest",
  "zeroize",
 ]

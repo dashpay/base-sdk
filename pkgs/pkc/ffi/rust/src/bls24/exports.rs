@@ -1,0 +1,59 @@
+//
+// Copyright (c) 2026-present, The Dash Core developers
+// SPDX-License-Identifier: MIT
+// See the accompanying file LICENSE or https://opensource.org/license/MIT
+//
+
+//! The C exports `dashpay/pkc/bls24.h` declares, under its contracts.
+
+use crate::bls24::public::PublicKey;
+use crate::bls24::secret::SecretKey;
+use crate::bls24::signature::Signature;
+use crate::status::code;
+
+use dash_ffi_meta::memops::{array, emit, many, one};
+use zeroize::Zeroize;
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_from_bytes(bytes: *const u8, out: *mut SecretKey) -> i32 {
+  // SAFETY: the caller's guarantees for `bytes` and `out`.
+  code((|| unsafe { emit(out, SecretKey::from_bytes(array(bytes)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_from_ikm(ikm: *const u8, len: usize, out: *mut SecretKey) -> i32 {
+  // SAFETY: the caller's guarantees for `ikm` and `out`.
+  code((|| unsafe { emit(out, SecretKey::from_ikm(many(ikm, len)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_zeroize(sk: *mut SecretKey) {
+  // SAFETY: the caller's guarantee for `sk`.
+  if let Some(sk) = unsafe { sk.as_mut() } {
+    sk.zeroize();
+  }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_public_key(sk: *const SecretKey, out: *mut PublicKey) -> i32 {
+  // SAFETY: the caller's guarantees for `sk` and `out`.
+  code((|| unsafe { emit(out, one(sk)?.public_key()?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sk_verify_pubkey(sk: *const SecretKey, pk: *const PublicKey) -> i32 {
+  // SAFETY: the caller's guarantees for `sk` and `pk`.
+  code((|| unsafe { one(sk)?.verify_pubkey(one(pk)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_from_bytes(bytes: *const u8, out: *mut PublicKey) -> i32 {
+  // SAFETY: the caller's guarantees for `bytes` and `out`.
+  code((|| unsafe { emit(out, PublicKey::from_bytes(array(bytes)?)?) })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_sig_from_bytes(bytes: *const u8, out: *mut Signature) -> i32 {
+  // SAFETY: the caller's guarantees for `bytes` and `out`.
+  code((|| unsafe { emit(out, Signature::from_bytes(array(bytes)?)?) })())
+}
