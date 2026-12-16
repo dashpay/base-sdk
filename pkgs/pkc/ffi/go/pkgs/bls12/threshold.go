@@ -13,6 +13,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+
+	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
 )
 
 // HashSize is the size of a Hash.
@@ -59,7 +61,7 @@ func ThresholdPrivateKeyShare(sks []*PrivateKey, hash Hash) (*PrivateKey, error)
 	in, id := skList(sks), toID(hash)
 	defer clear(in)
 	var sk PrivateKey
-	if err := check(C.dashpkc_bls12_sk_share(first(in), C.size_t(len(in)), &id, &sk.c)); err != nil {
+	if err := check(C.dashpkc_bls12_sk_share(memops.First(in), C.size_t(len(in)), &id, &sk.c)); err != nil {
 		return nil, err
 	}
 	return &sk, nil
@@ -70,7 +72,7 @@ func ThresholdPrivateKeyShare(sks []*PrivateKey, hash Hash) (*PrivateKey, error)
 func ThresholdPublicKeyShare(pks []*G1Element, hash Hash) (*G1Element, error) {
 	in, id := pkList(pks), toID(hash)
 	var pk G1Element
-	if err := check(C.dashpkc_bls12_pk_share(first(in), C.size_t(len(in)), &id, &pk.c)); err != nil {
+	if err := check(C.dashpkc_bls12_pk_share(memops.First(in), C.size_t(len(in)), &id, &pk.c)); err != nil {
 		return nil, err
 	}
 	return &pk, nil
@@ -81,7 +83,7 @@ func ThresholdPublicKeyShare(pks []*G1Element, hash Hash) (*G1Element, error) {
 func ThresholdSignatureShare(sigs []*G2Element, hash Hash) (*G2Element, error) {
 	in, id := sigList(sigs), toID(hash)
 	var sig G2Element
-	if err := check(C.dashpkc_bls12_sig_share(first(in), C.size_t(len(in)), &id, &sig.c)); err != nil {
+	if err := check(C.dashpkc_bls12_sig_share(memops.First(in), C.size_t(len(in)), &id, &sig.c)); err != nil {
 		return nil, err
 	}
 	return &sig, nil
@@ -96,7 +98,9 @@ func ThresholdPrivateKeyRecover(sks []*PrivateKey, hashes []Hash) (*PrivateKey, 
 	in, ids := skList(sks), toIDs(hashes)
 	defer clear(in)
 	var sk PrivateKey
-	if err := check(C.dashpkc_bls12_sk_recover(first(in), first(ids), C.size_t(len(in)), &sk.c)); err != nil {
+	if err := check(C.dashpkc_bls12_sk_recover(
+		memops.First(in), memops.First(ids), C.size_t(len(in)), &sk.c,
+	)); err != nil {
 		return nil, err
 	}
 	return &sk, nil
@@ -110,7 +114,9 @@ func ThresholdPublicKeyRecover(pks []*G1Element, hashes []Hash) (*G1Element, err
 	}
 	in, ids := pkList(pks), toIDs(hashes)
 	var pk G1Element
-	if err := check(C.dashpkc_bls12_pk_recover(first(in), first(ids), C.size_t(len(in)), &pk.c)); err != nil {
+	if err := check(C.dashpkc_bls12_pk_recover(
+		memops.First(in), memops.First(ids), C.size_t(len(in)), &pk.c,
+	)); err != nil {
 		return nil, err
 	}
 	return &pk, nil
@@ -124,7 +130,9 @@ func ThresholdSignatureRecover(sigs []*G2Element, hashes []Hash) (*G2Element, er
 	}
 	in, ids := sigList(sigs), toIDs(hashes)
 	var sig G2Element
-	if err := check(C.dashpkc_bls12_sig_recover(first(in), first(ids), C.size_t(len(in)), &sig.c)); err != nil {
+	if err := check(C.dashpkc_bls12_sig_recover(
+		memops.First(in), memops.First(ids), C.size_t(len(in)), &sig.c,
+	)); err != nil {
 		return nil, err
 	}
 	return &sig, nil

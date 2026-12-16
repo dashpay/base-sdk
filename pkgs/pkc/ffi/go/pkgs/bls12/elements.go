@@ -12,6 +12,8 @@ import "C"
 import (
 	"bytes"
 	"encoding/hex"
+
+	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
 )
 
 // G1Element is a public key, a point in G1 other than the identity.
@@ -91,7 +93,7 @@ func (g *G2Element) HexString() string {
 func aggregatePubKeys(pks ...*G1Element) *G1Element {
 	in := pkList(pks)
 	var pk G1Element
-	if check(C.dashpkc_bls12_pk_aggregate(first(in), C.size_t(len(in)), &pk.c)) != nil {
+	if check(C.dashpkc_bls12_pk_aggregate(memops.First(in), C.size_t(len(in)), &pk.c)) != nil {
 		return nil
 	}
 	return &pk
@@ -100,7 +102,7 @@ func aggregatePubKeys(pks ...*G1Element) *G1Element {
 func aggregateSigs(sigs ...*G2Element) *G2Element {
 	in := sigList(sigs)
 	var sig G2Element
-	if check(C.dashpkc_bls12_sig_aggregate(first(in), C.size_t(len(in)), &sig.c)) != nil {
+	if check(C.dashpkc_bls12_sig_aggregate(memops.First(in), C.size_t(len(in)), &sig.c)) != nil {
 		return nil
 	}
 	return &sig
