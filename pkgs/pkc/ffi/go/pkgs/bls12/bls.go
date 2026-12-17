@@ -15,74 +15,42 @@ package bls12
 import "C"
 
 import (
-	"errors"
 	"unsafe"
+
+	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/bls"
 )
 
 // Error is a failure the native library reports.
-type Error int32
+type Error = bls.Error
 
 // Failures the native library reports, comparable with errors.Is.
 const (
-	ErrFFIInvalidInput          Error = C.DASHPKC_ERR_FFI_INVALID_INPUT
-	ErrCountMismatch            Error = C.DASHPKC_ERR_COUNT_MISMATCH
-	ErrDuplicateMessage         Error = C.DASHPKC_ERR_DUPLICATE_MESSAGE
-	ErrDuplicateShareID         Error = C.DASHPKC_ERR_DUPLICATE_SHARE_ID
-	ErrEmptyAggregation         Error = C.DASHPKC_ERR_EMPTY_AGGREGATION
-	ErrIndexOutOfRange          Error = C.DASHPKC_ERR_INDEX_OUT_OF_RANGE
-	ErrIndexTooLarge            Error = C.DASHPKC_ERR_INDEX_TOO_LARGE
-	ErrInsufficientCoefficients Error = C.DASHPKC_ERR_INSUFFICIENT_COEFFICIENTS
-	ErrInsufficientShares       Error = C.DASHPKC_ERR_INSUFFICIENT_SHARES
-	ErrInvalidCiphertextLength  Error = C.DASHPKC_ERR_INVALID_CIPHERTEXT_LENGTH
-	ErrInvalidIVSeed            Error = C.DASHPKC_ERR_INVALID_IV_SEED
-	ErrInvalidKeyMaterial       Error = C.DASHPKC_ERR_INVALID_KEY_MATERIAL
-	ErrInvalidPlaintextLength   Error = C.DASHPKC_ERR_INVALID_PLAINTEXT_LENGTH
-	ErrInvalidPublicKey         Error = C.DASHPKC_ERR_INVALID_PUBLIC_KEY
-	ErrInvalidSecretKey         Error = C.DASHPKC_ERR_INVALID_SECRET_KEY
-	ErrInvalidSignature         Error = C.DASHPKC_ERR_INVALID_SIGNATURE
-	ErrInvalidThreshold         Error = C.DASHPKC_ERR_INVALID_THRESHOLD
-	ErrInvalidTweak             Error = C.DASHPKC_ERR_INVALID_TWEAK
-	ErrVerifyFailed             Error = C.DASHPKC_ERR_VERIFY_FAILED
-	ErrZeroScalar               Error = C.DASHPKC_ERR_ZERO_SCALAR
-	ErrDecryptFailed            Error = C.DASHPKC_ERR_DECRYPT_FAILED
-	ErrEnvelopeTooLarge         Error = C.DASHPKC_ERR_ENVELOPE_TOO_LARGE
+	ErrFFIInvalidInput          = bls.ErrFFIInvalidInput
+	ErrCountMismatch            = bls.ErrCountMismatch
+	ErrDuplicateMessage         = bls.ErrDuplicateMessage
+	ErrDuplicateShareID         = bls.ErrDuplicateShareID
+	ErrEmptyAggregation         = bls.ErrEmptyAggregation
+	ErrIndexOutOfRange          = bls.ErrIndexOutOfRange
+	ErrIndexTooLarge            = bls.ErrIndexTooLarge
+	ErrInsufficientCoefficients = bls.ErrInsufficientCoefficients
+	ErrInsufficientShares       = bls.ErrInsufficientShares
+	ErrInvalidCiphertextLength  = bls.ErrInvalidCiphertextLength
+	ErrInvalidIVSeed            = bls.ErrInvalidIVSeed
+	ErrInvalidKeyMaterial       = bls.ErrInvalidKeyMaterial
+	ErrInvalidPlaintextLength   = bls.ErrInvalidPlaintextLength
+	ErrInvalidPublicKey         = bls.ErrInvalidPublicKey
+	ErrInvalidSecretKey         = bls.ErrInvalidSecretKey
+	ErrInvalidSignature         = bls.ErrInvalidSignature
+	ErrInvalidThreshold         = bls.ErrInvalidThreshold
+	ErrInvalidTweak             = bls.ErrInvalidTweak
+	ErrVerifyFailed             = bls.ErrVerifyFailed
+	ErrZeroScalar               = bls.ErrZeroScalar
+	ErrDecryptFailed            = bls.ErrDecryptFailed
+	ErrEnvelopeTooLarge         = bls.ErrEnvelopeTooLarge
 )
 
-var messages = map[Error]string{
-	ErrFFIInvalidInput:          "invalid input to the native library",
-	ErrCountMismatch:            "paired input counts differ",
-	ErrDuplicateMessage:         "repeated message in a distinct-message aggregate",
-	ErrDuplicateShareID:         "duplicate share id in recovery set",
-	ErrEmptyAggregation:         "no items provided for aggregation",
-	ErrIndexOutOfRange:          "recipient index past the end of the message",
-	ErrIndexTooLarge:            "recipient index above the supported maximum",
-	ErrInsufficientCoefficients: "fewer than two master values to evaluate a share",
-	ErrInsufficientShares:       "not enough shares to recover",
-	ErrInvalidCiphertextLength:  "ciphertext is empty or not a whole number of cipher blocks",
-	ErrInvalidIVSeed:            "initialisation vector seed is all zeroes",
-	ErrInvalidKeyMaterial:       "seed shorter than 32 bytes",
-	ErrInvalidPlaintextLength:   "plaintext is empty or not a whole number of cipher blocks",
-	ErrInvalidPublicKey:         "invalid public key bytes",
-	ErrInvalidSecretKey:         "invalid secret key bytes",
-	ErrInvalidSignature:         "invalid signature bytes",
-	ErrInvalidThreshold:         "threshold is below 2, exceeds id count or no ids supplied",
-	ErrInvalidTweak:             "tweak is not below the group order, or the result is the identity",
-	ErrVerifyFailed:             "signature verification failed",
-	ErrZeroScalar:               "input reduces to zero in the scalar field",
-	ErrDecryptFailed:            "envelope does not authenticate under this key",
-	ErrEnvelopeTooLarge:         "envelope encodes past its size bound",
-}
-
-// Error describes the failure.
-func (e Error) Error() string {
-	if msg, ok := messages[e]; ok {
-		return "bls12: " + msg
-	}
-	return "bls12: unknown native error"
-}
-
 // ErrInvalidSize reports input bytes of the wrong length for their type.
-var ErrInvalidSize = errors.New("bls12: input has the wrong size")
+var ErrInvalidSize = bls.ErrInvalidSize
 
 // Sizes of the serialized values.
 const (
@@ -112,12 +80,4 @@ func ptr(b []byte) *C.uint8_t {
 // view is the n bytes at p, borrowed.
 func view(p *C.uint8_t, n int) []byte {
 	return unsafe.Slice((*byte)(unsafe.Pointer(p)), n)
-}
-
-// first is the address of a list's first item, or nil when it has none.
-func first[T any](items []T) *T {
-	if len(items) == 0 {
-		return nil
-	}
-	return &items[0]
 }

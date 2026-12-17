@@ -9,6 +9,8 @@ package bls12
 // #include <dashpay/pkc.h>
 import "C"
 
+import "github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
+
 // Signer signs messages.
 type Signer interface {
 	Sign(sk *PrivateKey, msg []byte) *G2Element
@@ -94,14 +96,9 @@ func (s *BasicSchemeMPL) AggregateVerify(pks []*G1Element, msgs [][]byte, sig *G
 		return false
 	}
 	keys := pkList(pks)
-	lens := make([]C.size_t, len(msgs))
-	var all []byte
-	for i, msg := range msgs {
-		lens[i] = C.size_t(len(msg))
-		all = append(all, msg...)
-	}
+	all, lens := memops.Joined[C.size_t](msgs)
 	return C.dashpkc_bls12_verify_aggregate(
-		first(keys), C.size_t(len(keys)), ptr(all), first(lens), &sig.c,
+		memops.First(keys), C.size_t(len(keys)), ptr(all), memops.First(lens), &sig.c,
 	) == C.DASHPKC_OK
 }
 

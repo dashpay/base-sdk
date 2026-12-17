@@ -6,4 +6,6 @@
 
 //! Re-exports for no_std compatibility.
 
+#[cfg(test)]
+pub(crate) use alloc::vec;
 pub(crate) use alloc::vec::Vec;

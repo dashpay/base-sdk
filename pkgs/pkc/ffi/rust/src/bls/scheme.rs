@@ -194,11 +194,16 @@ macro_rules! dispatch_as {
 
 pub(crate) use {dispatch, dispatch_as};
 
-/// Parses every item of a list, for operations that take references.
+/// Parses every item of a list, for operations that take references, into a
+/// vector that never regrows, so no parsed secret is left in freed memory.
 ///
 /// # Errors
 ///
 /// Returns the first error `parse` returns.
 pub(crate) fn parse_all<T, U>(items: &[T], parse: impl Fn(&T) -> Result<U, Status>) -> Result<Vec<U>, Status> {
-  items.iter().map(parse).collect()
+  let mut parsed = Vec::with_capacity(items.len());
+  for item in items {
+    parsed.push(parse(item)?);
+  }
+  Ok(parsed)
 }

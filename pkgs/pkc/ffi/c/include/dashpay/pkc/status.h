@@ -36,7 +36,7 @@ typedef enum dashpkc_status {
   DASHPKC_ERR_INSUFFICIENT_COEFFICIENTS = 8,
   /** A recovery received fewer than two shares. */
   DASHPKC_ERR_INSUFFICIENT_SHARES = 9,
-  /** A ciphertext is empty or not a whole number of cipher blocks. */
+  /** A ciphertext is too short or not a whole number of cipher blocks. */
   DASHPKC_ERR_INVALID_CIPHERTEXT_LENGTH = 10,
   /** An initialisation vector seed is all zeroes. */
   DASHPKC_ERR_INVALID_IV_SEED = 11,
@@ -44,11 +44,11 @@ typedef enum dashpkc_status {
   DASHPKC_ERR_INVALID_KEY_MATERIAL = 12,
   /** A plaintext is empty or not a whole number of cipher blocks. */
   DASHPKC_ERR_INVALID_PLAINTEXT_LENGTH = 13,
-  /** A public key is not a valid point in G1 under its scheme. */
+  /** A public key is not a valid curve point under its scheme. */
   DASHPKC_ERR_INVALID_PUBLIC_KEY = 14,
   /** A secret key is not a nonzero scalar below the group order. */
   DASHPKC_ERR_INVALID_SECRET_KEY = 15,
-  /** A signature is not a valid point in G2 under its scheme. */
+  /** A signature is not a valid curve point under its scheme. */
   DASHPKC_ERR_INVALID_SIGNATURE = 16,
   /** A threshold is below two or above the number of ids. */
   DASHPKC_ERR_INVALID_THRESHOLD = 17,

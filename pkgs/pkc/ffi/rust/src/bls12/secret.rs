@@ -14,7 +14,7 @@ use crate::prelude::*;
 use crate::status::Status;
 
 use dash_pkc::bls12::{Bls12SecretKey, Bls12SkShare, Fr, BLS12_SK_LEN};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use core::fmt;
 
@@ -99,9 +99,8 @@ impl SecretKey {
   /// fails as [`Bls12SecretKey::aggregate`] does.
   pub(crate) fn aggregate(sks: &[Self]) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(sks.iter().map(|sk| sk.scheme))?, S => {
-      let keys = parse_all(sks, Self::parse::<S>)?;
-      let refs: Vec<&Bls12SecretKey<S>> = keys.iter().collect();
-      Ok(Self::new(&Bls12SecretKey::aggregate(&refs)?))
+      let keys = Zeroizing::new(parse_all(sks, Self::parse::<S>)?);
+      Ok(Self::new(&Bls12SecretKey::aggregate(&keys.iter().collect::<Vec<_>>())?))
     })
   }
 
@@ -113,9 +112,8 @@ impl SecretKey {
   /// fails as [`Bls12SecretKey::derive_share`] does.
   pub(crate) fn share(sks: &[Self], id: &ShareId) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(sks.iter().map(|sk| sk.scheme))?, S => {
-      let keys = parse_all(sks, Self::parse::<S>)?;
-      let refs: Vec<&Bls12SecretKey<S>> = keys.iter().collect();
-      Ok(Self::new(&Bls12SecretKey::derive_share(&refs, &id.to_pkc())?))
+      let keys = Zeroizing::new(parse_all(sks, Self::parse::<S>)?);
+      Ok(Self::new(&Bls12SecretKey::derive_share(&keys.iter().collect::<Vec<_>>(), &id.to_pkc())?))
     })
   }
 
@@ -127,11 +125,10 @@ impl SecretKey {
   /// fails as [`Bls12SecretKey::recover_shares`] does.
   pub(crate) fn recover(sks: &[Self], ids: &[ShareId]) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(sks.iter().map(|sk| sk.scheme))?, S => {
-      let shares = sks
-        .iter()
-        .zip(ids)
-        .map(|(sk, id)| Ok(Bls12SkShare::new(id.to_pkc(), sk.parse::<S>()?)))
-        .collect::<Result<Vec<_>, Status>>()?;
+      let mut shares = Vec::with_capacity(sks.len());
+      for (sk, id) in sks.iter().zip(ids) {
+        shares.push(Bls12SkShare::new(id.to_pkc(), sk.parse::<S>()?));
+      }
       let refs: Vec<&Bls12SkShare<S>> = shares.iter().collect();
       Ok(Self::new(&Bls12SecretKey::recover_shares(&refs)?))
     })
