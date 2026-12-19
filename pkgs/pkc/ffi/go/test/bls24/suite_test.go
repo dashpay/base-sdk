@@ -40,6 +40,7 @@ var (
 	g2Encodings decodeCases
 	aggregates  aggregateCases
 	thresholds  thresholdCases
+	g2Multiples mulCases
 )
 
 // corpora maps each corpus file the specs read, by path from the repository
@@ -50,6 +51,7 @@ var corpora = map[string]map[string]any{
 	"pkgs/bells/corpus/bls24_509_relic.json5": {
 		"decode_g1": &g1Encodings,
 		"decode_g2": &g2Encodings,
+		"mul_g2":    &g2Multiples,
 	},
 	"pkgs/pkc/corpus/bls24_aggregate.json5": {"aggregate": &aggregates},
 	"pkgs/pkc/corpus/bls24_sign.json5":      {"sign": &signs},
