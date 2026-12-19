@@ -210,6 +210,13 @@ func pubOf(sk *bls24.Bls24SecretKey) *bls24.Bls24PublicKey {
 	return pk
 }
 
+// refuses checks that apply fails with want and returns no value.
+func refuses(apply func() (any, error), want error) {
+	out, err := apply()
+	Expect(out).To(BeNil())
+	Expect(err).To(MatchError(want))
+}
+
 // byteForms lists how fmt prints the leading bytes of key inside a byte
 // array, under %v, %#v, %s, %x and %X.
 func byteForms(key []byte) []string {
