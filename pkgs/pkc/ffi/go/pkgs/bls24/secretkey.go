@@ -1,0 +1,113 @@
+//
+// Copyright (c) 2026-present, The Dash Core developers
+// SPDX-License-Identifier: MIT
+// See the accompanying file LICENSE or https://opensource.org/license/MIT
+//
+
+package bls24
+
+// #include <dashpay/pkc/bls24.h>
+import "C"
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"fmt"
+	"io"
+	"unsafe"
+)
+
+// Bls24SecretKey is a nonzero scalar below the group order. Copies of a
+// Bls24SecretKey share one key, which Zeroize zeroes for all of them.
+type Bls24SecretKey struct {
+	// An unsafe.Pointer, which fmt prints as an address under every verb and
+	// never as the key bytes.
+	c unsafe.Pointer
+}
+
+// Bls24SecretKeyFromBytes parses a 52-byte big-endian key.
+func Bls24SecretKeyFromBytes(data []byte) (*Bls24SecretKey, error) {
+	if len(data) != SecretKeySize {
+		return nil, ErrInvalidSize
+	}
+	sk := newBls24SecretKey()
+	if err := check(C.dashpkc_bls24_sk_from_bytes(ptr(data), sk.key())); err != nil {
+		return nil, err
+	}
+	return sk, nil
+}
+
+// Bls24SecretKeyFromIkm derives a key by KeyGen from at least 32 bytes of
+// keying material.
+func Bls24SecretKeyFromIkm(ikm []byte) (*Bls24SecretKey, error) {
+	sk := newBls24SecretKey()
+	if err := check(C.dashpkc_bls24_sk_from_ikm(ptr(ikm), C.size_t(len(ikm)), sk.key())); err != nil {
+		return nil, err
+	}
+	return sk, nil
+}
+
+// Bls24SecretKeyGenerate generates a key from the operating system's random
+// source. The process aborts when the source fails.
+func Bls24SecretKeyGenerate() *Bls24SecretKey {
+	sk := newBls24SecretKey()
+	if err := check(C.dashpkc_bls24_sk_generate(sk.key())); err != nil {
+		panic(err)
+	}
+	return sk
+}
+
+// ToBytes returns the 52-byte big-endian encoding of sk.
+func (sk *Bls24SecretKey) ToBytes() []byte {
+	return bytes.Clone(sk.bytes())
+}
+
+// PublicKey returns the public key of sk.
+func (sk *Bls24SecretKey) PublicKey() (*Bls24PublicKey, error) {
+	var pk Bls24PublicKey
+	if err := check(C.dashpkc_bls24_sk_public_key(sk.key(), &pk.c)); err != nil {
+		return nil, err
+	}
+	return &pk, nil
+}
+
+// VerifyPubkey reports whether pk is the public key of sk.
+func (sk *Bls24SecretKey) VerifyPubkey(pk *Bls24PublicKey) bool {
+	return C.dashpkc_bls24_sk_verify_pubkey(sk.key(), pk.point()) == C.DASHPKC_OK
+}
+
+// Equal reports whether sk and other are one key, in constant time.
+func (sk *Bls24SecretKey) Equal(other *Bls24SecretKey) bool {
+	return subtle.ConstantTimeCompare(sk.bytes(), other.bytes()) == 1
+}
+
+// Zeroize zeroes sk. ToBytes then returns 52 zero bytes, Equal compares
+// them, VerifyPubkey reports false, and every other operation refuses sk.
+func (sk *Bls24SecretKey) Zeroize() {
+	C.dashpkc_bls24_sk_zeroize(sk.key())
+}
+
+// Format prints the placeholder bls24.Bls24SecretKey(..) under every verb.
+func (Bls24SecretKey) Format(f fmt.State, _ rune) {
+	_, _ = io.WriteString(f, "bls24.Bls24SecretKey(..)")
+}
+
+func newBls24SecretKey() *Bls24SecretKey {
+	return &Bls24SecretKey{c: unsafe.Pointer(new(C.dashpkc_bls24_sk))}
+}
+
+// key returns the storage of sk, new zeroed storage for the zero value, or
+// nil for a nil sk, which the native library refuses with ErrFFIInvalidInput.
+func (sk *Bls24SecretKey) key() *C.dashpkc_bls24_sk {
+	switch {
+	case sk == nil:
+		return nil
+	case sk.c == nil:
+		return new(C.dashpkc_bls24_sk)
+	}
+	return (*C.dashpkc_bls24_sk)(sk.c)
+}
+
+func (sk *Bls24SecretKey) bytes() []byte {
+	return view(&sk.key().bytes[0], SecretKeySize)
+}

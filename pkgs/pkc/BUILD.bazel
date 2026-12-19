@@ -23,3 +23,9 @@ target_library_rust(
         "//pkgs/types:dash-types",
     ],
 )
+
+filegroup(
+    name = "bls24_corpus",
+    srcs = glob(["corpus/bls24_*.json5"]),
+    visibility = ["//pkgs/pkc/ffi/go:__subpackages__"],
+)

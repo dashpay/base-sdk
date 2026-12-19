@@ -9,3 +9,13 @@ target_library_rust(
         "std",
     ],
 )
+
+filegroup(
+    name = "corpus",
+    srcs = [
+        "corpus/bls24_509_curve.json5",
+        "corpus/bls24_509_keygen.json5",
+        "corpus/bls24_509_relic.json5",
+    ],
+    visibility = ["//pkgs/pkc/ffi/go:__subpackages__"],
+)
