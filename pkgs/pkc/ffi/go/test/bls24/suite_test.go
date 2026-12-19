@@ -39,6 +39,7 @@ var (
 	g1Encodings decodeCases
 	g2Encodings decodeCases
 	aggregates  aggregateCases
+	thresholds  thresholdCases
 )
 
 // corpora maps each corpus file the specs read, by path from the repository
@@ -52,6 +53,7 @@ var corpora = map[string]map[string]any{
 	},
 	"pkgs/pkc/corpus/bls24_aggregate.json5": {"aggregate": &aggregates},
 	"pkgs/pkc/corpus/bls24_sign.json5":      {"sign": &signs},
+	"pkgs/pkc/corpus/bls24_threshold.json5": {"threshold": &thresholds},
 }
 
 // loadCorpora decodes each section of corpora, reading each file once.
