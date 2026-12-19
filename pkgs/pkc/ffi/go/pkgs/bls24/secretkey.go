@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"unsafe"
+
+	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
 )
 
 // Bls24SecretKey is a nonzero scalar below the group order. Copies of a
@@ -55,6 +57,21 @@ func Bls24SecretKeyGenerate() *Bls24SecretKey {
 		panic(err)
 	}
 	return sk
+}
+
+// Bls24SecretKeyAggregate sums keys modulo the group order, giving the key
+// behind the sum of their signatures.
+func Bls24SecretKeyAggregate(sks []*Bls24SecretKey) (*Bls24SecretKey, error) {
+	in, err := skList(sks)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(in)
+	out := newBls24SecretKey()
+	if err := check(C.dashpkc_bls24_sk_aggregate(memops.First(in), C.size_t(len(in)), out.key())); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ToBytes returns the 52-byte big-endian encoding of sk.
@@ -172,4 +189,16 @@ func (sk *Bls24SecretKey) key() *C.dashpkc_bls24_sk {
 
 func (sk *Bls24SecretKey) bytes() []byte {
 	return view(&sk.key().bytes[0], SecretKeySize)
+}
+
+func skList(sks []*Bls24SecretKey) ([]C.dashpkc_bls24_sk, error) {
+	out := make([]C.dashpkc_bls24_sk, len(sks))
+	for i, sk := range sks {
+		if sk == nil {
+			clear(out)
+			return nil, ErrFFIInvalidInput
+		}
+		out[i] = *sk.key()
+	}
+	return out, nil
 }

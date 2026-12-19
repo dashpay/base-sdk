@@ -6,5 +6,8 @@ target_library_go(
     module = "//pkgs/pkc/ffi/go:go.mod",
     package = "github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/pkgs/bls24",
     sources = glob(["*.go"]),
-    deps = ["//pkgs/pkc/ffi/go/internal/bls"],
+    deps = [
+        "//pkgs/pkc/ffi/go/internal/bls",
+        "//pkgs/pkc/ffi/go/internal/memops",
+    ],
 )
