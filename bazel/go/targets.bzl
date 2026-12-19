@@ -55,6 +55,11 @@ _module = rule(
     doc = "Lays a package out in its module, beside the C libraries it links.",
 )
 
+def _module_of(dep):
+    """Labels the `.module` target of Go package `dep`, however `dep` is written."""
+    label = native.package_relative_label(dep)
+    return label.same_package_label(label.name + ".module")
+
 def target_library_go(name, package, sources, module = None, deps = [], libraries = [], install = True):
     """A Go package.
 
@@ -89,7 +94,7 @@ def target_library_go(name, package, sources, module = None, deps = [], librarie
             module = module,
             sources = sources,
             visibility = ["//visibility:public"],
-            deps = [dep + ".module" for dep in deps],
+            deps = [_module_of(dep) for dep in deps],
         )
         installer(name + ".install", [name + ".module"])
 
