@@ -55,9 +55,13 @@ lock:
 mutants *args:
     cargo mutants "$@"
 
+[extension(".ps1")]
+[positional-arguments]
+[script("powershell.exe", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File")]
 [windows]
 mutants *args:
-    cargo mutants {{ args }}
+    cargo mutants @args
+    exit $LASTEXITCODE
 
 env:
     nix develop ./contrib/nix#devenv
@@ -84,5 +88,15 @@ test:
     cargo test {{ crates }} --benches --no-default-features
     {{ just_executable() }} --justfile {{ justfile() }} pkc::ffi::go::test
 
+[positional-arguments]
+[unix]
 zbuild *args:
-    bazel build {{ args }} //...
+    bazel build "$@" //...
+
+[extension(".ps1")]
+[positional-arguments]
+[script("powershell.exe", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File")]
+[windows]
+zbuild *args:
+    bazel build @args //...
+    exit $LASTEXITCODE
