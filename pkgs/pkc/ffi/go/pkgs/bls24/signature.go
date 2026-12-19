@@ -40,3 +40,12 @@ func (sig *Bls24Signature) ToBytes() []byte {
 func (sig *Bls24Signature) Equal(other *Bls24Signature) bool {
 	return sig.c == other.c
 }
+
+// point returns the storage of sig, or nil for a nil sig, which the native
+// library refuses with ErrFFIInvalidInput.
+func (sig *Bls24Signature) point() *C.dashpkc_bls24_sig {
+	if sig == nil {
+		return nil
+	}
+	return &sig.c
+}

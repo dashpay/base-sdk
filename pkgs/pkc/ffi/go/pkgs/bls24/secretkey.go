@@ -76,6 +76,33 @@ func (sk *Bls24SecretKey) VerifyPubkey(pk *Bls24PublicKey) bool {
 	return C.dashpkc_bls24_sk_verify_pubkey(sk.key(), pk.point()) == C.DASHPKC_OK
 }
 
+// SignDigest signs a 32-byte digest.
+func (sk *Bls24SecretKey) SignDigest(digest [DigestSize]byte) (*Bls24Signature, error) {
+	var sig Bls24Signature
+	if err := check(C.dashpkc_bls24_sk_sign_digest(sk.key(), ptr(digest[:]), &sig.c)); err != nil {
+		return nil, err
+	}
+	return &sig, nil
+}
+
+// SignMessage signs msg, hashed to the curve.
+func (sk *Bls24SecretKey) SignMessage(msg []byte) (*Bls24Signature, error) {
+	var sig Bls24Signature
+	if err := check(C.dashpkc_bls24_sk_sign_message(sk.key(), ptr(msg), C.size_t(len(msg)), &sig.c)); err != nil {
+		return nil, err
+	}
+	return &sig, nil
+}
+
+// ProvePossession signs the public key of sk, proving sk is known.
+func (sk *Bls24SecretKey) ProvePossession() (*Bls24Signature, error) {
+	var pop Bls24Signature
+	if err := check(C.dashpkc_bls24_sk_prove_possession(sk.key(), &pop.c)); err != nil {
+		return nil, err
+	}
+	return &pop, nil
+}
+
 // Equal reports whether sk and other are one key, in constant time.
 func (sk *Bls24SecretKey) Equal(other *Bls24SecretKey) bool {
 	return subtle.ConstantTimeCompare(sk.bytes(), other.bytes()) == 1

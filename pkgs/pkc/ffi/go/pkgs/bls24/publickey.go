@@ -48,3 +48,21 @@ func (pk *Bls24PublicKey) point() *C.dashpkc_bls24_pk {
 	}
 	return &pk.c
 }
+
+// VerifyDigest checks sig over a 32-byte digest, returning ErrVerifyFailed
+// when it does not verify.
+func (pk *Bls24PublicKey) VerifyDigest(digest [DigestSize]byte, sig *Bls24Signature) error {
+	return check(C.dashpkc_bls24_pk_verify_digest(pk.point(), ptr(digest[:]), sig.point()))
+}
+
+// VerifyMessage checks sig over msg, returning ErrVerifyFailed when it does
+// not verify.
+func (pk *Bls24PublicKey) VerifyMessage(msg []byte, sig *Bls24Signature) error {
+	return check(C.dashpkc_bls24_pk_verify_message(pk.point(), ptr(msg), C.size_t(len(msg)), sig.point()))
+}
+
+// VerifyPossession checks the proof of possession pop, returning
+// ErrVerifyFailed when it does not verify.
+func (pk *Bls24PublicKey) VerifyPossession(pop *Bls24Signature) error {
+	return check(C.dashpkc_bls24_pk_verify_possession(pk.point(), pop.point()))
+}
