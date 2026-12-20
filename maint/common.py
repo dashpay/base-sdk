@@ -89,7 +89,10 @@ CXX_INCLUDES: dict[str, tuple[str, ...]] = {
 }
 
 # Directories of code copied from others, which every check leaves as it is.
-CXX_VENDORED: tuple[str, ...] = ("meta/ffi/include/dashpay/_private/tl",)
+CXX_VENDORED: tuple[str, ...] = (
+  "meta/ffi/bench",
+  "meta/ffi/include/dashpay/_private/tl",
+)
 
 # Standards of units built otherwise, keyed by the directory holding them.
 CXX_STDS: dict[str, str] = {

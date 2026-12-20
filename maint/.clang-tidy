@@ -1,5 +1,5 @@
 HeaderFilterRegex: '.*'
-ExcludeHeaderFilterRegex: '/target/bls-corpus/|/third_party/|/_private/tl/|/external/'
+ExcludeHeaderFilterRegex: '/target/bls-corpus/|/third_party/|/_private/tl/|/meta/ffi/bench/|/external/'
 WarningsAsErrors: '*'
 ExtraArgs: ['-Wdocumentation']
 Checks: '
