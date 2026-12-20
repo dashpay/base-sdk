@@ -11,6 +11,7 @@ mod envelope;
 mod exports;
 mod handle;
 mod secret;
+mod self_test;
 mod shared;
 
 use crate::prelude::*;
