@@ -47,6 +47,34 @@ BOOST_AUTO_TEST_CASE(aggregates_of_messages_verify_against_their_keys)
   BOOST_CHECK(fails(same.fast_verify_aggregates_message(owned[2], pks), BlsError::VerifyFailed));
 }
 
+BOOST_AUTO_TEST_CASE(a_batch_reports_each_item_as_alone)
+{
+  const std::vector<Bls24SecretKey> sks{keys_of({3, 4, 5})};
+  std::vector<Bls24PublicKey> pks;
+  std::vector<Digest> digests;
+  std::vector<Bls24Signature> sigs;
+  for (uint8_t i{0}; i < 3; ++i) {
+    pks.push_back(sks[i].public_key().value());
+    digests.push_back(digest_of(i));
+    sigs.push_back(sks[i].sign_digest(digests.back()).value());
+  }
+  const auto all_ok{Bls24Signature::verify_batch_digests(pks, digests, sigs).value()};
+  BOOST_CHECK(std::ranges::all_of(all_ok, [](const BlsResult<void>& item) {
+    return item.has_value();
+  }));
+
+  sigs[1] = sks[1].sign_digest(digest_of(9)).value();
+  const auto one_bad{Bls24Signature::verify_batch_digests(pks, digests, sigs).value()};
+  BOOST_CHECK(one_bad[0].has_value() && one_bad[2].has_value());
+  BOOST_CHECK(fails(one_bad[1], BlsError::VerifyFailed));
+
+  BOOST_CHECK(fails(
+    Bls24Signature::verify_batch_digests(pks, std::span{digests}.first(2), sigs),
+    BlsError::CountMismatch
+  ));
+  BOOST_CHECK(Bls24Signature::verify_batch_digests({}, {}, {}).value().empty());
+}
+
 BOOST_AUTO_TEST_CASE(lists_fail_when_empty_or_holding_a_key_that_was_moved_from)
 {
   BOOST_CHECK(fails(Bls24SecretKey::aggregate({}), BlsError::EmptyAggregation));

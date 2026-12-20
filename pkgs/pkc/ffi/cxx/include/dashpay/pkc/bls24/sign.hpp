@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace dashpay::pkc {
 /** Bytes in a compressed signature, a point in G1. */
@@ -87,6 +88,22 @@ public:
    * @return The sum, or the failure.
    */
   static BlsResult<Bls24Signature> aggregate(std::span<const Bls24Signature> sigs);
+
+  /**
+   * Verifies each signature by its key over its digest, with one pairing
+   * check for all. A batch that fails is halved to find its failures.
+   *
+   * @param[in] pks     The keys.
+   * @param[in] digests The digests, one for each key.
+   * @param[in] sigs    The signatures, one for each key.
+   *
+   * @return The result of each item, or the failure of the call.
+   */
+  static BlsResult<std::vector<BlsResult<void>>> verify_batch_digests(
+    std::span<const Bls24PublicKey> pks,
+    std::span<const std::array<uint8_t, kBls24DigestLen>> digests,
+    std::span<const Bls24Signature> sigs
+  );
 
   /**
    * Evaluates the polynomial with signatures for coefficients at an id.

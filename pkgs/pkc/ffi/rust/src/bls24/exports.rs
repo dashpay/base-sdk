@@ -7,6 +7,7 @@
 //! Exports declared in headers for downstream use.
 
 use crate::bls::id::ShareId;
+use crate::bls24::batch::verify_batch_digests;
 use crate::bls24::envelope::{check_recipients, envelope, multi_envelope};
 use crate::bls24::handle::{Bls24Handle, Bls24PkHandle, Bls24SigHandle};
 use crate::bls24::secret::SecretKey;
@@ -246,6 +247,18 @@ export! {
 
   fn dashpkc_bls24_sig_sub_insecure(sig: *const Bls24SigHandle, other: *const Bls24SigHandle, out: *mut *mut Bls24SigHandle) {
     give(out, point(sig)?.sub_insecure(point(other)?)?)
+  }
+
+  fn dashpkc_bls24_sig_verify_batch_digests(
+    pks: *const *const Bls24PkHandle,
+    digests: *const u8,
+    sigs: *const *const Bls24SigHandle,
+    n: usize,
+    statuses: *mut i32,
+  ) {
+    let (pks, digests, sigs) = (points(pks, n)?, many(digests.cast::<[u8; 32]>(), n)?, points(sigs, n)?);
+    let items: Vec<_> = pks.iter().zip(digests).zip(sigs).map(|((pk, digest), sig)| (*pk, digest, sig)).collect();
+    emit_all(statuses, &verify_batch_digests(&items, &mut RngOs)?)
   }
 
   fn dashpkc_bls24_sig_verify_aggregates_digests(
@@ -514,6 +527,41 @@ mod tests {
       assert_eq!(dashpkc_bls24_sk_public_key(sk.as_ptr(), &raw mut pk), 0);
       (sk.assume_init(), Box::from_raw(pk))
     }
+  }
+
+  #[test]
+  fn batch_reports_each_item() {
+    let ((sk1, pk1), (sk2, pk2)) = (key(1), key(2));
+    let digests: [[u8; 32]; 4] = core::array::from_fn(|index| [index as u8; 32]);
+    let pks = [&pk1, &pk1, &pk2, &pk1].map(|pk| &raw const **pk);
+    let sigs = [(&sk1, 0), (&sk1, 0), (&sk2, 2), (&sk2, 3)].map(|(sk, index)| {
+      let mut sig = ptr::null_mut();
+      // SAFETY: the digest holds 32 bytes, the export writes `sig` before it
+      // is read, and the box takes over the signature.
+      unsafe {
+        assert_eq!(
+          dashpkc_bls24_sk_sign_digest(sk, digests[index].as_ptr(), &raw mut sig),
+          0
+        );
+        Box::from_raw(sig)
+      }
+    });
+    let sigs = sigs.each_ref().map(|sig| &raw const **sig);
+    let mut statuses = [-1; 4];
+    // SAFETY: each array holds four items, and the export writes four
+    // statuses.
+    let status = unsafe {
+      dashpkc_bls24_sig_verify_batch_digests(
+        pks.as_ptr(),
+        digests.as_ptr().cast(),
+        sigs.as_ptr(),
+        4,
+        statuses.as_mut_ptr(),
+      )
+    };
+    assert_eq!(status, 0);
+    let failed = Status::VerifyFailed as i32;
+    assert_eq!(statuses, [0, failed, 0, failed]);
   }
 
   #[test]
