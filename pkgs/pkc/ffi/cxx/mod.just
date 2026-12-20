@@ -10,6 +10,11 @@ zbuild *args:
 ztest *args:
     bazel test "$@" //pkgs/pkc/ffi/cxx/...
 
+# Run the benchmarks whose name holds `filter`, every benchmark without one
+[positional-arguments]
+bench *args:
+    bazel run -c opt //pkgs/pkc/ffi/cxx:bench_dashpkc -- "$@"
+
 # Install the C and C++ libraries and headers in `prefix`
 [positional-arguments]
 install prefix *args:
