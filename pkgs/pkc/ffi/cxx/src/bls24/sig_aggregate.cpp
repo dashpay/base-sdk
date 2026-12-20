@@ -11,9 +11,13 @@
 #include <dashpay/pkc/bls24/secret.hpp>
 #include <dashpay/pkc/bls24/sign.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <span>
+#include <tuple>
+#include <vector>
 
 namespace dashpay::pkc {
 using _details::BlsFfi;
@@ -40,6 +44,42 @@ BlsResult<Bls24SecretKey> Bls24SecretKey::aggregate(std::span<const Bls24SecretK
   return BlsFfi::raws(sks).and_then([](const auto& raw) {
     return BlsFfi::call<Bls24SecretKey>(dashpkc_bls24_sk_aggregate, raw);
   });
+}
+
+BlsResult<std::vector<BlsResult<void>>> Bls24Signature::verify_batch_digests(
+  std::span<const Bls24PublicKey> pks,
+  std::span<const std::array<uint8_t, kBls24DigestLen>> digests,
+  std::span<const Bls24Signature> sigs
+)
+{
+  if (pks.size() != digests.size() || pks.size() != sigs.size()) {
+    return BlsUnexpected{BlsError::CountMismatch};
+  }
+  std::vector<dashpkc_status> statuses(pks.size(), DASHPKC_OK);
+  const auto* const bytes = reinterpret_cast<const uint8_t*>(digests.data());
+  const dashpkc_status status{dashpkc_bls24_sig_verify_batch_digests(
+    /*pks=*/std::get<0>(BlsFfi::lower(pks)),
+    /*digests=*/bytes,
+    /*sigs=*/std::get<0>(BlsFfi::lower(sigs)),
+    /*n=*/pks.size(),
+    /*statuses=*/statuses.data()
+  )};
+  if (status != DASHPKC_OK) {
+    return BlsUnexpected{static_cast<BlsError>(status)};
+  }
+  std::vector<BlsResult<void>> results;
+  results.reserve(statuses.size());
+  std::ranges::transform(
+    statuses,
+    std::back_inserter(results),
+    [](dashpkc_status item) -> BlsResult<void> {
+      if (item != DASHPKC_OK) {
+        return BlsUnexpected{static_cast<BlsError>(item)};
+      }
+      return {};
+    }
+  );
+  return results;
 }
 
 BlsResult<void> Bls24Signature::verify_aggregates_digests(

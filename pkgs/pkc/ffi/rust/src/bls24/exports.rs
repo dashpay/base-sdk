@@ -148,6 +148,18 @@ export! {
     emit(out, one(sig)?.sub_insecure(one(other)?)?)
   }
 
+  fn dashpkc_bls24_sig_verify_batch_digests(
+    pks: *const PublicKey,
+    digests: *const u8,
+    sigs: *const Signature,
+    n: usize,
+    statuses: *mut i32,
+  ) {
+    let (pks, digests, sigs) = (many(pks, n)?, many(digests.cast::<[u8; 32]>(), n)?, many(sigs, n)?);
+    let results = Signature::verify_batch_digests(pks, digests, sigs, &mut UnwrapErr(SysRng));
+    emit_all(statuses, &results)
+  }
+
   fn dashpkc_bls24_sig_verify_aggregates_digests(
     sig: *const Signature,
     digests: *const u8,

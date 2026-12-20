@@ -400,6 +400,29 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_sig_verify_aggrega
 );
 
 /**
+ * Verifies each signature by its key over its digest, with one pairing check
+ * for all. Each item takes a weight of 128 bits from the operating system's
+ * random source, and a batch that fails is halved to find its failures.
+ *
+ * @param[in]  pks      @p n public keys.
+ * @param[in]  digests  @p n digests of DASHPKC_BLS24_DIGEST_SIZE bytes, laid
+ *                      end to end.
+ * @param[in]  sigs     @p n signatures.
+ * @param[in]  n        The number of items.
+ * @param[out] statuses @p n statuses, DASHPKC_OK for an item that verifies.
+ *
+ * @return DASHPKC_OK when every status is written, or the status of the
+ *         failure of the call.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_sig_verify_batch_digests(
+  const dashpkc_bls24_pk* pks,
+  const uint8_t* digests,
+  const dashpkc_bls24_sig* sigs,
+  size_t n,
+  dashpkc_status* statuses
+);
+
+/**
  * Verifies an aggregate of signatures, every one over the same digest. Only
  * the sum of the keys is bound, so verify each key's proof of possession
  * first.

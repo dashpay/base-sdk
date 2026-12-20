@@ -10,9 +10,10 @@ use crate::bls::id::ShareId;
 use crate::bls24::parse_all;
 use crate::bls24::public::PublicKey;
 use crate::prelude::*;
-use crate::status::Status;
+use crate::status::{code, Status};
 
-use dash_pkc::bls24::{Bls24SigShare, Bls24Signature, BLS24_SIG_LEN};
+use dash_pkc::bls24::{Bls24PublicKey, Bls24SigShare, Bls24Signature, BLS24_SIG_LEN};
+use rand_core::CryptoRng;
 
 /// A signature, laid out as `dashpkc_bls24_sig`.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -142,5 +143,40 @@ impl Signature {
     let keys = parse_all(pks, PublicKey::parse)?;
     let refs: Vec<_> = keys.iter().collect();
     Ok(self.parse()?.fast_verify_aggregates_message(msg, &refs)?)
+  }
+
+  /// Verifies each item of a key, a digest and a signature, with one pairing
+  /// check for all.
+  ///
+  /// Returns the status of each item, zero for one that verifies and the
+  /// failure of a parser for an item that does not parse.
+  pub(crate) fn verify_batch_digests(
+    pks: &[PublicKey],
+    digests: &[[u8; 32]],
+    sigs: &[Self],
+    rng: &mut impl CryptoRng,
+  ) -> Vec<i32> {
+    let parsed: Vec<Result<(Bls24PublicKey, Bls24Signature), Status>> = pks
+      .iter()
+      .zip(sigs)
+      .map(|(pk, sig)| Ok((pk.parse()?, sig.parse()?)))
+      .collect();
+    let items: Vec<(&Bls24PublicKey, &[u8; 32], &Bls24Signature)> = parsed
+      .iter()
+      .zip(digests)
+      .filter_map(|(item, digest)| item.as_ref().ok().map(|(pk, sig)| (pk, digest, sig)))
+      .collect();
+    let mut results = Bls24Signature::verify_batch_digests(&items, rng).into_iter();
+    parsed
+      .iter()
+      .map(|item| {
+        let result = item.as_ref().map_err(|status| *status).and_then(|_| {
+          results
+            .next()
+            .map_or(Err(Status::VerifyFailed), |result| result.map_err(Status::from))
+        });
+        code(result)
+      })
+      .collect()
   }
 }

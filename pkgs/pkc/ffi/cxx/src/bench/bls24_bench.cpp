@@ -231,6 +231,103 @@ void verify_batched(ankerl::nanobench::Bench& bench)
   });
 }
 
+/**
+ * Verifies the signatures of a block in one weighted batch.
+ *
+ * @param[in,out] bench The bench.
+ * @param[in] count     The count of signatures.
+ */
+void verify_batch(ankerl::nanobench::Bench& bench, size_t count)
+{
+  ankerl::nanobench::Rng rng{22};
+  const BenchVectors vectors{build_vectors(count, 0, rng)};
+  bench.run([&] {
+    const auto results{
+      Bls24Signature::verify_batch_digests(vectors.pks, vectors.digests, vectors.sigs).value()
+    };
+    require(std::ranges::all_of(results, [](const auto& item) { return item.has_value(); }));
+  });
+}
+
+void verify_batch_100(ankerl::nanobench::Bench& bench)
+{
+  verify_batch(bench, 100);
+}
+
+/**
+ * Verifies one weighted batch whose items share their key or their digest.
+ *
+ * @param[in,out] bench  The bench.
+ * @param[in] count      The count of signatures.
+ * @param[in] one_digest Whether every key signs one digest, or one key signs
+ *                       every digest.
+ * @param[in] failures   The count of signatures that fail.
+ */
+void verify_batch_shared(
+  ankerl::nanobench::Bench& bench, size_t count, bool one_digest, size_t failures
+)
+{
+  ankerl::nanobench::Rng rng{23};
+  BenchVectors vectors{build_vectors(count, 0, rng)};
+  for (size_t i{0}; i < count; ++i) {
+    if (one_digest) {
+      vectors.digests[i] = vectors.digests[0];
+    } else {
+      vectors.pks[i] = vectors.pks[0];
+    }
+    const Bls24SecretKey& signer{vectors.sks[one_digest ? i : 0]};
+    // A signature over another digest fails.
+    const Digest& signed_digest{vectors.digests[i < failures ? (i + 1) % count : i]};
+    vectors.sigs[i] =
+      signer.sign_digest(one_digest && i < failures ? Digest{} : signed_digest).value();
+  }
+  bench.run([&] {
+    const auto results{
+      Bls24Signature::verify_batch_digests(vectors.pks, vectors.digests, vectors.sigs).value()
+    };
+    for (size_t i{0}; i < count; ++i) {
+      require_outcome(results[i].has_value(), i < failures);
+    }
+  });
+}
+
+void verify_batch_one_key_64(ankerl::nanobench::Bench& bench)
+{
+  verify_batch_shared(bench, 64, false, 0);
+}
+
+void verify_batch_one_digest_64(ankerl::nanobench::Bench& bench)
+{
+  verify_batch_shared(bench, 64, true, 0);
+}
+
+void verify_batch_one_key_64_one_failure(ankerl::nanobench::Bench& bench)
+{
+  verify_batch_shared(bench, 64, false, 1);
+}
+
+/**
+ * Verifies one weighted batch of sixty-four digests under thirty-two keys,
+ * two digests to a key.
+ *
+ * @param[in,out] bench The bench.
+ */
+void verify_batch_two_per_key_64(ankerl::nanobench::Bench& bench)
+{
+  ankerl::nanobench::Rng rng{24};
+  BenchVectors vectors{build_vectors(64, 0, rng)};
+  for (size_t i{1}; i < vectors.pks.size(); i += 2) {
+    vectors.pks[i] = vectors.pks[i - 1];
+    vectors.sigs[i] = vectors.sks[i - 1].sign_digest(vectors.digests[i]).value();
+  }
+  bench.run([&] {
+    const auto results{
+      Bls24Signature::verify_batch_digests(vectors.pks, vectors.digests, vectors.sigs).value()
+    };
+    require(std::ranges::all_of(results, [](const auto& item) { return item.has_value(); }));
+  });
+}
+
 void sk_to_bytes(ankerl::nanobench::Bench& bench)
 {
   ankerl::nanobench::Rng rng{11};
@@ -466,6 +563,11 @@ const std::array kBls24Benches{
     verify_large_aggregated_block_1000_pre_verified
   },
   BenchCase{"BLS24_Verify_Batched", verify_batched},
+  BenchCase{"BLS24_VerifyBatch_100", verify_batch_100},
+  BenchCase{"BLS24_VerifyBatch_OneKey_64", verify_batch_one_key_64},
+  BenchCase{"BLS24_VerifyBatch_OneDigest_64", verify_batch_one_digest_64},
+  BenchCase{"BLS24_VerifyBatch_OneKey_64_OneFailure", verify_batch_one_key_64_one_failure},
+  BenchCase{"BLS24_VerifyBatch_TwoPerKey_64", verify_batch_two_per_key_64},
   BenchCase{"BLS24_SecKey_ToBytes", sk_to_bytes},
   BenchCase{"BLS24_PubKey_ToBytes", pk_to_bytes},
   BenchCase{"BLS24_Signature_ToBytes", sig_to_bytes},
