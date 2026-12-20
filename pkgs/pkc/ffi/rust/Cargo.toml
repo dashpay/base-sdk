@@ -31,6 +31,7 @@ dash-pkc = { version = "0.4.0-beta", path = "../..", default-features = false, f
 dash-types = { version = "0.3.0-beta", path = "../../../types", default-features = false }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rand_core = { workspace = true }
+sha2 = { version = "0.11", default-features = false }
 zeroize = { workspace = true }
 
 [dev-dependencies]

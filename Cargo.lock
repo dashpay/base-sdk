@@ -659,6 +659,7 @@ dependencies = [
  "getrandom",
  "rand_core",
  "rstest",
+ "sha2",
  "zeroize",
 ]
 

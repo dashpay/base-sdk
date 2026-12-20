@@ -16,5 +16,7 @@ mod bls12;
 mod bls24;
 #[expect(unsafe_code, reason = "C ABI")]
 mod entropy;
+#[expect(unsafe_code, reason = "C ABI")]
+mod hash;
 mod prelude;
 mod status;
