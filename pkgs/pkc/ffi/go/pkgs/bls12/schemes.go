@@ -51,11 +51,11 @@ func NewBasicSchemeMPL() *BasicSchemeMPL {
 
 // KeyGen derives a key from a seed of at least 32 bytes.
 func (s *BasicSchemeMPL) KeyGen(seed []byte) (*PrivateKey, error) {
-	var sk PrivateKey
-	if err := check(C.dashpkc_bls12_sk_from_seed(basic, ptr(seed), C.size_t(len(seed)), &sk.c)); err != nil {
+	sk := newPrivateKey()
+	if err := check(C.dashpkc_bls12_sk_from_seed(basic, ptr(seed), C.size_t(len(seed)), sk.key())); err != nil {
 		return nil, err
 	}
-	return &sk, nil
+	return sk, nil
 }
 
 // SkToG1 returns the public key of sk. It panics on a zero-value key, which no
@@ -68,7 +68,7 @@ func (s *BasicSchemeMPL) SkToG1(sk *PrivateKey) *G1Element {
 // returns.
 func (s *BasicSchemeMPL) Sign(sk *PrivateKey, msg []byte) *G2Element {
 	var sig G2Element
-	must(struct{}{}, check(C.dashpkc_bls12_sign(&sk.c, ptr(msg), C.size_t(len(msg)), &sig.c)))
+	must(struct{}{}, check(C.dashpkc_bls12_sign(sk.key(), ptr(msg), C.size_t(len(msg)), &sig.c)))
 	return &sig
 }
 

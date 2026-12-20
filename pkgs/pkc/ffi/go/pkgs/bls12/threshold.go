@@ -43,7 +43,7 @@ func HashFromString(hexString string) (Hash, error) {
 // encoding of sk. It panics on a zero-value key, which no constructor returns.
 func ThresholdSign(sk *PrivateKey, hash Hash) *G2Element {
 	var sig G2Element
-	must(struct{}{}, check(C.dashpkc_bls12_sign_as(&sk.c, ptr(hash[:]), HashSize, &sig.c)))
+	must(struct{}{}, check(C.dashpkc_bls12_sign_as(sk.key(), ptr(hash[:]), HashSize, &sig.c)))
 	return &sig
 }
 
@@ -58,11 +58,11 @@ func ThresholdVerify(pk *G1Element, hash Hash, sig *G2Element) bool {
 func ThresholdPrivateKeyShare(sks []*PrivateKey, hash Hash) (*PrivateKey, error) {
 	in, id := skList(sks), toID(hash)
 	defer clear(in)
-	var sk PrivateKey
-	if err := check(C.dashpkc_bls12_sk_share(first(in), C.size_t(len(in)), &id, &sk.c)); err != nil {
+	sk := newPrivateKey()
+	if err := check(C.dashpkc_bls12_sk_share(first(in), C.size_t(len(in)), &id, sk.key())); err != nil {
 		return nil, err
 	}
-	return &sk, nil
+	return sk, nil
 }
 
 // ThresholdPublicKeyShare evaluates the polynomial with coefficients pks at
@@ -95,11 +95,11 @@ func ThresholdPrivateKeyRecover(sks []*PrivateKey, hashes []Hash) (*PrivateKey, 
 	}
 	in, ids := skList(sks), toIDs(hashes)
 	defer clear(in)
-	var sk PrivateKey
-	if err := check(C.dashpkc_bls12_sk_recover(first(in), first(ids), C.size_t(len(in)), &sk.c)); err != nil {
+	sk := newPrivateKey()
+	if err := check(C.dashpkc_bls12_sk_recover(first(in), first(ids), C.size_t(len(in)), sk.key())); err != nil {
 		return nil, err
 	}
-	return &sk, nil
+	return sk, nil
 }
 
 // ThresholdPublicKeyRecover interpolates public key shares back to the master

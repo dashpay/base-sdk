@@ -43,8 +43,34 @@ var _ = Describe("PrivateKey", func() {
 		}
 	})
 
+	It("keeps its bytes from fmt inside an unexported field", func() {
+		sk := keyGen(seed(0))
+		held := struct{ key bls12.PrivateKey }{*sk}
+		for _, verb := range []string{"%v", "%+v", "%#v", "%d", "%p", "%s", "%x", "%X"} {
+			out := fmt.Sprintf(verb, held)
+			for _, form := range byteForms(sk.Serialize()) {
+				Expect(out).NotTo(ContainSubstring(form), "under %s", verb)
+			}
+		}
+	})
+
 	It("is refused once destroyed", func() {
 		sk := keyGen(seed(0))
+		sk.Destroy()
+		Expect(sk.Serialize()).To(Equal(filled(0, 32)))
+		_, err := sk.G1Element()
+		Expect(err).To(MatchError(bls12.ErrInvalidSecretKey))
+	})
+
+	It("shares its key with its copies", func() {
+		sk := keyGen(seed(0))
+		copied := *sk
+		sk.Destroy()
+		Expect(copied.Serialize()).To(Equal(filled(0, 32)))
+	})
+
+	It("is refused as a zero value", func() {
+		var sk bls12.PrivateKey
 		sk.Destroy()
 		Expect(sk.Serialize()).To(Equal(filled(0, 32)))
 		_, err := sk.G1Element()
