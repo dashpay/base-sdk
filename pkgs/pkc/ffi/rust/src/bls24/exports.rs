@@ -10,6 +10,7 @@ use crate::bls::id::ShareId;
 use crate::bls24::envelope::{check_envelope, check_multi_envelope, check_recipients, envelope, multi_envelope};
 use crate::bls24::public::PublicKey;
 use crate::bls24::secret::SecretKey;
+use crate::bls24::self_test::self_test;
 use crate::bls24::shared::Shared;
 use crate::bls24::signature::Signature;
 use crate::status::{code, Status};
@@ -41,6 +42,11 @@ export! {
   fn dashpkc_bls24_sk_from_ikm(ikm: *const u8, len: usize, out: *mut SecretKey) {
     emit(out, SecretKey::from_ikm(many(ikm, len)?)?)
   }
+}
+
+#[no_mangle]
+pub extern "C" fn dashpkc_bls24_self_test() -> i32 {
+  code(self_test())
 }
 
 #[no_mangle]

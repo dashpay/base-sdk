@@ -41,6 +41,7 @@ const (
 	ErrDecryptFailed            Error = C.DASHPKC_ERR_DECRYPT_FAILED
 	ErrEnvelopeTooLarge         Error = C.DASHPKC_ERR_ENVELOPE_TOO_LARGE
 	ErrEntropyUnavailable       Error = C.DASHPKC_ERR_ENTROPY_UNAVAILABLE
+	ErrSelfTestFailed           Error = C.DASHPKC_ERR_SELF_TEST_FAILED
 )
 
 var messages = map[Error]string{
@@ -67,6 +68,7 @@ var messages = map[Error]string{
 	ErrDecryptFailed:            "envelope does not authenticate under this key",
 	ErrEnvelopeTooLarge:         "envelope encodes past its size bound",
 	ErrEntropyUnavailable:       "the operating system's random source fails",
+	ErrSelfTestFailed:           "the library's operations disagree with each other",
 }
 
 // Error describes the failure.

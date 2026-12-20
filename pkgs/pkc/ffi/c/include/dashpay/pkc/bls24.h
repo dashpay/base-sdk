@@ -54,6 +54,15 @@ typedef struct dashpkc_bls24_shared {
 } dashpkc_bls24_shared;
 
 /**
+ * Signs and verifies with a fixed key, refuses a signature on another digest
+ * and decodes what the operations encode. A library that a compiler or linker
+ * broke fails here before it signs.
+ *
+ * @return DASHPKC_OK, or DASHPKC_ERR_SELF_TEST_FAILED.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_self_test(void);
+
+/**
  * Parses a secret key.
  *
  * @param[in]  bytes DASHPKC_BLS24_SK_SIZE bytes, a big-endian integer.

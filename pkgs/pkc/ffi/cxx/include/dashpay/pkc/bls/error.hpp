@@ -61,6 +61,8 @@ enum class BlsError : int32_t {
   EnvelopeTooLarge = DASHPKC_ERR_ENVELOPE_TOO_LARGE,
   /** The operating system's random source fails. */
   EntropyUnavailable = DASHPKC_ERR_ENTROPY_UNAVAILABLE,
+  /** The library's operations disagree with each other. */
+  SelfTestFailed = DASHPKC_ERR_SELF_TEST_FAILED,
 };
 
 /** A value, or the failure that withheld it. */

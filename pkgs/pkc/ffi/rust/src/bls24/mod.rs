@@ -11,6 +11,7 @@ mod envelope;
 mod exports;
 mod public;
 mod secret;
+mod self_test;
 mod shared;
 mod signature;
 
