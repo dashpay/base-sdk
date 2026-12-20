@@ -103,16 +103,17 @@ public:
 template <typename T>
 using FfiVector = std::vector<T, FfiAllocator<T>>;
 
-/** Releases one value the library allocated. */
+/** Destroys and releases one value the library allocated. */
 template <typename T>
 struct FfiDeleter {
   /**
-   * Releases the value.
+   * Destroys the value, then zeroes and releases its memory.
    *
-   * @param[in] value The value ffi_box allocated.
+   * @param[in] value The value allocated by FfiAllocator.
    */
   void operator()(T* value) const
   {
+    std::destroy_at(value);
     dashpay_free(/*ptr=*/value, /*size=*/sizeof(T), /*align=*/alignof(T));
   }
 };
