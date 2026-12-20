@@ -59,6 +59,8 @@ enum class BlsError : int32_t {
   DecryptFailed = DASHPKC_ERR_DECRYPT_FAILED,
   /** An envelope encodes past its size bound. */
   EnvelopeTooLarge = DASHPKC_ERR_ENVELOPE_TOO_LARGE,
+  /** The operating system's random source fails. */
+  EntropyUnavailable = DASHPKC_ERR_ENTROPY_UNAVAILABLE,
 };
 
 /** A value, or the failure that withheld it. */

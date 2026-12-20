@@ -47,6 +47,7 @@ const (
 	ErrZeroScalar               = bls.ErrZeroScalar
 	ErrDecryptFailed            = bls.ErrDecryptFailed
 	ErrEnvelopeTooLarge         = bls.ErrEnvelopeTooLarge
+	ErrEntropyUnavailable       = bls.ErrEntropyUnavailable
 )
 
 // ErrInvalidSize reports input bytes of the wrong length for their type.

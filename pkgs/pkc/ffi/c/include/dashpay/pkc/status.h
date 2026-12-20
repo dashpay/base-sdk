@@ -62,6 +62,8 @@ typedef enum dashpkc_status {
   DASHPKC_ERR_DECRYPT_FAILED = 21,
   /** An envelope encodes past its size bound. */
   DASHPKC_ERR_ENVELOPE_TOO_LARGE = 22,
+  /** The operating system's random source fails. */
+  DASHPKC_ERR_ENTROPY_UNAVAILABLE = 23,
 } dashpkc_status;
 
 // The library reads the enum as int32_t, which -fshort-enums would narrow.

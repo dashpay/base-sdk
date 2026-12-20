@@ -40,6 +40,7 @@ const (
 	ErrZeroScalar               Error = C.DASHPKC_ERR_ZERO_SCALAR
 	ErrDecryptFailed            Error = C.DASHPKC_ERR_DECRYPT_FAILED
 	ErrEnvelopeTooLarge         Error = C.DASHPKC_ERR_ENVELOPE_TOO_LARGE
+	ErrEntropyUnavailable       Error = C.DASHPKC_ERR_ENTROPY_UNAVAILABLE
 )
 
 var messages = map[Error]string{
@@ -65,6 +66,7 @@ var messages = map[Error]string{
 	ErrZeroScalar:               "input reduces to zero in the scalar field",
 	ErrDecryptFailed:            "envelope does not authenticate under this key",
 	ErrEnvelopeTooLarge:         "envelope encodes past its size bound",
+	ErrEntropyUnavailable:       "the operating system's random source fails",
 }
 
 // Error describes the failure.
