@@ -1,3 +1,4 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel/cc:targets.bzl", "target_library_cc")
 load("//bazel/rust:targets.bzl", "target_library_rust")
 
@@ -13,4 +14,14 @@ target_library_cc(
         "include/**/*.hpp",
     ]),
     install = False,
+)
+
+# martinus/nanobench, which the benchmarks of the bindings run on. One unit of
+# each program defines `ANKERL_NANOBENCH_IMPLEMENT` before including it.
+cc_library(
+    name = "nanobench",
+    testonly = True,
+    hdrs = ["bench/nanobench.h"],
+    strip_include_prefix = "bench",
+    visibility = ["//visibility:public"],
 )
