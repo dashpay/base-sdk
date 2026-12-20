@@ -89,6 +89,12 @@ CXX_INCLUDES: dict[str, tuple[str, ...]] = {
   ),
 }
 
+# Macros a unit is checked with, keyed by the directory holding it. Each names
+# an optional layer, which the checks cover as if built.
+CXX_DEFINES: dict[str, tuple[str, ...]] = {
+  "pkgs/pkc/ffi/cxx": ("ENABLE_DASHPKC_STATEFUL",),
+}
+
 # Directories of code copied from others, which every check leaves as it is.
 CXX_VENDORED: tuple[str, ...] = (
   "meta/ffi/bench",
@@ -510,7 +516,17 @@ def cxx_flags(repo_root: Path, unit: Path) -> list[str]:
         absent.append(include)
   if absent:
     raise FileNotFoundError(f"{', '.join(absent)} is absent")
-  return [f"-std={std}", *(f"-I{i}" for i in includes)]
+  defines = [
+    d
+    for holder, held in CXX_DEFINES.items()
+    if relative.is_relative_to(holder)
+    for d in held
+  ]
+  return [
+    f"-std={std}",
+    *(f"-D{d}" for d in defines),
+    *(f"-I{i}" for i in includes),
+  ]
 
 
 def cxx_environ() -> dict[str, str]:
