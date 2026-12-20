@@ -14,5 +14,7 @@ extern crate std;
 mod bls;
 mod bls12;
 mod bls24;
+#[expect(unsafe_code, reason = "C ABI")]
+mod entropy;
 mod prelude;
 mod status;
