@@ -10,4 +10,5 @@
 #include <dashpay/pkc/bls12.h>
 #include <dashpay/pkc/bls24.h>
 #include <dashpay/pkc/entropy.h>
+#include <dashpay/pkc/hash.h>
 #include <dashpay/pkc/status.h>

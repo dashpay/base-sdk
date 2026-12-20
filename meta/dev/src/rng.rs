@@ -140,7 +140,11 @@ impl<R: TryRng<Error = Infallible>> TryRng for RngFailAfter<R> {
     self.draw(R::try_next_u64)
   }
 
+  /// Writes over half of `dst` before it fails, as a source may.
   fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+    if self.left == 0 {
+      dst.split_at_mut(dst.len() / 2).0.fill(0xff);
+    }
     self.draw(|inner| inner.try_fill_bytes(dst))
   }
 }
