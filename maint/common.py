@@ -65,6 +65,7 @@ CXX_INCLUDES: dict[str, tuple[str, ...]] = {
     "pkgs/pkc/ffi/cxx/include",
     "pkgs/pkc/ffi/cxx/src",
   ),
+  "pkgs/pkc/ffi/cxx/src/bench": ("meta/ffi/bench",),
   # The last Bazel build of the tests, absent until it runs. It fetches the
   # test library beside its output tree.
   "pkgs/pkc/ffi/cxx/src/tests": (

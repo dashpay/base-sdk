@@ -9,7 +9,10 @@ target_library_cc(
             "src/**/*.cpp",
             "src/**/*.h",
         ],
-        exclude = ["src/tests/**"],
+        exclude = [
+            "src/bench/**",
+            "src/tests/**",
+        ],
     ),
     version_from = "dash-pkc",
     deps = ["//pkgs/pkc/ffi/c:dashpkc"],
@@ -23,5 +26,17 @@ target_binary_cc(
     deps = [
         ":dashpkc++",
         "@boost.test",
+    ],
+)
+
+target_binary_cc(
+    name = "bench_dashpkc",
+    testonly = True,
+    headers = glob(["src/bench/**/*.h"]),
+    install = False,
+    sources = glob(["src/bench/**/*.cpp"]),
+    deps = [
+        ":dashpkc++",
+        "//meta/ffi:nanobench",
     ],
 )
