@@ -154,6 +154,7 @@ jobs:
           install: >-
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-llvm
+            mingw-w64-x86_64-pkgconf
 
       - name: Put MinGW on the path
         if: runner.os == 'Windows'

@@ -44,6 +44,8 @@ The Go bindings of `dash-pkc` and their linter, which `just test` and `just lint
 1.26 or newer and a C compiler for cgo.
 
 On Windows, the bindings link the static library that an `x86_64-pc-windows-gnu` toolchain builds. Select one through
-`RUSTUP_TOOLCHAIN`, such as `stable-x86_64-pc-windows-gnu`, and put the MinGW-w64 `gcc` on `PATH`.
+`RUSTUP_TOOLCHAIN`, such as `stable-x86_64-pc-windows-gnu`. The bindings find the library through `pkg-config`, so put
+the MinGW-w64 `gcc` and `pkg-config` on `PATH`. MSYS2 provides both in its `mingw-w64-x86_64-gcc` and
+`mingw-w64-x86_64-pkgconf` packages, under `mingw64/bin`.
 
 <!-- [include:contrib/README.md:setup] -->

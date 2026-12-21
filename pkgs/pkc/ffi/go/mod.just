@@ -7,10 +7,6 @@ root := justfile_directory()
 prefix := root + "/target/prefix/pkc"
 export PKG_CONFIG_PATH := prefix + "/lib/pkgconfig"
 
-# Windows has no pkg-config, so the flags name the installed prefix directly.
-export CGO_CFLAGS := if os() == "windows" { "-I" + prefix + "/include" } else { env("CGO_CFLAGS", "") }
-export CGO_LDFLAGS := if os() == "windows" { prefix + "/lib/libdashpkc.a" } else { env("CGO_LDFLAGS", "") }
-
 # Build the bindings and their tests with Bazel
 [positional-arguments]
 zbuild *args:

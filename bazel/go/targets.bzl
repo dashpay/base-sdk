@@ -24,7 +24,7 @@ def _module_impl(ctx):
         info = dep[LibraryInfo]
         held = {path: file for path, file in info.files.items() if path.startswith("include/") or path.endswith(".a")}
         files.update({_LIBRARIES + path: file for path, file in held.items()})
-        links["// #cgo !windows pkg-config: " + info.package] = "\n".join(
+        links["// #cgo pkg-config: " + info.package] = "\n".join(
             ["// #cgo CFLAGS: -I{}include".format(up)] +
             ["// #cgo LDFLAGS: {}{}".format(up, path) for path in held if path.endswith(".a")] +
             # What pkg-config would add for the target, which no source names.
