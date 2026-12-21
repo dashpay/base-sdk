@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `dh::Bls24EsEnvelope::check_len` and `dh::Bls24EsMultiEnvelope::check_lens`, which bound the ciphertext lengths of an
+  envelope before ciphertext is copied.
+
+### Changed
+
+- Owned conversions between the BLS12-381 or BLS24-509 envelopes and their byte types move the ciphertexts into the
+  result.
+
 ## [0.4.0-beta] - 2026-12-18
 
 ### Added
