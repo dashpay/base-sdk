@@ -24,6 +24,19 @@ use core::str::FromStr;
 /// Maximum raw address length for any known BIP155 network type.
 const MAX_ADDR_LEN: usize = 512;
 
+/// Version of an onion address, the last byte of its text form.
+const TORV3_VERSION: u8 = 3;
+
+/// Computes the checksum an onion address carries over its public key.
+fn torv3_checksum(pubkey: &[u8; 32]) -> [u8; 2] {
+  let mut image = [0u8; 48];
+  image[..15].copy_from_slice(b".onion checksum");
+  image[15..47].copy_from_slice(pubkey);
+  image[47] = TORV3_VERSION;
+  let hash = sha3_256::Hash::hash(&image).to_byte_array();
+  [hash[0], hash[1]]
+}
+
 /// BIP155 network address.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, TypeId)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
@@ -60,39 +73,18 @@ impl BaseCodec for AddrV2 {
         });
       }
     }
-    let raw = codec::read_bytes(data, len)?;
-    match network {
-      NetworkType::Ipv4 => {
-        let mut buf = [0u8; 4];
-        buf.copy_from_slice(raw);
-        Ok(Self::Ipv4(buf))
-      }
-      NetworkType::Ipv6 => {
-        let mut buf = [0u8; 16];
-        buf.copy_from_slice(raw);
-        // Only network 6 is CJDNS, as in the reference implementation.
-        Ok(Self::Ipv6(buf))
-      }
-      NetworkType::TorV3 => {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(raw);
-        Ok(Self::TorV3(buf))
-      }
-      NetworkType::I2p => {
-        let mut buf = [0u8; 32];
-        buf.copy_from_slice(raw);
-        Ok(Self::I2p(buf))
-      }
-      NetworkType::Cjdns => {
-        let mut buf = [0u8; 16];
-        buf.copy_from_slice(raw);
-        Ok(Self::Cjdns(buf))
-      }
-      NetworkType::Unknown(n) => Ok(Self::Unknown {
-        network: n,
-        addr: raw.to_vec(),
-      }),
-    }
+    Ok(match network {
+      NetworkType::Ipv4 => Self::Ipv4(BaseCodec::decode(data)?),
+      // Only network 6 is CJDNS, whatever the prefix.
+      NetworkType::Ipv6 => Self::Ipv6(BaseCodec::decode(data)?),
+      NetworkType::TorV3 => Self::TorV3(BaseCodec::decode(data)?),
+      NetworkType::I2p => Self::I2p(BaseCodec::decode(data)?),
+      NetworkType::Cjdns => Self::Cjdns(BaseCodec::decode(data)?),
+      NetworkType::Unknown(network) => Self::Unknown {
+        network,
+        addr: codec::read_bytes(data, len)?.to_vec(),
+      },
+    })
   }
 
   fn encode(&self, buf: &mut impl EncodeBuf) {
@@ -219,18 +211,10 @@ impl fmt::Display for AddrV2 {
         write!(f, "[{ip}]")
       }
       Self::TorV3(pubkey) => {
-        const VERSION: u8 = 3;
-        let mut pre = [0u8; 48];
-        pre[..15].copy_from_slice(b".onion checksum");
-        pre[15..47].copy_from_slice(pubkey);
-        pre[47] = VERSION;
-        let hash = sha3_256::Hash::hash(&pre);
-        let cs = hash.to_byte_array();
         let mut buf = [0u8; 35];
         buf[..32].copy_from_slice(pubkey);
-        buf[32] = cs[0];
-        buf[33] = cs[1];
-        buf[34] = VERSION;
+        buf[32..34].copy_from_slice(&torv3_checksum(pubkey));
+        buf[34] = TORV3_VERSION;
         base32r_enc(&buf, f)?;
         f.write_str(".onion")
       }
@@ -265,24 +249,13 @@ impl FromStr for AddrV2 {
     if let Some(name) = s.strip_suffix(".onion") {
       let mut buf = [0u8; 35];
       base32r_dec(name, &mut buf)?;
-      let version = buf[34];
-      if version != 3 {
+      let [pubkey @ .., c0, c1, version] = buf;
+      if version != TORV3_VERSION {
         return Err(NetAddrError::BadVersion { version });
       }
-      let mut pubkey = [0u8; 32];
-      pubkey.copy_from_slice(&buf[..32]);
-      // Verify SHA3-256 checksum.
-      let mut pre = [0u8; 48];
-      pre[..15].copy_from_slice(b".onion checksum");
-      pre[15..47].copy_from_slice(&pubkey);
-      pre[47] = version;
-      let hash = sha3_256::Hash::hash(&pre);
-      let cs = hash.to_byte_array();
-      if buf[32] != cs[0] || buf[33] != cs[1] {
-        return Err(NetAddrError::BadChecksum {
-          expected: [cs[0], cs[1]],
-          actual: [buf[32], buf[33]],
-        });
+      let (expected, actual) = (torv3_checksum(&pubkey), [c0, c1]);
+      if actual != expected {
+        return Err(NetAddrError::BadChecksum { expected, actual });
       }
       return Ok(Self::TorV3(pubkey));
     }
