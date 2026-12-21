@@ -49,14 +49,16 @@ cfg_if::cfg_if! {
   if #[cfg(feature = "codec")] {
     #[allow(unused_macros, reason = "used by feature-gated submodules")]
     mod adapters;
+    mod array_buf;
     mod compact;
+    mod vec_buf;
 
     pub mod codec;
     pub mod type_id;
 
+    pub use array_buf::{ArrDecoder, ArrEncoder, ArrayBuf, MAX_ARR_SIZE};
     pub use compact::{CompactSize, CompactUint};
-    pub use entity::{VecDecoder, VecEncoder, MAX_SER_SIZE};
-    pub use secret::{ArrDecoder, ArrEncoder, ArrayBuf, MAX_ARR_SIZE};
+    pub use vec_buf::{VecDecoder, VecEncoder, MAX_SER_SIZE};
   }
 }
 

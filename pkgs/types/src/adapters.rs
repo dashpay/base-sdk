@@ -29,8 +29,7 @@ macro_rules! adapt_codec {
 pub mod bitcoin_primitives {
   use crate::codec::{BaseCodec, EncodeBuf};
   use crate::prelude::*;
-  use crate::secret::ArrayBuf;
-  use crate::{make_bytes, Hashable};
+  use crate::{make_bytes, ArrayBuf, Hashable};
 
   // nosemgrep: macro-no-bare-foreign-crate
   use ::bitcoin_primitives::script::{ScriptBuf, ScriptHashableTag};
