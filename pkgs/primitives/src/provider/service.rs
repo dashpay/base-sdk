@@ -114,3 +114,47 @@ pub(super) fn check_platform_fields(
     node_id.is_some() == has_node_id && p2p_port.is_some() == has_ports && http_port.is_some() == has_ports;
   (!is_carried).then_some(ProTxInvalid::BadPlatformFields)
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::prelude::*;
+  use crate::types::{AddrV2, NIEntry, ServiceV2};
+
+  use rstest::rstest;
+
+  const CORE: NIPurpose = NIPurpose::CoreP2p;
+  const P2P: NIPurpose = NIPurpose::PlatformP2p;
+  const HTTPS: NIPurpose = NIPurpose::PlatformHttps;
+
+  const MALFORMED: ProTxInvalid = ProTxInvalid::NetInfoInvalid {
+    error: NIError::Malformed,
+  };
+
+  /// An extended network info with one service for each of `purposes`.
+  fn extended(purposes: &[NIPurpose]) -> NetInfo {
+    let groups = purposes.iter().zip(20_000..).map(|(purpose, port)| {
+      let service = ServiceV2::new(AddrV2::Ipv4([1, 1, 1, 1]), port);
+      (*purpose, vec![NIEntry::Service(service)])
+    });
+    NetInfo::Extended(NetInfoV2::new(1, groups.collect()))
+  }
+
+  /// Every node needs a core entry. An Evo node also needs both platform
+  /// entries, and a regular one has neither.
+  #[rstest]
+  #[case::regular(MnType::Regular, &[CORE], None)]
+  #[case::regular_with_p2p(MnType::Regular, &[CORE, P2P], Some(MALFORMED))]
+  #[case::regular_with_https(MnType::Regular, &[CORE, HTTPS], Some(MALFORMED))]
+  #[case::evo(MnType::Evo, &[CORE, P2P, HTTPS], None)]
+  #[case::evo_without_core(MnType::Evo, &[P2P, HTTPS], Some(ProTxInvalid::NetInfoEmpty))]
+  #[case::evo_without_p2p(MnType::Evo, &[CORE, HTTPS], Some(ProTxInvalid::NetInfoEmpty))]
+  #[case::evo_without_https(MnType::Evo, &[CORE, P2P], Some(ProTxInvalid::NetInfoEmpty))]
+  fn entries_follow_the_node_type(
+    #[case] mn_type: MnType,
+    #[case] purposes: &[NIPurpose],
+    #[case] expected: Option<ProTxInvalid>,
+  ) {
+    assert_eq!(check_net_info(mn_type, &extended(purposes)), expected);
+  }
+}

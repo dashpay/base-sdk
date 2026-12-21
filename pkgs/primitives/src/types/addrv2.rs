@@ -399,6 +399,20 @@ mod tests {
     assert_eq!(expected.parse::<AddrV2>().unwrap(), addr);
   }
 
+  /// The onion text of `torv3_vec1` with its version or checksum altered.
+  #[rstest]
+  #[case::version(
+    "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryc.onion",
+    NetAddrError::BadVersion { version: 2 },
+  )]
+  #[case::checksum(
+    "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscsyd.onion",
+    NetAddrError::BadChecksum { expected: [0x21, 0x47], actual: [0x21, 0x4b] },
+  )]
+  fn onion_text_is_verified(#[case] text: &str, #[case] expected: NetAddrError) {
+    assert_eq!(text.parse::<AddrV2>(), Err(expected));
+  }
+
   /// An IPv6 address in fc00::/8 shows as text that reads back as CJDNS.
   #[rstest]
   fn ipv6_fc00_text_reads_as_cjdns() {
