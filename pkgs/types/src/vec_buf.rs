@@ -134,3 +134,64 @@ impl<T: BaseCodec<E> + SerBound, E> Default for VecDecoder<T, E> {
     Self::new(T::decode, T::MAX_SER_SIZE)
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::{VecDecoder, VecEncoder};
+  use crate::codec::{BaseCodec, DecodeError};
+  use crate::ArrDecoder;
+
+  use bitcoin_consensus_encoding::{Decoder, DecoderStatus, Encoder, EncoderStatus};
+  use rstest::*;
+
+  /// Most bytes the decoders under test buffer.
+  const LIMIT: usize = 4;
+
+  /// Feeds `input` to `dec` a byte at a time, then whatever is left at once.
+  /// Returns what `dec` decodes and how much of `input` it did not take.
+  fn feed<D: Decoder<Output = u16, Error = DecodeError>>(
+    mut dec: D,
+    input: &[u8],
+  ) -> (Result<u16, DecodeError>, usize) {
+    let mut taken = 0;
+    for byte in input.iter().take(LIMIT) {
+      assert_eq!(dec.read_limit(), LIMIT - taken);
+      let status = dec.push_bytes(&mut &[*byte][..]);
+      taken += 1;
+      assert_eq!(matches!(status, Ok(DecoderStatus::Ready)), taken == LIMIT);
+    }
+    let mut rest = &input[taken..];
+    assert!(dec.push_bytes(&mut rest).is_ok());
+    (dec.end(), rest.len())
+  }
+
+  /// The growable decoder and the wiping one bound their input alike, and
+  /// refuse bytes the value does not consume.
+  #[rstest]
+  #[case::whole(&[1, 0], Ok(1), 0)]
+  #[case::short(&[1], Err(DecodeError::Eof { needed: 2, remaining: 1 }), 0)]
+  #[case::trailing(&[1, 0, 9], Err(DecodeError::TrailingBytes { remaining: 1 }), 0)]
+  #[case::past_the_limit(&[1, 0, 9, 9, 9, 9], Err(DecodeError::TrailingBytes { remaining: 2 }), 2)]
+  fn decoders_bound_and_consume_alike(
+    #[case] input: &[u8],
+    #[case] expected: Result<u16, DecodeError>,
+    #[case] left: usize,
+  ) {
+    assert_eq!(
+      feed(VecDecoder::new(u16::decode, LIMIT), input),
+      (expected.clone(), left)
+    );
+    assert_eq!(
+      feed(ArrDecoder::<u16, LIMIT>::new(u16::decode), input),
+      (expected, left)
+    );
+  }
+
+  #[rstest]
+  fn vec_encoder_emits_its_bytes_once() {
+    let mut enc = VecEncoder::new([1, 2, 3].into());
+    assert_eq!(enc.current_chunk(), [1, 2, 3]);
+    assert!(matches!(enc.advance(), EncoderStatus::Finished));
+    assert!(enc.current_chunk().is_empty());
+  }
+}
