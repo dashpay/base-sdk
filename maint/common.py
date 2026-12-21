@@ -531,53 +531,6 @@ def cxx_environ() -> dict[str, str]:
   return env
 
 
-def find_up_dir(
-  start: Path,
-  predicate: Callable[[Path], bool],
-  label: str = "matching directory",
-  stop: Path | None = None,
-) -> Path:
-  """Walk upward from *start*, returning the first matching directory.
-
-  The walk ends after *stop* when given, so a directory above the tree
-  the caller belongs to cannot answer for one inside it.
-  """
-  for directory in (start, *start.parents):
-    if predicate(directory):
-      return directory
-    if directory == stop:
-      break
-  raise FileNotFoundError(f"{label} not found above {start}")
-
-
-def find_up_file(
-  start: Path,
-  name: str,
-  stop: Path | None = None,
-) -> Path | None:
-  """Walk upward from *start*, returning the first *name* found."""
-  try:
-    holder = find_up_dir(
-      start,
-      lambda d: (d / name).is_file(),
-      name,
-      stop=stop,
-    )
-  except FileNotFoundError:
-    return None
-  return holder / name
-
-
-def is_workspace_root(d: Path) -> bool:
-  """Return True if *d* looks like a Cargo workspace root."""
-  cargo = d / "Cargo.toml"
-  return (
-    cargo.is_file()
-    and "[workspace]" in cargo.read_text(encoding="utf-8")
-    and (d / "pkgs").is_dir()
-  )
-
-
 def require_bin(name: str, path: str | None = None) -> str:
   """Return the path to *name* or raise FileNotFoundError."""
   result = shutil.which(name, path=path)
@@ -598,14 +551,9 @@ def optional_bin(name: str, skipped: str = "") -> str | None:
     return None
 
 
-@cache
 def root_dir() -> Path:
-  """Return the workspace root (directory containing Cargo.toml)."""
-  return find_up_dir(
-    Path(__file__).resolve().parent,
-    is_workspace_root,
-    "workspace Cargo.toml",
-  )
+  """Return the repository root, which holds this file's directory."""
+  return Path(__file__).resolve().parents[1]
 
 
 def usable_threads() -> int:
