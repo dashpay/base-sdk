@@ -126,14 +126,27 @@ impl Bls24EsEnvelope {
   /// would encode to more than
   /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes.
   pub fn new(ephemeral_pk: Bls24PublicKey, ciphertext: Vec<u8>) -> Result<Self, BlsError> {
-    if ciphertext.len() < BLS24_TAG_LEN {
-      return Err(BlsError::InvalidCiphertextLength);
-    }
-    check_envelope(ciphertext.len())?;
+    Self::check_len(ciphertext.len())?;
     Ok(Self {
       ephemeral_pk,
       ciphertext,
     })
+  }
+
+  /// Bounds a ciphertext of `ciphertext_len` bytes for an envelope, before
+  /// the ciphertext is copied.
+  ///
+  /// # Errors
+  ///
+  /// Returns `InvalidCiphertextLength` when the ciphertext is shorter than a
+  /// [`BLS24_TAG_LEN`]-byte tag, and `EnvelopeTooLarge` when the envelope
+  /// would encode to more than
+  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes.
+  pub fn check_len(ciphertext_len: usize) -> Result<(), BlsError> {
+    if ciphertext_len < BLS24_TAG_LEN {
+      return Err(BlsError::InvalidCiphertextLength);
+    }
+    check_envelope(ciphertext_len)
   }
 
   /// Borrows the ciphertext.
@@ -209,14 +222,31 @@ impl Bls24EsMultiEnvelope {
   /// `InvalidCiphertextLength` when a ciphertext is shorter than a
   /// [`BLS24_TAG_LEN`]-byte tag.
   pub fn new(ephemeral_pk: Bls24PublicKey, ciphertexts: Vec<Vec<u8>>) -> Result<Self, BlsError> {
-    check_multi_envelope(ciphertexts.iter().map(Vec::len))?;
-    if ciphertexts.iter().any(|ciphertext| ciphertext.len() < BLS24_TAG_LEN) {
-      return Err(BlsError::InvalidCiphertextLength);
-    }
+    Self::check_lens(ciphertexts.iter().map(Vec::len))?;
     Ok(Self {
       ephemeral_pk,
       ciphertexts,
     })
+  }
+
+  /// Bounds ciphertexts of `ciphertext_lens` bytes for an envelope, before
+  /// the ciphertexts are copied.
+  ///
+  /// # Errors
+  ///
+  /// Returns `IndexTooLarge` when there are more ciphertexts than
+  /// [`BLS24_MAX_MULTI_RECIPIENTS`], `EnvelopeTooLarge` when the envelope
+  /// would encode to more than
+  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes, and
+  /// `InvalidCiphertextLength` when a ciphertext is shorter than a
+  /// [`BLS24_TAG_LEN`]-byte tag.
+  pub fn check_lens(ciphertext_lens: impl ExactSizeIterator<Item = usize>) -> Result<(), BlsError> {
+    let mut short = false;
+    check_multi_envelope(ciphertext_lens.inspect(|&len| short |= len < BLS24_TAG_LEN))?;
+    if short {
+      return Err(BlsError::InvalidCiphertextLength);
+    }
+    Ok(())
   }
 
   /// Borrows the per-recipient ciphertexts.

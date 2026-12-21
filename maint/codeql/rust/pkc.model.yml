@@ -65,6 +65,8 @@ extensions:
       - ["Bls24", "SecretKey", "decrypt_multi_es_aes256gcm_hkdfsha256"]       # Decrypt multi
       - ["Bls24", "PublicKey", "encrypt_es_aes256gcm_hkdfsha256"]             # Encrypt
       - ["Bls24", "PublicKey", "encrypt_multi_es_aes256gcm_hkdfsha256"]       # Encrypt multi
+      - ["Bls24", "EsEnvelope", "check_len"]                                  # Bound lengths before a copy
+      - ["Bls24", "EsMultiEnvelope", "check_lens"]                            # Bound lengths before a copy
       # Key derivation
       - ["Bls24", "SecretKey", "from_ikm"]                # Run key material through a KDF
       # Proof of possession
