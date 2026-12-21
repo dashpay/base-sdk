@@ -6,7 +6,7 @@
 
 //! Extension fields of a BLS24 curve.
 
-use crate::field::{batch_invert, Element, Quadratic, QuadraticConfig};
+use crate::field::{batch_invert_vartime, Element, Quadratic, QuadraticConfig};
 use crate::macros::impl_coefficient_ops;
 use crate::params::{BaseField, Bls24Params};
 use crate::prelude::*;
@@ -180,6 +180,16 @@ impl<P: Bls24Params> Fp12<P> {
     let c2 = (self.c0 + self.c2) * b0 - v0 + v1;
     Self::new(c0, c1, c2)
   }
+
+  /// Returns the norm to `Fp4` and the coefficients of the norm over the
+  /// element, which its inverse scales.
+  fn norm(&self) -> (Fp4<P>, [Fp4<P>; 3]) {
+    let t0 = self.c0.square() - (self.c1 * self.c2).mul_by_v();
+    let t1 = self.c2.square().mul_by_v() - self.c0 * self.c1;
+    let t2 = self.c1.square() - self.c0 * self.c2;
+    let norm = self.c0 * t0 + (self.c2 * t1 + self.c1 * t2).mul_by_v();
+    (norm, [t0, t1, t2])
+  }
 }
 
 impl_coefficient_ops!([P: Bls24Params] Fp12<P> { c0, c1, c2 });
@@ -203,12 +213,16 @@ impl<P: Bls24Params> Element for Fp12<P> {
   const ONE: Self = Self::new(Fp4::ONE, Fp4::ZERO, Fp4::ZERO);
 
   fn invert(&self) -> CtOption<Self> {
-    let t0 = self.c0.square() - (self.c1 * self.c2).mul_by_v();
-    let t1 = self.c2.square().mul_by_v() - self.c0 * self.c1;
-    let t2 = self.c1.square() - self.c0 * self.c2;
-    let norm = self.c0 * t0 + (self.c2 * t1 + self.c1 * t2).mul_by_v();
+    let (norm, [t0, t1, t2]) = self.norm();
     norm
       .invert()
+      .map(|inverse| Self::new(t0 * inverse, t1 * inverse, t2 * inverse))
+  }
+
+  fn invert_vartime(&self) -> Option<Self> {
+    let (norm, [t0, t1, t2]) = self.norm();
+    norm
+      .invert_vartime()
       .map(|inverse| Self::new(t0 * inverse, t1 * inverse, t2 * inverse))
   }
 }
@@ -300,7 +314,7 @@ impl<P: Bls24Params> Fp24<P> {
   }
 
   /// Returns the elements of the cyclotomic subgroup that `compressed` holds,
-  /// with one inversion for all.
+  /// with one inversion for all, in variable time.
   ///
   /// An element is `A + B w + C w^2` over `Fp4[y] / (y^2 - v)`, for `y = w^3`.
   /// The square of Granger and Scott takes `2 A B + y C^2` to
@@ -315,7 +329,7 @@ impl<P: Bls24Params> Fp24<P> {
       .iter()
       .map(|[a1, _, a4, _]| a1.square() - a4.square().mul_by_v())
       .collect();
-    batch_invert(&mut inverses);
+    batch_invert_vartime(&mut inverses);
     compressed
       .iter()
       .zip(inverses)

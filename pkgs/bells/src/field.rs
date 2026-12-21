@@ -45,6 +45,11 @@ pub trait Element:
 
   fn invert(&self) -> CtOption<Self>;
 
+  /// Returns the inverse in variable time, none for zero.
+  fn invert_vartime(&self) -> Option<Self> {
+    self.invert().into()
+  }
+
   /// Returns `a * b + c * d`.
   fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {
     a * b + c * d
@@ -79,12 +84,13 @@ pub trait Element:
   }
 }
 
-/// Inverts each nonzero value of `values`, with one inversion for all.
+/// Inverts each nonzero value of `values`, with one inversion for all, in
+/// variable time.
 ///
 /// # References
 ///
 /// - Section 10.3.1, "Speeding the Pollard and Elliptic Curve Methods of Factorization", Mathematics of Computation 48 (1987) <https://doi.org/10.1090/S0025-5718-1987-0866113-7>
-pub(crate) fn batch_invert<F: Element>(values: &mut [F]) {
+pub(crate) fn batch_invert_vartime<F: Element>(values: &mut [F]) {
   let nonzero = |value: &F| F::conditional_select(value, &F::ONE, value.is_zero());
   let mut product = F::ONE;
   let mut products = Vec::with_capacity(values.len());
@@ -92,7 +98,7 @@ pub(crate) fn batch_invert<F: Element>(values: &mut [F]) {
     products.push(product);
     product = product * nonzero(value);
   }
-  let mut inverse = product.invert().unwrap_or(F::ZERO);
+  let mut inverse = product.invert_vartime().unwrap_or(F::ZERO);
   for (value, product) in values.iter_mut().zip(products).rev() {
     let next = inverse * nonzero(value);
     *value = F::conditional_select(&(inverse * product), &F::ZERO, value.is_zero());
@@ -109,8 +115,8 @@ pub trait SignedField: Element {
   /// Bytes of an encoded element.
   const BYTES: usize;
 
-  /// `1 / 2`
-  const ONE_HALF: Self;
+  /// Returns half the element.
+  fn halve(&self) -> Self;
 
   /// `OS2FE` of [`Self::BYTES`] bytes, none when a coefficient is not below
   /// the modulus or the length is wrong.
@@ -210,6 +216,13 @@ impl<C: QuadraticConfig> Element for Quadratic<C> {
       .map(|norm_inverse| Self::new(self.c0 * norm_inverse, -(self.c1 * norm_inverse)))
   }
 
+  fn invert_vartime(&self) -> Option<Self> {
+    self
+      .norm()
+      .invert_vartime()
+      .map(|norm_inverse| Self::new(self.c0 * norm_inverse, -(self.c1 * norm_inverse)))
+  }
+
   fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {
     C::sum_of_two_products(a, b, c, d)
   }
@@ -224,7 +237,10 @@ where
   C::Base: SignedField,
 {
   const BYTES: usize = 2 * C::Base::BYTES;
-  const ONE_HALF: Self = Self::new(C::Base::ONE_HALF, C::Base::ZERO);
+
+  fn halve(&self) -> Self {
+    Self::new(self.c0.halve(), self.c1.halve())
+  }
 
   fn from_be_bytes(bytes: &[u8]) -> CtOption<Self> {
     let (high, low) = bytes.split_at(bytes.len() / 2);
@@ -250,14 +266,12 @@ where
         .map(|root| Self::new(C::Base::ZERO, root));
     }
     let s = self.norm().sqrt_vartime()?;
-    [(a0 + s) * C::Base::ONE_HALF, (a0 - s) * C::Base::ONE_HALF]
-      .into_iter()
-      .find_map(|candidate| {
-        let x = candidate.sqrt_vartime()?;
-        let inverse = Option::<C::Base>::from(x.double().invert())?;
-        let root = Self::new(x, a1 * inverse);
-        (root.square() == *self).then_some(root)
-      })
+    [(a0 + s).halve(), (a0 - s).halve()].into_iter().find_map(|candidate| {
+      let x = candidate.sqrt_vartime()?;
+      let inverse = Option::<C::Base>::from(x.double().invert())?;
+      let root = Self::new(x, a1 * inverse);
+      (root.square() == *self).then_some(root)
+    })
   }
 
   fn is_larger_than_negative(&self) -> Choice {
@@ -492,6 +506,14 @@ impl<P: Bls24Params, const L: usize> Element for Fp<P, L> {
     CtOption::from(self.0.invert()).map(Self)
   }
 
+  fn invert_vartime(&self) -> Option<Self> {
+    Option::from(self.0.invert_vartime()).map(Self)
+  }
+
+  fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {
+    Self::sum_of_products(&[(a, b), (c, d)], &[])
+  }
+
   fn square(&self) -> Self {
     Self(monty::square(&self.0))
   }
@@ -510,7 +532,10 @@ impl<P: Bls24Params, const L: usize> SignedField for Fp<P, L> {
     );
     bytes
   };
-  const ONE_HALF: Self = Self(ConstMontyForm::ONE.div_by_2());
+
+  fn halve(&self) -> Self {
+    Self(self.0.div_by_2())
+  }
 
   fn from_be_bytes(bytes: &[u8]) -> CtOption<Self> {
     if bytes.len() != Self::BYTES {
@@ -544,6 +569,11 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
       Twist::D => [Self::ZERO, Self::ZERO, half, Self(half.0.neg())],
       Twist::M => [Self::ZERO, Self::ZERO, Self::B, Self::ZERO],
     }
+  };
+
+  const TWIST_3B: [Self; 2] = {
+    let [_, _, c0, c1] = Self::TWIST_B;
+    [Self(c0.0.double().add(&c0.0)), Self(c1.0.double().add(&c1.0))]
   };
 
   /// `(t / f - 1) / 2`, for the trace `t = x0 + 1` and the `f` of
@@ -674,6 +704,10 @@ impl<P: Bls24Params, const L: usize, const N: usize> Fr<P, L, N> {
     }
     hex
   };
+
+  /// `|x0|`, the divisor that takes the digits of a scalar.
+  const DIGIT_DIVISOR: NonZero<crypto_bigint::U64> =
+    NonZero::<crypto_bigint::U64>::new_unwrap(Uint::from_u64(P::SEED.unsigned_abs()));
 
   /// `r - 2`
   const INVERSE_EXPONENT: Uint<L> = Self::ORDER.wrapping_sub(&Uint::from_u64(2));
@@ -864,8 +898,26 @@ impl<P: Bls24Params, const L: usize, const N: usize> PrimeField for Fr<P, L, N> 
 }
 
 impl<P: Bls24Params, const L: usize, const N: usize> ScalarField for Fr<P, L, N> {
+  const DIGIT_BASE: u64 = P::SEED.unsigned_abs();
+
   fn from_be_bytes_reduced(bytes: &[u8]) -> Self {
     Self(reduce_be(bytes, N))
+  }
+
+  /// Eight digits hold a scalar, as `r` is below `x0^8`. The divisions take
+  /// time that depends on the public base alone.
+  fn seed_digits(&self) -> [u64; 8] {
+    let mut value = self.0.retrieve();
+    let mut digits = [0; 8];
+    for digit in &mut digits {
+      let (mut quotient, mut remainder) = value.div_rem_vartime(&Self::DIGIT_DIVISOR);
+      *digit = u64::from(remainder);
+      core::mem::swap(&mut value, &mut quotient);
+      quotient.zeroize();
+      remainder.zeroize();
+    }
+    value.zeroize();
+    digits
   }
 }
 
@@ -948,7 +1000,7 @@ mod tests {
       let magnitude = small::<Params>(z.unsigned_abs());
       let z_fp = if z < 0 { -magnitude } else { magnitude };
       let (g_z, three_z2) = (g(z_fp), small::<Params>(3) * z_fp.square());
-      let c2 = -z_fp * F::ONE_HALF;
+      let c2 = (-z_fp).halve();
       let meets = Option::<F>::from(g_z.double().double().invert())
         .is_some_and(|inverse| is_square(-three_z2 * inverse) && (is_square(g_z) || is_square(g(c2))));
       let map = F::svdw(z);
@@ -965,7 +1017,7 @@ mod tests {
   /// `sign_GF_p` and its extension by the highest coefficient that is not zero,
   /// draft-irtf-cfrg-pairing-friendly-curves-16, section 5.1.
   fn assert_signs<P: Bls24Params>() {
-    let half = P::Fp::ONE_HALF;
+    let half = P::Fp::ONE.halve();
     assert!(bool::from(half.is_larger_than_negative()));
     assert!(!bool::from((half - P::Fp::ONE).is_larger_than_negative()));
     assert!(!bool::from(P::Fp::ZERO.is_larger_than_negative()));
@@ -1002,7 +1054,7 @@ mod tests {
     assert_eq!(out, below);
 
     assert!(bool::from(P::Fp::ONE.is_odd()) && !bool::from((-P::Fp::ONE).is_odd()));
-    assert_eq!(small::<P>(2) * P::Fp::ONE_HALF, P::Fp::ONE);
+    assert_eq!(small::<P>(2).halve(), P::Fp::ONE);
   }
 
   per_curve!(base_field_bytes, assert_base_field_bytes);
@@ -1095,7 +1147,7 @@ mod tests {
   /// elements with and without zero coefficients.
   fn assert_square_roots_follow_euler<P: Bls24Params>() {
     let mut half = vec![0u8; P::Fp::BYTES];
-    (P::Fp::ONE_HALF - P::Fp::ONE).write_be_bytes(&mut half);
+    (P::Fp::ONE.halve() - P::Fp::ONE).write_be_bytes(&mut half);
     let half = be_words(&half);
     for (index, mut a) in sample_fp4::<P>(12).into_iter().enumerate() {
       match index % 4 {

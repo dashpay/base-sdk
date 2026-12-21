@@ -131,6 +131,24 @@ macro_rules! impl_curve_ops {
         point.mul_ct(scalar)
       }
 
+      fn times_vartime(
+        point: &$crate::curve::Projective<$curve>,
+        scalar: &<$curve as $crate::curve::CurveSpec>::Scalar,
+      ) -> $crate::curve::Projective<$curve> {
+        $crate::curve::Projective::msm_vartime(::core::iter::once((*point, scalar)))
+      }
+
+      fn msm_vartime<'a>(
+        pairs: impl Iterator<
+          Item = (
+            $crate::curve::Projective<$curve>,
+            &'a <$curve as $crate::curve::CurveSpec>::Scalar,
+          ),
+        >,
+      ) -> $crate::curve::Projective<$curve> {
+        $crate::curve::Projective::msm_vartime(pairs)
+      }
+
       fn decode(
         bytes: &<$curve as $crate::curve::CurveSpec>::Repr,
       ) -> Result<$crate::curve::Projective<$curve>, $crate::error::Error> {

@@ -111,7 +111,7 @@ impl Bls24Params for Params {
 
   type KeyHash = sha2::Sha512;
 
-  /// The secret operations take at most 25 KiB of stack, or 50 KiB in debug.
+  /// The secret operations take at most 44 KiB of stack, or 46 KiB in debug.
   fn wipe_stack() {
     zeroize::zeroize_stack::<{ 64 * 1024 }>();
   }

@@ -59,6 +59,9 @@ pub trait BaseField: SignedField {
   /// `b` of the twist, as the coefficients of `(c0 + c1 u) + (c2 + c3 u) v`.
   const TWIST_B: [Self; 4];
 
+  /// `3 b` of the twist over `v`, as the coefficients of `c0 + c1 u`.
+  const TWIST_3B: [Self; 2];
+
   /// The cube root of unity for which `(BETA * x, y)` is `-x0^4` times
   /// `(x, y)` on G1.
   const BETA: Self;
@@ -100,8 +103,15 @@ pub trait BaseField: SignedField {
 
 /// The scalar field of a curve.
 pub trait ScalarField: PrimeField<Repr: Zeroize> + Zeroize {
+  /// `|x0|`, the base of [`Self::seed_digits`].
+  const DIGIT_BASE: u64;
+
   /// Returns the number big-endian `bytes` are, modulo the group order.
   fn from_be_bytes_reduced(bytes: &[u8]) -> Self;
+
+  /// Returns the digits of the scalar in base `|x0|`, least significant first,
+  /// in constant time.
+  fn seed_digits(&self) -> [u64; 8];
 }
 
 /// A fixed-size byte encoding usable as an `ff` or `group` representation.

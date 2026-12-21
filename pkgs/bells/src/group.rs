@@ -8,9 +8,10 @@
 
 use crate::curve::{CurveSpec, PointOps, Projective};
 use crate::error::Error;
-use crate::field::Fr;
+use crate::field::{Element, Fr};
 use crate::params::{BaseField, Bls24Params, Twist};
-use crate::tower::Fp4;
+use crate::tower::{Fp2, Fp4};
+use crate::util::MultiScalarMul;
 
 use ff::Field;
 use group::prime::PrimeGroup;
@@ -47,16 +48,33 @@ impl<P: Bls24Params> CurveSpec for G1Curve<P> {
   const B: P::Fp = P::Fp::B;
   const GENERATOR: Projective<Self> = Projective::from_affine(P::G1_GENERATOR[0], P::G1_GENERATOR[1]);
 
+  fn mul_by_3b(a: P::Fp) -> P::Fp {
+    a * (P::Fp::B.double() + P::Fp::B)
+  }
+
   /// Whether `x0^4 * point` is `(BETA * x, -y)`.
   fn is_torsion_free(point: &Projective<Self>) -> bool {
     let product = (0..4).fold(*point, |product, _| product.mul_vartime(P::SEED));
-    let image = Projective {
+    product == Self::mul_by_seed_fourth(point)
+  }
+
+  fn seed_multiples(point: &Projective<Self>) -> [Projective<Self>; 4] {
+    let mut multiples = [*point; 4];
+    for i in 1..4 {
+      multiples[i] = multiples[i - 1].mul_vartime(P::SEED.abs());
+    }
+    multiples
+  }
+
+  fn mul_by_seed_fourth(point: &Projective<Self>) -> Projective<Self> {
+    Projective {
       x: point.x * P::Fp::BETA,
       y: -point.y,
       z: point.z,
-    };
-    product == image
+    }
   }
+
+  const TERM_DIGITS: usize = 4;
 }
 
 /// The twist of `P`. Its point `(x, y)` is `(x * w^2, y * w^3)` on the curve
@@ -97,10 +115,38 @@ impl<P: Bls24Params> CurveSpec for G2Curve<P> {
     Fp4::from_coefficients(P::G2_GENERATOR[1]),
   );
 
+  /// `3 b` of the twist is `v` times an element of `Fp2`, which spares the
+  /// product of `Fp4` a third.
+  fn mul_by_3b(a: Fp4<P>) -> Fp4<P> {
+    let [c0, c1] = P::Fp::TWIST_3B;
+    a.mul_by_base(Fp2::new(c0, c1)).mul_by_v()
+  }
+
   /// Whether `psi(point)` is `x0 * point`.
   fn is_torsion_free(point: &Projective<Self>) -> bool {
     Self::psi(point) == point.mul_vartime(P::SEED)
   }
+
+  fn seed_multiples(point: &Projective<Self>) -> [Projective<Self>; 4] {
+    let mut multiples = [*point; 4];
+    for i in 1..4 {
+      let image = Self::psi(&multiples[i - 1]);
+      multiples[i] = if P::SEED < 0 { image.neg() } else { image };
+    }
+    multiples
+  }
+
+  /// The map `(x, y) -> (BETA * x, y)` is `-x0^4` on G1 and its inverse `x0^8`
+  /// on G2, so `(BETA^2 * x, y)` is `x0^16 = -x0^4` on G2.
+  fn mul_by_seed_fourth(point: &Projective<Self>) -> Projective<Self> {
+    Projective {
+      x: point.x.mul_by_fp(-(P::Fp::BETA + P::Fp::ONE)),
+      y: -point.y,
+      z: point.z,
+    }
+  }
+
+  const TERM_DIGITS: usize = 1;
 }
 
 /// A point of the group of order `r` of the curve `C`, or the point at
@@ -147,6 +193,11 @@ impl<C: CurveSpec> Point<C> {
   /// Returns the point times a scalar, in constant time.
   pub fn times(&self, scalar: &C::Scalar) -> Self {
     Self(C::Ops::times(&self.0, scalar))
+  }
+
+  /// Returns the point times a public scalar, in variable time.
+  pub fn times_vartime(&self, scalar: &C::Scalar) -> Self {
+    Self(C::Ops::times_vartime(&self.0, scalar))
   }
 
   /// Writes the point, compressed.
@@ -257,6 +308,16 @@ where
   }
 }
 
+impl<C, P, const L: usize, const N: usize> MultiScalarMul for Point<C>
+where
+  C: CurveSpec<Scalar = Fr<P, L, N>>,
+  P: Bls24Params,
+{
+  fn msm_vartime(points: &[Self], scalars: &[Self::Scalar]) -> Self {
+    Self(C::Ops::msm_vartime(points.iter().map(|point| point.0).zip(scalars)))
+  }
+}
+
 impl<C: CurveSpec> GroupEncoding for Point<C> {
   type Repr = C::Repr;
 
@@ -316,6 +377,8 @@ mod tests {
       assert!(G1Curve::<P>::is_torsion_free(&cleared));
     }
     for point in sample_twist_points::<P>(3) {
+      let b = G2Curve::<P>::B;
+      assert_eq!(G2Curve::<P>::mul_by_3b(point.x), point.x * (b + b + b));
       assert!(bool::from(point.is_on_curve()));
       assert!(!bool::from(point.mul_vartime_be(&r).is_identity()));
       assert!(!G2Curve::<P>::is_torsion_free(&point));
@@ -338,6 +401,8 @@ mod tests {
     }
     let g2 = G2Curve::<P>::GENERATOR;
     assert_eq!(G2Curve::<P>::psi(&g2), g2.mul_vartime(P::SEED));
+    let fourth = (0..4).fold(g2, |product, _| product.mul_vartime(P::SEED));
+    assert_eq!(G2Curve::<P>::mul_by_seed_fourth(&g2), fourth);
   }
 
   per_curve!(psi, assert_psi);
@@ -403,6 +468,36 @@ mod tests {
   }
 
   per_curve!(random_skips_zero, assert_random_skips_zero);
+
+  /// The variable-time products of G1 and G2 agree with constant-time
+  /// products, and a sum of products takes the indices both slices hold.
+  fn assert_vartime_products<P: Bls24Params>()
+  where
+    G1<P>: Group<Scalar = P::Fr> + MultiScalarMul,
+    G2<P>: Group<Scalar = P::Fr> + MultiScalarMul,
+  {
+    fn check<C: CurveSpec>(rng: &mut SeededRng)
+    where
+      Point<C>: Group<Scalar = C::Scalar> + MultiScalarMul,
+    {
+      let points: [Point<C>; 5] = core::array::from_fn(|_| Point::random(&mut *rng));
+      let scalars: [C::Scalar; 5] = core::array::from_fn(|_| C::Scalar::random(&mut *rng));
+      for (point, scalar) in points.iter().zip(&scalars) {
+        assert_eq!(point.times_vartime(scalar), point.times(scalar));
+      }
+      for (count, len) in [(5, 5), (5, 3), (2, 5), (0, 0)] {
+        let (points, scalars) = (&points[..count], &scalars[..len]);
+        let products = points.iter().zip(scalars).map(|(point, scalar)| point.times(scalar));
+        let sum = products.fold(Point::infinity(), |sum, product| sum + product);
+        assert_eq!(Point::msm_vartime(points, scalars), sum);
+      }
+    }
+    let mut rng = SeededRng(9);
+    check::<G1Curve<P>>(&mut rng);
+    check::<G2Curve<P>>(&mut rng);
+  }
+
+  per_curve!(vartime_products, assert_vartime_products);
 
   /// vsss-rs takes the scalar field and G2 as they are. A Feldman split of a
   /// secret verifies and recombines.
