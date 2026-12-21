@@ -2,6 +2,7 @@
 
 load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
 load("@rules_cc//cc/toolchains:artifacts.bzl", "cc_artifact_name_pattern")
+load("@rules_cc//cc/toolchains:feature.bzl", "cc_feature")
 load("@rules_cc//cc/toolchains:tool.bzl", "cc_tool")
 load("@rules_cc//cc/toolchains:tool_map.bzl", "cc_tool_map")
 load("@rules_cc//cc/toolchains:toolchain.bzl", "cc_toolchain")
@@ -76,7 +77,12 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
         name = "debug",
         actions = [_ACTIONS + "compile_actions"],
         args = ["-g"],
-        requires_any_of = [_FEATURES + "dbg"],
+    )
+
+    cc_feature(
+        name = "dbg",
+        args = [":debug"],
+        overrides = _FEATURES + "dbg",
     )
 
     cc_args(
@@ -86,7 +92,12 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
             "-O2",
             "-DNDEBUG",
         ],
-        requires_any_of = [_FEATURES + "opt"],
+    )
+
+    cc_feature(
+        name = "opt",
+        args = [":optimize"],
+        overrides = _FEATURES + "opt",
     )
 
     # A program carries the MinGW runtime, whose DLLs no test finds on `PATH`.
@@ -101,12 +112,14 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
         args = [
             ":system_headers",
             ":cxx_standard",
-            ":debug",
-            ":optimize",
         ] + ([":static_runtime"] if TRIPLES[triple][1] == "windows" else []),
         artifact_name_patterns = patterns,
         enabled_features = [_LEGACY],
-        known_features = [_LEGACY],
+        known_features = [
+            _LEGACY,
+            ":dbg",
+            ":opt",
+        ],
         tool_map = ":tools",
         visibility = ["//visibility:public"],
     )
