@@ -6,22 +6,26 @@
 
 //! Provider transaction signatures and the operator key.
 
+use super::prodistx::{dissolve_digest, ProDisTx};
+use super::proregtx::{join_digest, ProRegTx};
+use super::proupsharedregtx::{shared_registrar_digest, ProUpSharedRegTx};
 use super::ProTxVersion;
-use crate::hash_impl;
 use crate::prelude::*;
-use crate::sign::verify_bls;
+use crate::sign::{verify_bls, verify_compact_canonical};
+use crate::{hash_impl, Transaction};
 
 use bitcoin_hashes::sha256d;
 use dash_num::Hash256;
 use dash_pkc::bls::{
   BlsError, BlsPkBytes, BlsPkHash, BlsScChia, BlsScIetf, BlsScheme, BlsSigBytes, BLS_PK_LEN, BLS_SIG_LEN,
 };
-use dash_pkc::ecdsa::ECDSA_REC_SIG_LEN;
+use dash_pkc::ecdsa::{EcdsaError, ECDSA_REC_SIG_LEN};
+use dash_script::PubKeyHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 #[cfg(feature = "serde")]
 use dash_types::serialize::hex as serde_hex;
 use dash_types::type_id::TypeId;
-use dash_types::{dlgt_codec, make_bytes, type_cvrt, Hashable, Numeric};
+use dash_types::{dlgt_codec, make_bytes, type_cvrt, Hashable, Numeric, Signable};
 #[cfg(feature = "serde")]
 use serde::de::Error as _;
 #[cfg(feature = "serde")]
@@ -63,90 +67,62 @@ pub(crate) mod compact_hex {
   }
 }
 
-/// Collateral owner signature, empty when the collateral is spent.
-#[derive(Clone, Debug, Default, Eq, Hash, PartialEq, TypeId)]
-#[cfg_attr(
-  feature = "serde",
-  derive(::serde::Serialize, ::serde::Deserialize),
-  serde(transparent)
-)]
-pub struct CollateralSig(#[cfg_attr(feature = "serde", serde(with = "serde_hex"))] Vec<u8>);
+/// Declares an owner's compact signature, read at any length.
+macro_rules! owner_sig {
+  ($(#[$attr:meta])* $name:ident) => {
+    $(#[$attr])*
+    #[derive(Clone, Debug, Default, Eq, Hash, PartialEq, TypeId)]
+    #[cfg_attr(
+      feature = "serde",
+      derive(::serde::Serialize, ::serde::Deserialize),
+      serde(transparent)
+    )]
+    pub struct $name(#[cfg_attr(feature = "serde", serde(with = "serde_hex"))] Vec<u8>);
 
-impl BaseCodec for CollateralSig {
-  fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
-    Vec::decode(data).map(Self)
-  }
+    impl BaseCodec for $name {
+      fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
+        Vec::decode(data).map(Self)
+      }
 
-  fn encode(&self, buf: &mut impl EncodeBuf) {
-    self.0.encode(buf);
-  }
+      fn encode(&self, buf: &mut impl EncodeBuf) {
+        self.0.encode(buf);
+      }
+    }
+
+    impl Hashable for $name {
+      type Hash = Hash256;
+
+      fn hash(&self) -> Self::Hash {
+        Hash256::from_lendian(sha256d::Hash::hash(&self.0).to_byte_array())
+      }
+    }
+
+    impl $name {
+      pub(crate) fn new(sig: [u8; ECDSA_REC_SIG_LEN]) -> Self {
+        Self(sig.to_vec())
+      }
+
+      /// Borrows the signature, `None` when unsigned or not 65 bytes.
+      pub fn as_bytes(&self) -> Option<&[u8; ECDSA_REC_SIG_LEN]> {
+        self.0.as_slice().try_into().ok()
+      }
+
+      /// Borrows the bytes as read, empty when unsigned.
+      pub fn as_slice(&self) -> &[u8] {
+        &self.0
+      }
+    }
+  };
 }
 
-impl Hashable for CollateralSig {
-  type Hash = Hash256;
-
-  fn hash(&self) -> Self::Hash {
-    Hash256::from_lendian(sha256d::Hash::hash(&self.0).to_byte_array())
-  }
+owner_sig! {
+  /// Collateral owner signature, empty when the collateral is spent.
+  CollateralSig
 }
 
-impl CollateralSig {
-  pub(crate) fn new(sig: [u8; ECDSA_REC_SIG_LEN]) -> Self {
-    Self(sig.to_vec())
-  }
-
-  /// Borrows the signature, `None` when unsigned or not 65 bytes.
-  pub fn as_bytes(&self) -> Option<&[u8; ECDSA_REC_SIG_LEN]> {
-    self.0.as_slice().try_into().ok()
-  }
-
-  /// Borrows the bytes as read, empty when unsigned.
-  pub fn as_slice(&self) -> &[u8] {
-    &self.0
-  }
-}
-
-/// Owner signature.
-#[derive(Clone, Debug, Default, Eq, Hash, PartialEq, TypeId)]
-#[cfg_attr(
-  feature = "serde",
-  derive(::serde::Serialize, ::serde::Deserialize),
-  serde(transparent)
-)]
-pub struct OwnerSig(#[cfg_attr(feature = "serde", serde(with = "serde_hex"))] Vec<u8>);
-
-impl BaseCodec for OwnerSig {
-  fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
-    Vec::decode(data).map(Self)
-  }
-
-  fn encode(&self, buf: &mut impl EncodeBuf) {
-    self.0.encode(buf);
-  }
-}
-
-impl Hashable for OwnerSig {
-  type Hash = Hash256;
-
-  fn hash(&self) -> Self::Hash {
-    Hash256::from_lendian(sha256d::Hash::hash(&self.0).to_byte_array())
-  }
-}
-
-impl OwnerSig {
-  pub(crate) fn new(sig: [u8; ECDSA_REC_SIG_LEN]) -> Self {
-    Self(sig.to_vec())
-  }
-
-  /// Borrows the signature, `None` when unsigned or not 65 bytes.
-  pub fn as_bytes(&self) -> Option<&[u8; ECDSA_REC_SIG_LEN]> {
-    self.0.as_slice().try_into().ok()
-  }
-
-  /// Borrows the bytes as read, empty when unsigned.
-  pub fn as_slice(&self) -> &[u8] {
-    &self.0
-  }
+owner_sig! {
+  /// Owner signature.
+  OwnerSig
 }
 
 /// Operator signature, zero-filled when unsigned.
@@ -245,10 +221,10 @@ type_cvrt!(From<BlsPkBytes> for OperatorKey, |key| Self(*key));
 
 type_cvrt!(From<OperatorKey> for BlsPkBytes, |key| key.0);
 
-/// Declares a compact signature that names what it signs and delegates its
-/// codec to [`EcdsaRecSigArray`].
+/// Declares a share owner's consent, a compact low-S signature over the
+/// `$digest` of a `$ctx`, that delegates its codec to [`EcdsaRecSigArray`].
 macro_rules! rec_sig {
-  ($(#[$attr:meta])* $name:ident) => {
+  ($(#[$attr:meta])* $name:ident, $ctx:ty, $digest:path) => {
     $(#[$attr])*
     #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, TypeId)]
     #[cfg_attr(
@@ -270,22 +246,47 @@ macro_rules! rec_sig {
         self.0.as_bytes()
       }
     }
+
+    impl Signable for $name {
+      type Key = PubKeyHash;
+      type Context = $ctx;
+      type Error = EcdsaError;
+
+      fn payload(&self, ctx: &Self::Context) -> Vec<u8> {
+        $digest(ctx).to_vec()
+      }
+
+      fn set_signature(&mut self, sig: &[u8], key: &PubKeyHash, ctx: &Self::Context) -> Result<(), EcdsaError> {
+        let sig = <[u8; ECDSA_REC_SIG_LEN]>::try_from(sig).map_err(|_| EcdsaError::InvalidSignature)?;
+        verify_compact_canonical(&self.payload(ctx), &sig, key)?;
+        *self = EcdsaRecSigArray::from_bytes(sig).into();
+        Ok(())
+      }
+
+      fn reset_signature(&mut self) {
+        *self = Self::default();
+      }
+
+      fn verify(&self, key: &PubKeyHash, ctx: &Self::Context) -> Option<EcdsaError> {
+        verify_compact_canonical(&self.payload(ctx), self.as_bytes(), key).err()
+      }
+    }
   };
 }
 
 rec_sig! {
   /// Consent of a collateral share owner to a shared registration.
-  JoinSig
+  JoinSig, (Transaction, ProRegTx), join_digest
 }
 
 rec_sig! {
   /// Signature of a share owner dissolving a shared masternode.
-  DissolveSig
+  DissolveSig, (Transaction, ProDisTx), dissolve_digest
 }
 
 rec_sig! {
   /// Signature of a share owner replacing the keys of a shared masternode.
-  SharedRegistrarSig
+  SharedRegistrarSig, ProUpSharedRegTx, shared_registrar_digest
 }
 
 #[cfg(test)]
@@ -297,7 +298,6 @@ mod tests {
   use crate::{InputsHash, MnType, NetInfo, NetInfoV2, RevocationReason, TxHash};
 
   use bitcoin_primitives::script::ScriptPubKeyBuf;
-  use dash_types::Signable;
   use rstest::rstest;
 
   /// Any header byte survives a decode and encode round trip.

@@ -7,18 +7,16 @@
 //! ProDisTx shared masternode dissolution payload (type 10).
 
 use super::share::MAX_SHARES;
-use super::{DissolveSig, EcdsaRecSigArray};
+use super::DissolveSig;
 use crate::codec::{decode_list, encode_list, impl_payload};
 use crate::prelude::*;
-use crate::sign::{sha256d, verify_compact_canonical, write_tx_header};
+use crate::sign::{sha256d, write_tx_header};
 use crate::sptx::ProTxInvalid;
 use crate::{hash_impl, Transaction, TxHash};
 
-use dash_pkc::ecdsa::{EcdsaError, ECDSA_REC_SIG_LEN};
-use dash_script::PubKeyHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
-use dash_types::{impl_new, Checkable, Signable};
+use dash_types::{impl_new, Checkable};
 use getset::{CopyGetters, Getters};
 
 use core::fmt;
@@ -68,46 +66,25 @@ impl BaseCodec for ProDisTx {
   }
 }
 
-/// The signature of a share owner dissolving a shared masternode.
-impl Signable for DissolveSig {
-  type Key = PubKeyHash;
-  type Context = (Transaction, ProDisTx);
-  type Error = EcdsaError;
-
-  fn payload(&self, (tx, ptx): &(Transaction, ProDisTx)) -> Vec<u8> {
-    let mut buf = Vec::new();
-    String::from(PREFIX_STR).encode(&mut buf);
-    ptx.version.encode(&mut buf);
-    write_tx_header(tx, &mut buf);
-    for input in tx.inputs() {
-      input.prevout().encode(&mut buf);
-    }
-    for input in tx.inputs() {
-      input.sequence().encode(&mut buf);
-    }
-    for output in tx.outputs() {
-      output.encode(&mut buf);
-    }
-    ptx.pro_tx_hash.encode(&mut buf);
-    ptx.actor_index.encode(&mut buf);
-    (ptx.sigs.len() as u8).encode(&mut buf);
-    sha256d(&buf).to_vec()
+/// The digest a [`DissolveSig`] signs.
+pub(super) fn dissolve_digest((tx, ptx): &(Transaction, ProDisTx)) -> [u8; 32] {
+  let mut buf = Vec::new();
+  String::from(PREFIX_STR).encode(&mut buf);
+  ptx.version.encode(&mut buf);
+  write_tx_header(tx, &mut buf);
+  for input in tx.inputs() {
+    input.prevout().encode(&mut buf);
   }
-
-  fn set_signature(&mut self, sig: &[u8], key: &PubKeyHash, ctx: &Self::Context) -> Result<(), EcdsaError> {
-    let sig = <[u8; ECDSA_REC_SIG_LEN]>::try_from(sig).map_err(|_| EcdsaError::InvalidSignature)?;
-    verify_compact_canonical(&self.payload(ctx), &sig, key)?;
-    *self = EcdsaRecSigArray::from_bytes(sig).into();
-    Ok(())
+  for input in tx.inputs() {
+    input.sequence().encode(&mut buf);
   }
-
-  fn reset_signature(&mut self) {
-    *self = Self::default();
+  for output in tx.outputs() {
+    output.encode(&mut buf);
   }
-
-  fn verify(&self, key: &PubKeyHash, ctx: &Self::Context) -> Option<EcdsaError> {
-    verify_compact_canonical(&self.payload(ctx), self.as_bytes(), key).err()
-  }
+  ptx.pro_tx_hash.encode(&mut buf);
+  ptx.actor_index.encode(&mut buf);
+  (ptx.sigs.len() as u8).encode(&mut buf);
+  sha256d(&buf)
 }
 
 impl Checkable for ProDisTx {

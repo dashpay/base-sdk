@@ -11,13 +11,11 @@ use super::service::{
   encode_net_info, encode_platform_fields, PlatformFields,
 };
 use super::share::{check_payout_version, check_payouts, check_shares, EVO_COLLATERAL, MAX_REWARD, REGULAR_COLLATERAL};
-use super::{CollateralShare, CollateralSig, EcdsaRecSigArray, JoinSig, OperatorKey, PayoutShare, ProTxVersion};
+use super::{CollateralShare, CollateralSig, JoinSig, OperatorKey, PayoutShare, ProTxVersion};
 use crate::codec::{decode_items, decode_list, encode_items, encode_list, impl_payload};
 use crate::prelude::*;
 use crate::provider::PlatformNodeId;
-use crate::sign::{
-  message_digest, sha256d, unsigned_digest, verify_compact, verify_compact_canonical, write_tx_header,
-};
+use crate::sign::{message_digest, sha256d, unsigned_digest, verify_compact, write_tx_header};
 use crate::sptx::{InputsHash, MnType, ProTxInvalid, MAX_OPERATOR_REWARD};
 use crate::types::{NITrait, NetInfo};
 use crate::{hash_impl, Transaction, TxHash};
@@ -245,60 +243,39 @@ impl Signable for ProRegTx {
   }
 }
 
-/// The consent of a share owner to a shared registration.
-impl Signable for JoinSig {
-  type Key = PubKeyHash;
-  type Context = (Transaction, ProRegTx);
-  type Error = EcdsaError;
-
-  fn payload(&self, (tx, ptx): &(Transaction, ProRegTx)) -> Vec<u8> {
-    let mut prevouts = Vec::new();
-    let mut outputs = Vec::new();
-    for input in tx.inputs() {
-      input.prevout().encode(&mut prevouts);
-    }
-    for output in tx.outputs() {
-      output.encode(&mut outputs);
-    }
-
-    let mut buf = Vec::new();
-    String::from(PREFIX_STR).encode(&mut buf);
-    ptx.version.encode(&mut buf);
-    write_tx_header(tx, &mut buf);
-    sha256d(&prevouts).encode(&mut buf);
-    for input in tx.inputs() {
-      input.sequence().encode(&mut buf);
-    }
-    sha256d(&outputs).encode(&mut buf);
-    ptx.mn_type.to_base().encode(&mut buf);
-    ptx.mode.encode(&mut buf);
-    encode_net_info(ptx.version, &ptx.net_info, &mut buf);
-    if ptx.mn_type == MnType::Evo {
-      ptx.platform_node_id.unwrap_or_default().encode(&mut buf);
-    }
-    ptx.key_id_voting.encode(&mut buf);
-    ptx.pub_key_operator.encode(&mut buf);
-    ptx.operator_reward.encode(&mut buf);
-    encode_list(&ptx.shares, &mut buf);
-    ptx.early_period_blocks.encode(&mut buf);
-    ptx.early_penalty.encode(&mut buf);
-    sha256d(&buf).to_vec()
+/// The digest a [`JoinSig`] signs.
+pub(super) fn join_digest((tx, ptx): &(Transaction, ProRegTx)) -> [u8; 32] {
+  let mut prevouts = Vec::new();
+  let mut outputs = Vec::new();
+  for input in tx.inputs() {
+    input.prevout().encode(&mut prevouts);
+  }
+  for output in tx.outputs() {
+    output.encode(&mut outputs);
   }
 
-  fn set_signature(&mut self, sig: &[u8], key: &PubKeyHash, ctx: &Self::Context) -> Result<(), EcdsaError> {
-    let sig = <[u8; ECDSA_REC_SIG_LEN]>::try_from(sig).map_err(|_| EcdsaError::InvalidSignature)?;
-    verify_compact_canonical(&self.payload(ctx), &sig, key)?;
-    *self = EcdsaRecSigArray::from_bytes(sig).into();
-    Ok(())
+  let mut buf = Vec::new();
+  String::from(PREFIX_STR).encode(&mut buf);
+  ptx.version.encode(&mut buf);
+  write_tx_header(tx, &mut buf);
+  sha256d(&prevouts).encode(&mut buf);
+  for input in tx.inputs() {
+    input.sequence().encode(&mut buf);
   }
-
-  fn reset_signature(&mut self) {
-    *self = Self::default();
+  sha256d(&outputs).encode(&mut buf);
+  ptx.mn_type.to_base().encode(&mut buf);
+  ptx.mode.encode(&mut buf);
+  encode_net_info(ptx.version, &ptx.net_info, &mut buf);
+  if ptx.mn_type == MnType::Evo {
+    ptx.platform_node_id.unwrap_or_default().encode(&mut buf);
   }
-
-  fn verify(&self, key: &PubKeyHash, ctx: &Self::Context) -> Option<EcdsaError> {
-    verify_compact_canonical(&self.payload(ctx), self.as_bytes(), key).err()
-  }
+  ptx.key_id_voting.encode(&mut buf);
+  ptx.pub_key_operator.encode(&mut buf);
+  ptx.operator_reward.encode(&mut buf);
+  encode_list(&ptx.shares, &mut buf);
+  ptx.early_period_blocks.encode(&mut buf);
+  ptx.early_penalty.encode(&mut buf);
+  sha256d(&buf)
 }
 
 impl Checkable for ProRegTx {
