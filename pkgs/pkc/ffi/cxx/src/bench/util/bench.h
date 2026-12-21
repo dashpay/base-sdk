@@ -38,6 +38,9 @@ struct BenchCase {
 /** @return The benchmarks of BLS24-509. */
 std::span<const BenchCase> bls24_benches();
 
+/** @return The benchmarks of the stateful layer, none without it. */
+std::span<const BenchCase> bls24_stateful_benches();
+
 /**
  * Fails the benchmark when a check does not hold.
  *
