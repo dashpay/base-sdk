@@ -399,10 +399,7 @@ impl Checkable for NetInfoV2 {
   type Error = NIError;
 
   fn check(&self) -> Option<Self::Error> {
-    if !Self::is_supported(self.version) {
-      return Some(NIError::Malformed);
-    }
-    if self.groups.is_empty() {
+    if !Self::is_supported(self.version) || self.groups.is_empty() {
       return Some(NIError::Malformed);
     }
     if self
@@ -412,34 +409,20 @@ impl Checkable for NetInfoV2 {
     {
       return Some(NIError::Malformed);
     }
-    // Duplicate purpose key detection.
-    for i in 0..self.groups.len() {
-      for j in (i + 1)..self.groups.len() {
-        if self.groups[i].0 == self.groups[j].0 {
-          return Some(NIError::Duplicate);
-        }
+    for (i, (purpose, _)) in self.groups.iter().enumerate() {
+      if self.groups[..i].iter().any(|(earlier, _)| earlier == purpose) {
+        return Some(NIError::Duplicate);
       }
     }
-    if self
-      .groups
-      .windows(2)
-      .any(|pair| pair[0].0.to_base() > pair[1].0.to_base())
-    {
+    if !self.groups.is_sorted_by_key(|(purpose, _)| purpose.to_base()) {
       return Some(NIError::Malformed);
     }
     // addr:port duplicates across all entries
     let all: Vec<&NIEntry> = self.groups.iter().flat_map(|(_, g)| g.iter()).collect();
-    for i in 0..all.len() {
-      for j in (i + 1)..all.len() {
-        if all[i] == all[j] {
-          return Some(NIError::Duplicate);
-        }
-      }
+    if all.iter().enumerate().any(|(i, entry)| all[i + 1..].contains(entry)) {
+      return Some(NIError::Duplicate);
     }
     for (purpose, group) in &self.groups {
-      if matches!(purpose, NIPurpose::Unknown(_)) {
-        return Some(NIError::Malformed);
-      }
       if group.is_empty() {
         return Some(NIError::Malformed);
       }
@@ -450,30 +433,24 @@ impl Checkable for NetInfoV2 {
         });
       }
       // addr-only duplicates within purpose group
-      for i in 0..group.len() {
-        for j in (i + 1)..group.len() {
-          if same_addr(&group[i], &group[j]) {
-            return Some(NIError::Duplicate);
-          }
+      for (i, entry) in group.iter().enumerate() {
+        if group[..i].iter().any(|earlier| same_addr(earlier, entry)) {
+          return Some(NIError::Duplicate);
         }
       }
       for entry in group {
-        if let NIEntry::Service(svc) = entry {
-          if matches!(svc.addr(), AddrV2::Unknown { .. }) {
-            return Some(NIError::BadType {
-              entry_type: svc.addr().network().to_base(),
-            });
-          }
-        }
-        if matches!(entry, NIEntry::Domain { .. }) && *purpose != NIPurpose::PlatformHttps {
-          return Some(NIError::BadType { entry_type: 0x02 });
-        }
         let error = match entry {
-          NIEntry::Service(svc) => check_service(svc, Some(*purpose)),
+          NIEntry::Service(svc) => match svc.addr() {
+            AddrV2::Unknown { network, .. } => Some(NIError::BadType { entry_type: *network }),
+            _ => check_service(svc, Some(*purpose)),
+          },
+          NIEntry::Domain { .. } if *purpose != NIPurpose::PlatformHttps => Some(NIError::BadType {
+            entry_type: NIEntryCode::Domain.to_base(),
+          }),
           _ => entry.check(),
         };
-        if let Some(e) = error {
-          return Some(e);
+        if error.is_some() {
+          return error;
         }
       }
     }
