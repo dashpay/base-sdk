@@ -181,6 +181,12 @@ impl<P: Bls24Params> Fp12<P> {
     Self::new(c0, c1, c2)
   }
 
+  /// Returns the product with `b0`, a sparse element whose other coefficients
+  /// vanish.
+  pub(crate) fn mul_by_0(&self, b0: Fp4<P>) -> Self {
+    Self::new(self.c0 * b0, self.c1 * b0, self.c2 * b0)
+  }
+
   /// Returns the norm to `Fp4` and the coefficients of the norm over the
   /// element, which its inverse scales.
   fn norm(&self) -> (Fp4<P>, [Fp4<P>; 3]) {
@@ -346,9 +352,22 @@ impl<P: Bls24Params> Fp24<P> {
   }
 
   /// Returns the product with `c0 + c1 * w + c2 * w^2 + c3 * w^3`.
+  #[cfg_attr(not(test), expect(dead_code))]
   pub(crate) fn mul_by_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
     let low = self.c0.mul_by_01(c0, c2);
     let high = self.c1.mul_by_01(c1, c3);
+    let cross = (self.c0 + self.c1).mul_by_01(c0 + c1, c2 + c3) - low - high;
+    Self::new(low + high.mul_by_s(), cross)
+  }
+
+  /// Returns the product with a line in its twist-specific sparse form.
+  pub(crate) fn mul_by_sparse_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
+    let (low, high) = match P::TWIST {
+      // D-type lines have no `w^2` coefficient.
+      crate::params::Twist::D => (self.c0.mul_by_0(c0), self.c1.mul_by_01(c1, c3)),
+      // M-type lines have no `w^3` coefficient.
+      crate::params::Twist::M => (self.c0.mul_by_01(c0, c2), self.c1.mul_by_0(c1)),
+    };
     let cross = (self.c0 + self.c1).mul_by_01(c0 + c1, c2 + c3) - low - high;
     Self::new(low + high.mul_by_s(), cross)
   }

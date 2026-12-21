@@ -9,7 +9,7 @@
 use crate::curve::{Affine, CurveSpec, Projective};
 use crate::field::{Element, SignedField};
 use crate::group::{G2Curve, G1, G2};
-use crate::params::{naf, Bls24Params, Twist};
+use crate::params::{naf_fixed, Bls24Params, Twist};
 use crate::prelude::*;
 use crate::tower::{Fp24, Fp4};
 
@@ -88,7 +88,7 @@ fn mul_by_line<P: Bls24Params>(f: Fp24<P>, line: &Line<P>, point: &Affine<P::Fp>
   coefficients[for_y] = line.for_y.mul_by_fp(point.y);
   coefficients[for_x] = line.for_x.mul_by_fp(point.x);
   coefficients[constant] = line.constant;
-  f.mul_by_line(coefficients)
+  f.mul_by_sparse_line(coefficients)
 }
 
 /// A pair of the loop, with its running point.
@@ -119,9 +119,9 @@ pub fn miller_loop<P: Bls24Params>(pairs: &[(G1<P>, G2<P>)]) -> Fp24<P> {
     })
     .collect();
 
-  let digits = naf(P::SEED.unsigned_abs());
+  let (digits, len) = naf_fixed(P::SEED.unsigned_abs());
   let mut f = Fp24::<P>::ONE;
-  for digit in digits.iter().rev().skip(1) {
+  for digit in digits[..len].iter().rev().skip(1) {
     f = f.square();
     for pair in &mut pairs {
       let line = pair.running.double_with_line();
@@ -153,17 +153,17 @@ fn signed<P: Bls24Params>(f: Fp24<P>) -> Fp24<P> {
 ///
 /// - Section 4.1, "Squaring in Cyclotomic Subgroups", IACR ePrint 2010/542 <https://eprint.iacr.org/2010/542>
 fn pow_seed<P: Bls24Params>(f: Fp24<P>) -> Fp24<P> {
-  let digits = naf(P::SEED.unsigned_abs());
+  let (digits, len) = naf_fixed(P::SEED.unsigned_abs());
   let mut compressed = f.compress();
   let mut squares = Vec::new();
-  for digit in digits.iter().skip(1) {
+  for digit in digits[..len].iter().skip(1) {
     compressed = Fp24::compressed_square(compressed);
     if *digit != 0 {
       squares.push(compressed);
     }
   }
-  let lowest = digits.first().filter(|digit| **digit != 0).map(|_| f);
-  let power = digits
+  let lowest = digits[..len].first().filter(|digit| **digit != 0).map(|_| f);
+  let power = digits[..len]
     .iter()
     .filter(|digit| **digit != 0)
     .zip(lowest.into_iter().chain(Fp24::decompress(&squares)))

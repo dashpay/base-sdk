@@ -193,6 +193,20 @@ pub(crate) fn naf(mut value: u64) -> Vec<i8> {
   digits
 }
 
+/// Returns the non-adjacent form in fixed storage, avoiding an allocation for
+/// the fixed public curve seed.
+pub(crate) fn naf_fixed(mut value: u64) -> ([i8; 65], usize) {
+  let mut digits = [0; 65];
+  let mut len = 0;
+  while value != 0 {
+    let digit = if value & 1 == 1 { 2 - (value % 4) as i8 } else { 0 };
+    digits[len] = digit;
+    len += 1;
+    value = (value >> 1) + u64::from(digit == -1);
+  }
+  (digits, len)
+}
+
 #[cfg(all(test, feature = "p509"))]
 mod tests {
   use super::*;
@@ -209,6 +223,8 @@ mod tests {
     let edges = [0, 1, 3, u64::MAX - 1, u64::MAX];
     for value in edges.into_iter().chain((0..256).map(|_| rng.next_u64())) {
       let digits = naf(value);
+      let (fixed, len) = naf_fixed(value);
+      assert_eq!(&fixed[..len], digits.as_slice());
       let weight = digits
         .iter()
         .rev()
