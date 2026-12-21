@@ -167,18 +167,16 @@ impl Debug for Bls24EsEnvelope {
   }
 }
 
-type_cvrt!(From<Bls24EsEnvelope> for Bls24EsEnvelopeBytes, |envelope| {
+type_cvrt!(move From<Bls24EsEnvelope> for Bls24EsEnvelopeBytes, |envelope| {
   Self {
     ephemeral_pk: Bls24PkBytes::from(&envelope.ephemeral_pk),
-    ciphertext: envelope.ciphertext.clone(),
+    ciphertext: envelope.ciphertext,
   }
 });
 
-type_cvrt!(TryFrom<Bls24EsEnvelopeBytes> for Bls24EsEnvelope, BlsError, |bytes| {
-  Self::new(
-    Bls24PublicKey::from_bytes(bytes.ephemeral_pk().as_bytes())?,
-    bytes.ciphertext().to_vec(),
-  )
+type_cvrt!(move TryFrom<Bls24EsEnvelopeBytes> for Bls24EsEnvelope, BlsError, |bytes| {
+  let ephemeral_pk = Bls24PublicKey::from_bytes(bytes.ephemeral_pk.as_bytes())?;
+  Self::new(ephemeral_pk, bytes.into_owned().ciphertext)
 });
 
 impl Bls24EsEnvelopeBytes {
@@ -278,18 +276,16 @@ impl Debug for Bls24EsMultiEnvelope {
   }
 }
 
-type_cvrt!(From<Bls24EsMultiEnvelope> for Bls24EsMultiEnvelopeBytes, |multi| {
+type_cvrt!(move From<Bls24EsMultiEnvelope> for Bls24EsMultiEnvelopeBytes, |multi| {
   Self {
     ephemeral_pk: Bls24PkBytes::from(&multi.ephemeral_pk),
-    ciphertexts: multi.ciphertexts.clone(),
+    ciphertexts: multi.ciphertexts,
   }
 });
 
-type_cvrt!(TryFrom<Bls24EsMultiEnvelopeBytes> for Bls24EsMultiEnvelope, BlsError, |bytes| {
-  Self::new(
-    Bls24PublicKey::from_bytes(bytes.ephemeral_pk().as_bytes())?,
-    bytes.ciphertexts().to_vec(),
-  )
+type_cvrt!(move TryFrom<Bls24EsMultiEnvelopeBytes> for Bls24EsMultiEnvelope, BlsError, |bytes| {
+  let ephemeral_pk = Bls24PublicKey::from_bytes(bytes.ephemeral_pk.as_bytes())?;
+  Self::new(ephemeral_pk, bytes.into_owned().ciphertexts)
 });
 
 impl Bls24EsMultiEnvelopeBytes {
@@ -585,6 +581,27 @@ mod tests {
     let [sk, ..] = keys();
     let envelope = encrypt(&sk, b"msg");
     assert_eq!(sk.decrypt_es_aes256gcm_hkdfsha256(&envelope, index, b"aad"), Err(fault));
+  }
+
+  /// An owned conversion hands each ciphertext's buffer over in both
+  /// directions.
+  #[rstest]
+  fn owned_conversions_move_the_ciphertexts() {
+    let [sk, ..] = keys();
+    let pk = sk.public_key();
+    let envelope = encrypt(&sk, b"msg");
+    let at = envelope.ciphertext().as_ptr();
+    let bytes = Bls24EsEnvelopeBytes::from(envelope);
+    assert_eq!(bytes.ciphertext().as_ptr(), at);
+    assert_eq!(Bls24EsEnvelope::try_from(bytes).unwrap().ciphertext().as_ptr(), at);
+
+    let buffers = |ciphertexts: &[Vec<u8>]| ciphertexts.iter().map(Vec::as_ptr).collect::<Vec<_>>();
+    let multi = encrypt_multi(&[&pk, &pk], &[b"first", b"second"]).unwrap();
+    let at = buffers(multi.ciphertexts());
+    let bytes = Bls24EsMultiEnvelopeBytes::from(multi);
+    assert_eq!(buffers(bytes.ciphertexts()), at);
+    let multi = Bls24EsMultiEnvelope::try_from(bytes).unwrap();
+    assert_eq!(buffers(multi.ciphertexts()), at);
   }
 
   #[cfg(feature = "codec")]

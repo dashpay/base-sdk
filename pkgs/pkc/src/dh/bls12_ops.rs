@@ -173,16 +173,14 @@ impl<S: BlsScheme> PartialEq for Bls12EsEnvelope<S> {
   }
 }
 
-type_cvrt!(for[S: BlsScheme] From<Bls12EsEnvelope<S>> for Bls12EsEnvelopeBytes, |envelope| {
-  Self::new(Bls12PkBytes::from(&envelope.ephemeral_pk), envelope.iv_seed, envelope.ciphertext.clone())
+type_cvrt!(for[S: BlsScheme] move From<Bls12EsEnvelope<S>> for Bls12EsEnvelopeBytes, |envelope| {
+  Self::new(Bls12PkBytes::from(&envelope.ephemeral_pk), envelope.iv_seed, envelope.ciphertext)
 });
 
-type_cvrt!(for[S: BlsScheme] TryFrom<Bls12EsEnvelopeBytes> for Bls12EsEnvelope<S>, BlsError, |bytes| {
-  Ok(Self::new(
-    Bls12PublicKey::from_bytes(bytes.ephemeral_pk().as_bytes())?,
-    *bytes.iv_seed(),
-    bytes.ciphertext().to_vec(),
-  ))
+type_cvrt!(for[S: BlsScheme] move TryFrom<Bls12EsEnvelopeBytes> for Bls12EsEnvelope<S>, BlsError, |bytes| {
+  let ephemeral_pk = Bls12PublicKey::from_bytes(bytes.ephemeral_pk.as_bytes())?;
+  let bytes = bytes.into_owned();
+  Ok(Self::new(ephemeral_pk, bytes.iv_seed, bytes.ciphertext))
 });
 
 impl Bls12EsEnvelopeBytes {
@@ -318,16 +316,14 @@ impl<S: BlsScheme> PartialEq for Bls12EsMultiEnvelope<S> {
   }
 }
 
-type_cvrt!(for[S: BlsScheme] From<Bls12EsMultiEnvelope<S>> for Bls12EsMultiEnvelopeBytes, |multi| {
-  Self::new(Bls12PkBytes::from(&multi.ephemeral_pk), multi.iv_seed, multi.ciphertexts.clone())
+type_cvrt!(for[S: BlsScheme] move From<Bls12EsMultiEnvelope<S>> for Bls12EsMultiEnvelopeBytes, |multi| {
+  Self::new(Bls12PkBytes::from(&multi.ephemeral_pk), multi.iv_seed, multi.ciphertexts)
 });
 
-type_cvrt!(for[S: BlsScheme] TryFrom<Bls12EsMultiEnvelopeBytes> for Bls12EsMultiEnvelope<S>, BlsError, |bytes| {
-  Self::new(
-    Bls12PublicKey::from_bytes(bytes.ephemeral_pk().as_bytes())?,
-    *bytes.iv_seed(),
-    bytes.ciphertexts().to_vec(),
-  )
+type_cvrt!(for[S: BlsScheme] move TryFrom<Bls12EsMultiEnvelopeBytes> for Bls12EsMultiEnvelope<S>, BlsError, |bytes| {
+  let ephemeral_pk = Bls12PublicKey::from_bytes(bytes.ephemeral_pk.as_bytes())?;
+  let bytes = bytes.into_owned();
+  Self::new(ephemeral_pk, bytes.iv_seed, bytes.ciphertexts)
 });
 
 impl Bls12EsMultiEnvelopeBytes {
@@ -592,6 +588,28 @@ mod tests {
   #[case::ietf(assert_kat_key_material::<BlsScIetf>, "ietf")]
   fn kat_key_material_matches_the_reference(#[case] assertion: fn(&str), #[case] scheme: &str) {
     assertion(scheme);
+  }
+
+  /// An owned conversion hands each ciphertext's buffer over in both
+  /// directions.
+  #[rstest]
+  fn owned_conversions_move_the_ciphertexts() {
+    let pk = make_sk::<BlsScIetf>(0).public_key();
+    let envelope = Bls12EsEnvelope::new(pk, [0; BLS12_IV_SEED_LEN], vec![0; AES_BLOCK_LEN]);
+    let at = envelope.ciphertext().as_ptr();
+    let bytes = Bls12EsEnvelopeBytes::from(envelope);
+    assert_eq!(bytes.ciphertext().as_ptr(), at);
+    let envelope = Bls12EsEnvelope::<BlsScIetf>::try_from(bytes).unwrap();
+    assert_eq!(envelope.ciphertext().as_ptr(), at);
+
+    let buffers = |ciphertexts: &[Vec<u8>]| ciphertexts.iter().map(Vec::as_ptr).collect::<Vec<_>>();
+    let ciphertexts = vec![vec![0; AES_BLOCK_LEN]; 2];
+    let multi = Bls12EsMultiEnvelope::new(pk, [0; BLS12_IV_SEED_LEN], ciphertexts).unwrap();
+    let at = buffers(multi.ciphertexts());
+    let bytes = Bls12EsMultiEnvelopeBytes::from(multi);
+    assert_eq!(buffers(bytes.ciphertexts()), at);
+    let multi = Bls12EsMultiEnvelope::<BlsScIetf>::try_from(bytes).unwrap();
+    assert_eq!(buffers(multi.ciphertexts()), at);
   }
 
   /// The arms write one shared point in two encodings, which differ at the
