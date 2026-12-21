@@ -23,6 +23,22 @@ pub(crate) fn bendian_from_scalar(scalar: &blst_scalar) -> [u8; 32] {
   out
 }
 
+/// Copy a constant blst owns.
+///
+/// blst falls back to 4-byte aligned 32-bit limbs on targets without its
+/// assembly. The bindings declare 8-byte aligned limbs, so those targets read
+/// unaligned until blst aligns its constants.
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+unsafe fn read_const<T: Copy>(ptr: *const T) -> T {
+  unsafe { ptr.read_unaligned() }
+}
+
+/// Copy a constant blst owns.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+unsafe fn read_const<T: Copy>(ptr: *const T) -> T {
+  unsafe { *ptr }
+}
+
 /// Whether `e(G1 generator, lhs_g2)` equals the product of `e(g1, g2)` over
 /// the paired slices, the multi-pairing behind per-signer-message verifying.
 pub(crate) fn pairings_equal_with_g1_generator_prod(lhs_g2: &G2Affine, rhs_g2: &[G2], rhs_g1: &[&G1Affine]) -> bool {
@@ -32,15 +48,15 @@ pub(crate) fn pairings_equal_with_g1_generator_prod(lhs_g2: &G2Affine, rhs_g2: &
 
   let lhs_g2_aff = blst_p2_affine::from(*lhs_g2);
   let g1_generator = blst_p1_affine::from(G1Affine::generator());
-  let mut lhs = blst_fp12::default();
+  let mut lhs = unsafe { read_const(blst_fp12_one()) };
+  let mut rhs = unsafe { read_const(blst_fp12_one()) };
 
   unsafe {
     blst_miller_loop(&mut lhs, &lhs_g2_aff, &g1_generator);
-    let mut rhs = *blst_fp12_one();
     for (g2, g1) in rhs_g2.iter().zip(rhs_g1) {
       let g2_aff = blst_p2_affine::from(g2.to_affine());
       let g1_aff = blst_p1_affine::from(**g1);
-      let mut term = blst_fp12::default();
+      let mut term = read_const(blst_fp12_one());
       blst_miller_loop(&mut term, &g2_aff, &g1_aff);
       let acc = rhs;
       blst_fp12_mul(&mut rhs, &acc, &term);
@@ -55,8 +71,8 @@ pub(crate) fn pairings_equal_with_g1_generator(lhs_g2: &G2Affine, rhs_g2: &G2, r
   let rhs_g2_aff = blst_p2_affine::from(rhs_g2.to_affine());
   let rhs_g1_aff = blst_p1_affine::from(*rhs_g1);
   let g1_generator = blst_p1_affine::from(G1Affine::generator());
-  let mut lhs = blst_fp12::default();
-  let mut rhs = blst_fp12::default();
+  let mut lhs = unsafe { read_const(blst_fp12_one()) };
+  let mut rhs = unsafe { read_const(blst_fp12_one()) };
   unsafe {
     blst_miller_loop(&mut lhs, &lhs_g2_aff, &g1_generator);
     blst_miller_loop(&mut rhs, &rhs_g2_aff, &rhs_g1_aff);
@@ -331,7 +347,7 @@ impl G1 {
 
   /// The conventional G1 generator.
   pub(crate) fn generator() -> Self {
-    Self(unsafe { *blst_p1_generator() })
+    Self(unsafe { read_const(blst_p1_generator()) })
   }
 
   /// Whether the point lies in the prime-order subgroup.
@@ -392,7 +408,7 @@ impl Point for G1 {
 impl G1Affine {
   /// The conventional G1 generator.
   pub(crate) fn generator() -> Self {
-    Self(unsafe { *blst_p1_affine_generator() })
+    Self(unsafe { read_const(blst_p1_affine_generator()) })
   }
 
   /// Convert to projective coordinates.
@@ -462,7 +478,7 @@ impl G1Affine {
 impl G2 {
   /// The conventional G2 generator.
   pub(crate) fn generator() -> Self {
-    Self(unsafe { *blst_p2_generator() })
+    Self(unsafe { read_const(blst_p2_generator()) })
   }
 
   /// Whether the point lies in the prime-order subgroup.

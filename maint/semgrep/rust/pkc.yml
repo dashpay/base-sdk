@@ -10,3 +10,17 @@ rules:
       - pattern-not-inside: |
           #[expect(unsafe_code, ...)]
           pub(crate) mod blst_ffi;
+
+  - id: pkc-blst-const-via-read-const
+    message: "Read blst constants through read_const because blst may align them below the bindings"
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include: [/pkgs/pkc/src/**/*.rs]
+    patterns:
+      - pattern-either:
+          - pattern-regex: '\*\s*blst_\w+\(\)'
+          - pattern-regex: 'blst_\w+\(\)\s*\.\s*as_ref\(\)'
+          - pattern-regex: 'blst_fp12::default\(\)'
+          - pattern-regex: '\bBLS12_381_\w+'
+      - pattern-not-regex: '//[^\n]*'
