@@ -354,7 +354,8 @@ macro_rules! enum_map {
 }
 
 /// Generates `From<T>` + `From<&T>` (or `TryFrom` equivalents). The closure
-/// body receives `&$src`; the owned impl delegates.
+/// body receives `&$src`; the owned impl delegates. With `move`, a `From` body
+/// receives `$src` by value, and a `TryFrom` body receives a `Cow` of it.
 #[macro_export]
 macro_rules! type_cvrt {
   (@parse [$($impl_generics:tt)*] From<$src:ty> for $dst:ty, |$v:ident| $body:expr) => {
@@ -380,6 +381,36 @@ macro_rules! type_cvrt {
       type Error = $err;
       fn try_from(v: $src) -> Result<Self, Self::Error> {
         Self::try_from(&v)
+      }
+    }
+  };
+  (@parse [$($impl_generics:tt)*] move From<$src:ty> for $dst:ty, |$v:ident| $body:expr) => {
+    impl<$($impl_generics)*> ::core::convert::From<$src> for $dst {
+      fn from($v: $src) -> Self {
+        $body
+      }
+    }
+    impl<$($impl_generics)*> ::core::convert::From<&$src> for $dst {
+      fn from(v: &$src) -> Self {
+        Self::from(::core::clone::Clone::clone(v))
+      }
+    }
+  };
+  // A borrowed source is cloned only where the body calls `into_owned`, so the
+  // body checks the borrowed fields first.
+  (@parse [$($impl_generics:tt)*] move TryFrom<$src:ty> for $dst:ty, $err:ty, |$v:ident| $body:expr) => {
+    impl<$($impl_generics)*> ::core::convert::TryFrom<$src> for $dst {
+      type Error = $err;
+      fn try_from(v: $src) -> Result<Self, Self::Error> {
+        let $v = $crate::__private::alloc::borrow::Cow::<$src>::Owned(v);
+        $body
+      }
+    }
+    impl<$($impl_generics)*> ::core::convert::TryFrom<&$src> for $dst {
+      type Error = $err;
+      fn try_from(v: &$src) -> Result<Self, Self::Error> {
+        let $v = $crate::__private::alloc::borrow::Cow::Borrowed(v);
+        $body
       }
     }
   };
