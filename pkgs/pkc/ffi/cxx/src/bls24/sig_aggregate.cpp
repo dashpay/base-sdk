@@ -4,6 +4,8 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
+#include "bls24/batch.h"
+
 #include <dashpay/_private/memops.hpp>
 #include <dashpay/pkc/bls/error.hpp>
 #include <dashpay/pkc/bls24.h>
@@ -11,10 +13,8 @@
 #include <dashpay/pkc/bls24/secret.hpp>
 #include <dashpay/pkc/bls24/sign.hpp>
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <tuple>
 #include <vector>
@@ -67,19 +67,7 @@ BlsResult<std::vector<BlsResult<void>>> Bls24Signature::verify_batch_digests(
   if (status != DASHPKC_OK) {
     return BlsUnexpected{static_cast<BlsError>(status)};
   }
-  std::vector<BlsResult<void>> results;
-  results.reserve(statuses.size());
-  std::ranges::transform(
-    statuses,
-    std::back_inserter(results),
-    [](dashpkc_status item) -> BlsResult<void> {
-      if (item != DASHPKC_OK) {
-        return BlsUnexpected{static_cast<BlsError>(item)};
-      }
-      return {};
-    }
-  );
-  return results;
+  return bls_batch_results(statuses);
 }
 
 BlsResult<void> Bls24Signature::verify_aggregates_digests(

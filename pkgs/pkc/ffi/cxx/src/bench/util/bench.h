@@ -37,6 +37,9 @@ struct BenchCase {
 /** @return The benchmarks of BLS24-509. */
 std::span<const BenchCase> bls24_benches();
 
+/** @return The benchmarks of the stateful layer, none without it. */
+std::span<const BenchCase> bls24_stateful_benches();
+
 /**
  * Draws bytes from a generator the benchmark seeds.
  *
