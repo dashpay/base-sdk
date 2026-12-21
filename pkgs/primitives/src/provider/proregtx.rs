@@ -6,6 +6,10 @@
 
 //! ProRegTx registration payload (type 1).
 
+use super::service::{
+  check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
+  encode_net_info, encode_platform_fields, PlatformFields,
+};
 use super::share::{check_payout_version, check_payouts, check_shares, EVO_COLLATERAL, MAX_REWARD, REGULAR_COLLATERAL};
 use super::{CollateralShare, CollateralSig, EcdsaRecSigArray, JoinSig, OperatorKey, PayoutShare, ProTxVersion};
 use crate::codec::{decode_items, decode_list, encode_items, encode_list, impl_payload};
@@ -14,8 +18,8 @@ use crate::provider::PlatformNodeId;
 use crate::sign::{
   message_digest, sha256d, unsigned_digest, verify_compact, verify_compact_canonical, write_tx_header,
 };
-use crate::sptx::{check_sptx_netinfo, InputsHash, MnType, ProTxInvalid, MAX_OPERATOR_REWARD};
-use crate::types::{NITrait, NetInfo, NetInfoV1, NetInfoV2};
+use crate::sptx::{InputsHash, MnType, ProTxInvalid, MAX_OPERATOR_REWARD};
+use crate::types::{NITrait, NetInfo};
 use crate::{hash_impl, Transaction, TxHash};
 
 use bitcoin_primitives::script::ScriptPubKeyBuf;
@@ -109,35 +113,6 @@ pub struct ProRegTx {
 
 impl_payload!(ProRegTx);
 
-/// Checks that platform fields are consistent with mn_type and version, and
-/// that an Evo node's platform node ID is not null.
-pub(super) fn check_platform_fields(
-  mn_type: MnType,
-  version: ProTxVersion,
-  platform_node_id: &Option<PlatformNodeId>,
-  platform_p2p_port: Option<u16>,
-  platform_http_port: Option<u16>,
-) -> Option<ProTxInvalid> {
-  if mn_type == MnType::Evo {
-    let Some(node_id) = platform_node_id else {
-      return Some(ProTxInvalid::BadPlatformFields);
-    };
-    if node_id.is_null() {
-      return Some(ProTxInvalid::NullPlatformNodeId);
-    }
-    if version < ProTxVersion::CoreV24 {
-      if platform_p2p_port.is_none() || platform_http_port.is_none() {
-        return Some(ProTxInvalid::BadPlatformFields);
-      }
-    } else if platform_p2p_port.is_some() || platform_http_port.is_some() {
-      return Some(ProTxInvalid::BadPlatformFields);
-    }
-  } else if platform_node_id.is_some() || platform_p2p_port.is_some() || platform_http_port.is_some() {
-    return Some(ProTxInvalid::BadPlatformFields);
-  }
-  None
-}
-
 /// The address a payout script pays, or the script in hex.
 fn payee_string(script: &ScriptPubKeyBuf, ctx: &AddrParams) -> String {
   let script = script.as_bytes();
@@ -153,11 +128,7 @@ impl BaseCodec for ProRegTx {
     let mode = u16::decode(data)?;
     let collateral_hash = TxHash::decode(data)?;
     let collateral_index = u32::decode(data)?;
-    let net_info = if version >= ProTxVersion::CoreV24 {
-      NetInfo::Extended(NetInfoV2::decode(data)?)
-    } else {
-      NetInfo::Legacy(NetInfoV1::decode(data)?)
-    };
+    let net_info = decode_net_info(version, data)?;
     let key_id_owner = PubKeyHash::decode(data)?;
     let pub_key_operator = OperatorKey::decode(data)?;
     let key_id_voting = PubKeyHash::decode(data)?;
@@ -176,16 +147,7 @@ impl BaseCodec for ProRegTx {
       (Vec::new(), Vec::new(), 0, 0)
     };
     let inputs_hash = InputsHash::decode(data)?;
-    let (platform_node_id, platform_p2p_port, platform_http_port) = if mn_type == MnType::Evo {
-      let node_id = PlatformNodeId::decode(data)?;
-      if version < ProTxVersion::CoreV24 {
-        (Some(node_id), Some(u16::decode(data)?), Some(u16::decode(data)?))
-      } else {
-        (Some(node_id), None, None)
-      }
-    } else {
-      (None, None, None)
-    };
+    let (platform_node_id, platform_p2p_port, platform_http_port) = decode_platform_fields(version, mn_type, data)?;
 
     Ok(Self {
       version,
@@ -218,7 +180,7 @@ impl BaseCodec for ProRegTx {
     self.mode.encode(buf);
     self.collateral_hash.encode(buf);
     self.collateral_index.encode(buf);
-    self.encode_net_info(buf);
+    encode_net_info(self.version, &self.net_info, buf);
     self.key_id_owner.encode(buf);
     self.pub_key_operator.encode(buf);
     self.key_id_voting.encode(buf);
@@ -235,13 +197,7 @@ impl BaseCodec for ProRegTx {
       self.script_payout.encode(buf);
     }
     self.inputs_hash.encode(buf);
-    if self.mn_type == MnType::Evo {
-      self.platform_node_id.unwrap_or_default().encode(buf);
-      if self.version < ProTxVersion::CoreV24 {
-        self.platform_p2p_port.unwrap_or(0).encode(buf);
-        self.platform_http_port.unwrap_or(0).encode(buf);
-      }
-    }
+    encode_platform_fields(self.version, self.mn_type, self.platform_fields(), buf);
     self.sig.encode(buf);
   }
 }
@@ -316,7 +272,7 @@ impl Signable for JoinSig {
     sha256d(&outputs).encode(&mut buf);
     ptx.mn_type.to_base().encode(&mut buf);
     ptx.mode.encode(&mut buf);
-    ptx.encode_net_info(&mut buf);
+    encode_net_info(ptx.version, &ptx.net_info, &mut buf);
     if ptx.mn_type == MnType::Evo {
       ptx.platform_node_id.unwrap_or_default().encode(&mut buf);
     }
@@ -398,23 +354,13 @@ impl Checkable for ProRegTx {
       return Some(e);
     }
 
-    let is_extended = matches!(self.net_info, NetInfo::Extended(_));
-    if is_extended != (self.version >= ProTxVersion::CoreV24) {
-      return Some(ProTxInvalid::NetInfoVersionMismatch);
+    if let Some(e) = check_net_info_version(self.version, &self.net_info) {
+      return Some(e);
     }
 
     if !self.net_info.is_empty() {
-      match &self.net_info {
-        NetInfo::Legacy(addr) => {
-          if let Some(error) = addr.check() {
-            return Some(ProTxInvalid::NetInfoInvalid { error });
-          }
-        }
-        NetInfo::Extended(addr) => {
-          if let Some(e) = check_sptx_netinfo(addr, self.version, self.mn_type) {
-            return Some(e);
-          }
-        }
+      if let Some(e) = check_net_info(self.mn_type, &self.net_info) {
+        return Some(e);
       }
     }
 
@@ -426,17 +372,7 @@ impl Checkable for ProRegTx {
 
     // The reference checks the reward with the payload itself, and the
     // platform fields only after that.
-    if let Some(e) = check_platform_fields(
-      self.mn_type,
-      self.version,
-      &self.platform_node_id,
-      self.platform_p2p_port,
-      self.platform_http_port,
-    ) {
-      return Some(e);
-    }
-
-    None
+    check_platform_fields(self.version, self.mn_type, self.platform_fields())
   }
 }
 
@@ -492,17 +428,9 @@ impl ProRegTx {
     }
   }
 
-  /// Writes the network info in the layout `version` selects.
-  fn encode_net_info(&self, buf: &mut impl EncodeBuf) {
-    // Branch on version to match the decode path. Validation
-    // guarantees the variant matches the version.
-    if self.version >= ProTxVersion::CoreV24 {
-      if let NetInfo::Extended(ext) = &self.net_info {
-        ext.encode(buf);
-      }
-    } else if let NetInfo::Legacy(svc) = &self.net_info {
-      svc.encode(buf);
-    }
+  /// The platform fields as set.
+  fn platform_fields(&self) -> PlatformFields {
+    (self.platform_node_id, self.platform_p2p_port, self.platform_http_port)
   }
 
   /// Checks the collateral shares, or the owner payouts when unshared.
@@ -545,7 +473,7 @@ mod tests {
   use super::*;
   use crate::provider::share::tests::script;
   use crate::sign::tests::consent_signs_the_payload;
-  use crate::types::{AddrV2, NIEntry, NIError, NIPurpose, ServiceV2};
+  use crate::types::{AddrV2, NIEntry, NIError, NIPurpose, NetInfoV2, ServiceV2};
 
   use dash_dev::{
     arr_from_hex, assert_json_rt, assert_serde_rt, check_sptx, check_sptx_except, decode_sptx, vec_from_hex, Corpus,

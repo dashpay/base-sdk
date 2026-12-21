@@ -1,0 +1,116 @@
+//
+// Copyright (c) 2026-present, The Dash Core developers
+// SPDX-License-Identifier: MIT
+// See the accompanying file LICENSE or https://opensource.org/license/MIT
+//
+
+//! Network info and platform fields of provider payloads.
+
+use super::{PlatformNodeId, ProTxVersion};
+use crate::sptx::{MnType, ProTxInvalid};
+use crate::types::{NIError, NIPurpose, NITrait, NetInfo, NetInfoV1, NetInfoV2};
+
+use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
+use dash_types::Checkable;
+
+/// Platform node ID, P2P port and HTTP port of a payload.
+pub(super) type PlatformFields = (Option<PlatformNodeId>, Option<u16>, Option<u16>);
+
+/// Reads the network info in the layout `version` sets.
+pub(super) fn decode_net_info(version: ProTxVersion, data: &mut &[u8]) -> Result<NetInfo, DecodeError> {
+  if version >= ProTxVersion::CoreV24 {
+    NetInfoV2::decode(data).map(NetInfo::Extended)
+  } else {
+    NetInfoV1::decode(data).map(NetInfo::Legacy)
+  }
+}
+
+/// Writes the network info, or nothing when its layout is not the one
+/// `version` sets, which [`check_net_info_version`] refuses.
+pub(super) fn encode_net_info(version: ProTxVersion, net_info: &NetInfo, buf: &mut impl EncodeBuf) {
+  match net_info {
+    NetInfo::Extended(ext) if version >= ProTxVersion::CoreV24 => ext.encode(buf),
+    NetInfo::Legacy(svc) if version < ProTxVersion::CoreV24 => svc.encode(buf),
+    _ => {}
+  }
+}
+
+/// Checks that the network info is in the layout `version` sets.
+pub(super) fn check_net_info_version(version: ProTxVersion, net_info: &NetInfo) -> Option<ProTxInvalid> {
+  let is_extended = matches!(net_info, NetInfo::Extended(_));
+  (is_extended != (version >= ProTxVersion::CoreV24)).then_some(ProTxInvalid::NetInfoVersionMismatch)
+}
+
+/// Checks the network info itself, and that an extended one has the entries
+/// that `mn_type` needs and no others.
+pub(super) fn check_net_info(mn_type: MnType, net_info: &NetInfo) -> Option<ProTxInvalid> {
+  if let Some(error) = net_info.check() {
+    return Some(ProTxInvalid::NetInfoInvalid { error });
+  }
+  let NetInfo::Extended(ext) = net_info else {
+    return None;
+  };
+  if !ext.has_entries(NIPurpose::CoreP2p) {
+    return Some(ProTxInvalid::NetInfoEmpty);
+  }
+  let has_p2p = ext.has_entries(NIPurpose::PlatformP2p);
+  let has_https = ext.has_entries(NIPurpose::PlatformHttps);
+  match mn_type {
+    MnType::Regular if has_p2p || has_https => Some(ProTxInvalid::NetInfoInvalid {
+      error: NIError::Malformed,
+    }),
+    MnType::Evo if !has_p2p || !has_https => Some(ProTxInvalid::NetInfoEmpty),
+    _ => None,
+  }
+}
+
+/// Reads the platform fields, which only an Evo payload carries. Its ports are
+/// part of the network info from version 3.
+pub(super) fn decode_platform_fields(
+  version: ProTxVersion,
+  mn_type: MnType,
+  data: &mut &[u8],
+) -> Result<PlatformFields, DecodeError> {
+  if mn_type != MnType::Evo {
+    return Ok((None, None, None));
+  }
+  let node_id = PlatformNodeId::decode(data)?;
+  if version >= ProTxVersion::CoreV24 {
+    return Ok((Some(node_id), None, None));
+  }
+  Ok((Some(node_id), Some(u16::decode(data)?), Some(u16::decode(data)?)))
+}
+
+/// Writes the platform fields that `version` and `mn_type` carry.
+pub(super) fn encode_platform_fields(
+  version: ProTxVersion,
+  mn_type: MnType,
+  (node_id, p2p_port, http_port): PlatformFields,
+  buf: &mut impl EncodeBuf,
+) {
+  if mn_type != MnType::Evo {
+    return;
+  }
+  node_id.unwrap_or_default().encode(buf);
+  if version < ProTxVersion::CoreV24 {
+    p2p_port.unwrap_or(0).encode(buf);
+    http_port.unwrap_or(0).encode(buf);
+  }
+}
+
+/// Checks that only the platform fields `version` and `mn_type` carry are set,
+/// and that an Evo node's platform node ID is not null.
+pub(super) fn check_platform_fields(
+  version: ProTxVersion,
+  mn_type: MnType,
+  (node_id, p2p_port, http_port): PlatformFields,
+) -> Option<ProTxInvalid> {
+  if mn_type == MnType::Evo && node_id.is_some_and(|id| id.is_null()) {
+    return Some(ProTxInvalid::NullPlatformNodeId);
+  }
+  let has_node_id = mn_type == MnType::Evo;
+  let has_ports = has_node_id && version < ProTxVersion::CoreV24;
+  let is_carried =
+    node_id.is_some() == has_node_id && p2p_port.is_some() == has_ports && http_port.is_some() == has_ports;
+  (!is_carried).then_some(ProTxInvalid::BadPlatformFields)
+}
