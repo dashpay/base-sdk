@@ -13,11 +13,15 @@ def _compat(sources):
 def _copts():
     """Return the flags for private headers, which resolve from `src`.
 
-    A program that is position independent links the code too.
+    A program that is position independent links the code too. Clang checks
+    the locking that thread safety annotations declare.
     """
     return ["-I{}/src".format(native.package_name())] + select({
         "@platforms//os:windows": [],
         "//conditions:default": ["-fPIC"],
+    }) + select({
+        "@rules_cc//cc/compiler:clang": ["-Wthread-safety", "-Werror=thread-safety"],
+        "//conditions:default": [],
     })
 
 def target_library_cc(name, sources = [], headers = [], deps = [], package = None, version_from = None, install = True, **kwargs):
