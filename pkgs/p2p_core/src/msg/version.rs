@@ -10,8 +10,8 @@ use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 use crate::version::ProtocolVersion;
 
-use dash_num::Hash256;
-use dash_primitives::{hash_impl, ServiceV1};
+use dash_num::{hash_impl, Hash256};
+use dash_primitives::ServiceV1;
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{impl_new, make_num, CompactSize};

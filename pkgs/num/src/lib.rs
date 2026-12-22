@@ -17,6 +17,8 @@ extern crate std;
 
 #[expect(clippy::same_name_method, reason = "trait impl delegates to method")]
 mod arith256;
+#[cfg(feature = "codec")]
+mod codec;
 mod compact;
 mod hash;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
@@ -30,7 +32,12 @@ pub mod __deps {
 #[doc(hidden)]
 pub mod __private {
   #[cfg(feature = "codec")]
+  pub extern crate alloc;
+
+  #[cfg(feature = "codec")]
   pub use bitcoin_consensus_encoding;
+  #[cfg(feature = "codec")]
+  pub use bitcoin_hashes;
   #[cfg(feature = "serde")]
   pub use serde;
 }

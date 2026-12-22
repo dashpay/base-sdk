@@ -6,7 +6,7 @@
 
 //! Dash network magic bytes.
 
-use dash_primitives::hash_impl;
+use dash_num::hash_impl;
 use dash_types::make_bytes;
 
 make_bytes! {

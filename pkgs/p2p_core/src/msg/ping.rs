@@ -8,7 +8,7 @@
 
 use crate::codec::{codec_p2p, impl_p2p};
 
-use dash_primitives::hash_impl;
+use dash_num::hash_impl;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::impl_new;
 use dash_types::type_id::TypeId;

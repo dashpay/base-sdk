@@ -10,7 +10,8 @@ use super::version::ServiceFlags;
 use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
-use dash_primitives::{hash_impl, AddrV2, ServiceV1};
+use dash_num::hash_impl;
+use dash_primitives::{AddrV2, ServiceV1};
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, impl_vec, CompactSize, Numeric};

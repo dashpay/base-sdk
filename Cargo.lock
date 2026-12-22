@@ -579,6 +579,7 @@ dependencies = [
  "ambassador",
  "bitcoin-consensus-encoding",
  "bitcoin-internals 0.8.2",
+ "bitcoin_hashes",
  "dash-dev",
  "dash-types",
  "delegate",

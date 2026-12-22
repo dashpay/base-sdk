@@ -6,7 +6,7 @@
 
 //! Protocol version.
 
-use dash_primitives::hash_impl;
+use dash_num::hash_impl;
 use dash_types::make_num;
 
 make_num! {

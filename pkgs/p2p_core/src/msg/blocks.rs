@@ -11,7 +11,8 @@ use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 use crate::version::ProtocolVersion;
 
-use dash_primitives::{hash_impl, BlockHash};
+use dash_num::hash_impl;
+use dash_primitives::BlockHash;
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, impl_vec};
 use getset::{CopyGetters, Getters};

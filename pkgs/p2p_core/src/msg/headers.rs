@@ -10,7 +10,8 @@ use crate::codec::impl_p2p;
 use crate::prelude::*;
 use crate::version::ProtocolVersion;
 
-use dash_primitives::{hash_impl, BlockHash, BlockHeader, MerkleRoot};
+use dash_num::hash_impl;
+use dash_primitives::{BlockHash, BlockHeader, MerkleRoot};
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, impl_vec, CompactSize};

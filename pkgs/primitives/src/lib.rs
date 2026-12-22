@@ -25,12 +25,10 @@ mod support;
 mod transaction;
 mod types;
 
+pub(crate) use dash_num::{codec_base, codec_type, hash_impl};
+
 #[doc(hidden)]
 pub mod __private {
-  pub extern crate alloc;
-
-  pub use bitcoin_hashes;
-  pub use dash_num;
   pub use dash_types;
 }
 #[cfg(feature = "serde")]

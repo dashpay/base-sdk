@@ -9,7 +9,8 @@
 use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
-use dash_primitives::{hash_impl, BlockHeader, TxMerkleNode};
+use dash_num::hash_impl;
+use dash_primitives::{BlockHeader, TxMerkleNode};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{enum_map, impl_new, impl_num, impl_vec};

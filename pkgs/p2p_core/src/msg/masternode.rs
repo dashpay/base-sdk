@@ -8,9 +8,9 @@
 
 use crate::codec::{codec_p2p, MAX_P2P_PAYLOAD_SIZE};
 
-use dash_num::Hash256;
+use dash_num::{codec_base, hash_impl, Hash256};
 use dash_pkc::bls::BlsSigBytes;
-use dash_primitives::{codec_base, hash_impl, QuorumHash, TxHash};
+use dash_primitives::{QuorumHash, TxHash};
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, Hashable};
 use getset::CopyGetters;

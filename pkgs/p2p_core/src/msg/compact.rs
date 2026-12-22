@@ -9,7 +9,8 @@
 use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
-use dash_primitives::{hash_impl, BlockHash, BlockHeader, Transaction};
+use dash_num::hash_impl;
+use dash_primitives::{BlockHash, BlockHeader, Transaction};
 use dash_types::codec::{decode_vec, BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, CompactSize};

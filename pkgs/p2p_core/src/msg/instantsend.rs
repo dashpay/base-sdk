@@ -9,8 +9,9 @@
 use crate::codec::impl_p2p;
 use crate::prelude::*;
 
+use dash_num::hash_impl;
 use dash_pkc::bls::BlsSigBytes;
-use dash_primitives::{hash_impl, BlockHash, OutPoint, TxHash, MAX_DIP0001_BLOCK_SIZE};
+use dash_primitives::{BlockHash, OutPoint, TxHash, MAX_DIP0001_BLOCK_SIZE};
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, impl_vec};
 use getset::{CopyGetters, Getters};

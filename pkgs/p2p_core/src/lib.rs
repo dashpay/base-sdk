@@ -27,7 +27,7 @@ mod version;
 
 #[doc(hidden)]
 pub mod __private {
-  pub use dash_primitives;
+  pub use dash_num;
   pub use dash_types;
 }
 pub use bip324::{decode_v2, encode_v2, split_v2, V2Message};
