@@ -9,7 +9,6 @@
 use crate::curve::PointOps;
 use crate::field::SignedField;
 use crate::group::{G1Curve, G2Curve, G1, G2};
-use crate::prelude::*;
 
 use digest::block_api::{BlockSizeUser, EagerHash};
 use digest::Digest;
@@ -181,18 +180,6 @@ pub trait CurveOps<P: Bls24Params = Self>: PointOps<G1Curve<P>> + PointOps<G2Cur
   fn pairing_product_is_one(pairs: &[(G1<P>, G2<P>)]) -> bool;
 }
 
-/// Returns the non-adjacent form of `value`, least significant digit first.
-pub(crate) fn naf(mut value: u64) -> Vec<i8> {
-  let mut digits = Vec::with_capacity(65);
-  while value != 0 {
-    let digit = if value & 1 == 1 { 2 - (value % 4) as i8 } else { 0 };
-    digits.push(digit);
-    // Halving first keeps the carry of a negative digit within `u64`.
-    value = (value >> 1) + u64::from(digit == -1);
-  }
-  digits
-}
-
 /// Returns the non-adjacent form in fixed storage, avoiding an allocation for
 /// the fixed public curve seed.
 pub(crate) fn naf_fixed(mut value: u64) -> ([i8; 65], usize) {
@@ -222,9 +209,8 @@ mod tests {
     let mut rng = SeededRng(1);
     let edges = [0, 1, 3, u64::MAX - 1, u64::MAX];
     for value in edges.into_iter().chain((0..256).map(|_| rng.next_u64())) {
-      let digits = naf(value);
       let (fixed, len) = naf_fixed(value);
-      assert_eq!(&fixed[..len], digits.as_slice());
+      let digits = &fixed[..len];
       let weight = digits
         .iter()
         .rev()

@@ -187,6 +187,12 @@ impl<P: Bls24Params> Fp12<P> {
     Self::new(self.c0 * b0, self.c1 * b0, self.c2 * b0)
   }
 
+  /// Returns the product with `b1 * s`, a sparse element whose other
+  /// coefficients vanish.
+  pub(crate) fn mul_by_1(&self, b1: Fp4<P>) -> Self {
+    Self::new(self.c2.mul_by_v() * b1, self.c0 * b1, self.c1 * b1)
+  }
+
   /// Returns the norm to `Fp4` and the coefficients of the norm over the
   /// element, which its inverse scales.
   fn norm(&self) -> (Fp4<P>, [Fp4<P>; 3]) {
@@ -352,7 +358,7 @@ impl<P: Bls24Params> Fp24<P> {
   }
 
   /// Returns the product with `c0 + c1 * w + c2 * w^2 + c3 * w^3`.
-  #[cfg_attr(not(test), expect(dead_code))]
+  #[cfg(test)]
   pub(crate) fn mul_by_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
     let low = self.c0.mul_by_01(c0, c2);
     let high = self.c1.mul_by_01(c1, c3);
@@ -365,8 +371,8 @@ impl<P: Bls24Params> Fp24<P> {
     let (low, high) = match P::TWIST {
       // D-type lines have no `w^2` coefficient.
       crate::params::Twist::D => (self.c0.mul_by_0(c0), self.c1.mul_by_01(c1, c3)),
-      // M-type lines have no `w^3` coefficient.
-      crate::params::Twist::M => (self.c0.mul_by_01(c0, c2), self.c1.mul_by_0(c1)),
+      // M-type lines have no `w` coefficient in the odd half.
+      crate::params::Twist::M => (self.c0.mul_by_01(c0, c2), self.c1.mul_by_1(c3)),
     };
     let cross = (self.c0 + self.c1).mul_by_01(c0 + c1, c2 + c3) - low - high;
     Self::new(low + high.mul_by_s(), cross)
@@ -456,6 +462,12 @@ mod tests {
       let (f, g) = (pair[0], pair[1]);
       let line = Fp24::from_coefficients([a, b, c, g.c0.c0, zero, zero]);
       assert_eq!(f.mul_by_line([a, b, c, g.c0.c0]), f * line);
+      assert_eq!(
+        f.mul_by_sparse_line([a, b, zero, g.c0.c0]),
+        f * Fp24::from_coefficients([a, b, zero, g.c0.c0, zero, zero])
+      );
+      assert_eq!(f.c1.mul_by_0(a), f.c1 * Fp12::new(a, zero, zero));
+      assert_eq!(f.c1.mul_by_1(a), f.c1 * Fp12::new(zero, a, zero));
       assert_eq!(Fp4::sum_of_two_products(a, b, c, g.c0.c0), a * b + c * g.c0.c0);
       assert_eq!(f.c0.mul_by_01(a, b), f.c0 * Fp12::new(a, b, zero));
       assert_eq!(f.c0.mul_by_s(), f.c0 * Fp12::new(zero, Fp4::ONE, zero));

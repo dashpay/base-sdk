@@ -9,7 +9,7 @@
 use crate::error::Error;
 use crate::field::{batch_invert_vartime, Element, SignedField};
 use crate::macros::impl_coefficient_ops;
-use crate::params::{naf, Repr, ScalarField};
+use crate::params::{Repr, ScalarField};
 use crate::prelude::*;
 
 use crypto_bigint::U256;
@@ -526,17 +526,15 @@ impl<C: CurveSpec> Projective<C> {
     } else {
       (*self, self.neg())
     };
-    naf(value.unsigned_abs())
-      .iter()
-      .rev()
-      .fold(Self::IDENTITY, |product, digit| {
-        let product = product.double();
-        match digit {
-          1 => product.add_vartime(&plus),
-          -1 => product.add_vartime(&minus),
-          _ => product,
-        }
-      })
+    let (digits, len) = crate::params::naf_fixed(value.unsigned_abs());
+    digits[..len].iter().rev().fold(Self::IDENTITY, |product, digit| {
+      let product = product.double();
+      match digit {
+        1 => product.add_vartime(&plus),
+        -1 => product.add_vartime(&minus),
+        _ => product,
+      }
+    })
   }
 }
 
