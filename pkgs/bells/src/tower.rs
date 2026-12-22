@@ -358,7 +358,7 @@ impl<P: Bls24Params> Fp24<P> {
   }
 
   /// Returns the product with `c0 + c1 * w + c2 * w^2 + c3 * w^3`.
-  #[cfg(test)]
+  #[cfg(all(test, feature = "p509"))]
   pub(crate) fn mul_by_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
     let low = self.c0.mul_by_01(c0, c2);
     let high = self.c1.mul_by_01(c1, c3);
@@ -367,8 +367,12 @@ impl<P: Bls24Params> Fp24<P> {
   }
 
   /// Returns the product with a line in its twist-specific sparse form.
-  pub(crate) fn mul_by_sparse_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
-    let (low, high) = match P::TWIST {
+  pub(crate) fn mul_by_sparse_line(&self, line: [Fp4<P>; 4]) -> Self {
+    self.mul_by_sparse_line_with_twist(line, P::TWIST)
+  }
+
+  fn mul_by_sparse_line_with_twist(&self, [c0, c1, c2, c3]: [Fp4<P>; 4], twist: crate::params::Twist) -> Self {
+    let (low, high) = match twist {
       // D-type lines have no `w^2` coefficient.
       crate::params::Twist::D => (self.c0.mul_by_0(c0), self.c1.mul_by_01(c1, c3)),
       // M-type lines have no `w` coefficient in the odd half.
@@ -465,6 +469,10 @@ mod tests {
       assert_eq!(
         f.mul_by_sparse_line([a, b, zero, g.c0.c0]),
         f * Fp24::from_coefficients([a, b, zero, g.c0.c0, zero, zero])
+      );
+      assert_eq!(
+        f.mul_by_sparse_line_with_twist([a, zero, b, c], crate::params::Twist::M),
+        f * Fp24::from_coefficients([a, zero, b, c, zero, zero])
       );
       assert_eq!(f.c1.mul_by_0(a), f.c1 * Fp12::new(a, zero, zero));
       assert_eq!(f.c1.mul_by_1(a), f.c1 * Fp12::new(zero, a, zero));

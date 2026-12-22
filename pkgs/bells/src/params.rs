@@ -182,8 +182,10 @@ pub trait CurveOps<P: Bls24Params = Self>: PointOps<G1Curve<P>> + PointOps<G2Cur
 
 /// Returns the non-adjacent form in fixed storage, avoiding an allocation for
 /// the fixed public curve seed.
-pub(crate) fn naf_fixed(mut value: u64) -> ([i8; 65], usize) {
-  let mut digits = [0; 65];
+const NAF_MAX_DIGITS: usize = u64::BITS as usize + 1;
+
+pub(crate) fn naf_fixed(mut value: u64) -> ([i8; NAF_MAX_DIGITS], usize) {
+  let mut digits = [0; NAF_MAX_DIGITS];
   let mut len = 0;
   while value != 0 {
     let digit = if value & 1 == 1 { 2 - (value % 4) as i8 } else { 0 };
