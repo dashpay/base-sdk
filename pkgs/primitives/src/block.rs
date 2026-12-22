@@ -321,13 +321,14 @@ impl From<&GenesisParams> for Block {
 mod tests {
   use super::*;
   use crate::payload::{AssetUnlock, CbCommitmentVersion, CoinbaseCommitment};
-  use crate::sptx::{QuorumHash, TxType};
+  use crate::sptx::TxType;
   use crate::transaction::{OutPoint, TxIn, TxOut};
 
   use bitcoin_consensus_encoding::decode_from_slice;
   use bitcoin_primitives::script::{ScriptPubKeyBuf, ScriptSigBuf};
   use bitcoin_units::{BlockHeight, SignedAmount};
   use dash_dev::{assert_json_rt, assert_serde_rt, check_wire, vec_from_hex, Corpus};
+  use dash_llmq::QuorumHash;
   use dash_pkc::bls::BlsSigBytes;
   use dash_script::Opcode;
   use rstest::rstest;

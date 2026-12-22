@@ -12,8 +12,14 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+mod bitset;
+mod commitment;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
 mod qr_type;
+mod sign;
 
+pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
+pub use commitment::{Commitment, QuorumHash, QuorumVvecHash};
 pub use qr_type::QrType;
+pub use sign::{llmq_sig_hash, request_id};

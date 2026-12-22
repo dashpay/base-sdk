@@ -7,11 +7,10 @@
 //! Signature checks shared by the signed payloads.
 
 use crate::prelude::*;
-use crate::{QuorumHash, Transaction};
+use crate::Transaction;
 
 use bitcoin_hashes::sha256d;
 use dash_num::Hash256;
-use dash_params::LlmqType;
 use dash_pkc::bls::{BlsError, BlsPkBytes, BlsScheme, BlsSigBytes};
 use dash_pkc::ecdsa::{EcdsaError, EcdsaPublicKey, EcdsaRecSigBytes, EcdsaRecSignature, ECDSA_REC_SIG_LEN};
 use dash_script::PubKeyHash;
@@ -56,25 +55,6 @@ pub(crate) fn tx_hash_with(tx: &Transaction, payload: &impl BaseCodec) -> Hash25
     extra,
   );
   Hash256::from_lendian(tx.instance_hash().to_lendian())
-}
-
-/// The id of a quorum signing request, the hash of `prefix` and `n`.
-pub(crate) fn request_id(prefix: &str, n: &impl BaseCodec) -> Hash256 {
-  let mut buf = Vec::new();
-  String::from(prefix).encode(&mut buf);
-  n.encode(&mut buf);
-  Hash256::from_lendian(sha256d(&buf))
-}
-
-/// The digest a quorum of `llmq_type` signs for request `id` over the
-/// message hash `msg_hash`.
-pub fn llmq_sig_hash(llmq_type: LlmqType, quorum_hash: &QuorumHash, id: &Hash256, msg_hash: &Hash256) -> Hash256 {
-  let mut buf = Vec::new();
-  llmq_type.encode(&mut buf);
-  quorum_hash.encode(&mut buf);
-  id.encode(&mut buf);
-  msg_hash.encode(&mut buf);
-  Hash256::from_lendian(sha256d(&buf))
 }
 
 /// Digest signed for the message `msg`.

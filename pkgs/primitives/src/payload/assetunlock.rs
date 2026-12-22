@@ -7,10 +7,10 @@
 //! AssetUnlock (type 9): Platform to L1.
 
 use crate::codec::codec_payload;
-use crate::sign::{llmq_sig_hash, request_id, tx_hash_with};
-use crate::sptx::QuorumHash;
+use crate::sign::tx_hash_with;
 use crate::Transaction;
 
+use dash_llmq::{llmq_sig_hash, request_id, QuorumHash};
 use dash_num::Hash256;
 use dash_params::LlmqType;
 use dash_pkc::bls::BlsSigBytes;
@@ -97,7 +97,12 @@ impl AssetUnlock {
   /// The digest the signing quorum of `llmq_type` signs for this payload
   /// carried by `tx`.
   pub fn sig_hash(&self, tx: &Transaction, llmq_type: LlmqType) -> Hash256 {
-    llmq_sig_hash(llmq_type, &self.quorum_hash, &self.request_id(), &self.msg_hash(tx))
+    llmq_sig_hash(
+      llmq_type.into(),
+      &self.quorum_hash,
+      &self.request_id(),
+      &self.msg_hash(tx),
+    )
   }
 }
 

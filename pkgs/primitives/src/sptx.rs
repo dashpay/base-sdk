@@ -26,13 +26,6 @@ use getset::{CopyGetters, Getters};
 pub(crate) const MAX_OPERATOR_REWARD: u16 = 10_000;
 
 make_hash! {
-  /// LLMQ quorum identifier.
-  QuorumHash, 32
-}
-
-hash_impl!(QuorumHash);
-
-make_hash! {
   /// Hash of serialized transaction inputs.
   InputsHash, 32
 }

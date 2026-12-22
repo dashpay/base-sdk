@@ -9,12 +9,13 @@
 
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
 use crate::prelude::*;
-use crate::sptx::{PayloadError, PayloadInvalid, QuorumHash, TxType};
+use crate::sptx::{PayloadError, PayloadInvalid, TxType};
 use crate::{codec_type, hash_impl};
 
 use bitcoin_hashes::sha256d;
 use bitcoin_primitives::script::{ScriptPubKeyBuf, ScriptSigBuf};
 use bitcoin_units::SignedAmount;
+use dash_llmq::QuorumHash;
 use dash_num::make_hash;
 use dash_pkc::bls::BlsSigBytes;
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};

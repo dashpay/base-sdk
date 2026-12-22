@@ -220,6 +220,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash-llmq"
+version = "0.0.0"
+dependencies = [
+ "bitcoin_hashes",
+ "dash-num",
+ "dash-params",
+ "dash-pkc",
+ "dash-types",
+ "getset",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "dash-num"
 version = "0.3.1-beta"
 dependencies = [
@@ -286,6 +300,7 @@ dependencies = [
  "bitcoin-units",
  "bitcoin_hashes",
  "cfg-if",
+ "dash-llmq",
  "dash-num",
  "dash-params",
  "dash-pkc",
