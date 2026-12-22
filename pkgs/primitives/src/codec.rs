@@ -50,7 +50,7 @@ macro_rules! hash_impl {
 
       fn hash(&self) -> Self::Hash {
         use $crate::__private::dash_types::codec::BaseCodec;
-        let mut buf = ::alloc::vec::Vec::new();
+        let mut buf = $crate::__private::alloc::vec::Vec::new();
         self.encode(&mut buf);
         <$crate::__private::dash_num::Hash256 as $crate::__private::dash_types::Numeric>::from_lendian(
           $crate::__private::bitcoin_hashes::sha256d::Hash::hash(&buf).to_byte_array(),

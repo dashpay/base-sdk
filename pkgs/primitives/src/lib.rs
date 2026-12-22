@@ -27,6 +27,8 @@ mod types;
 
 #[doc(hidden)]
 pub mod __private {
+  pub extern crate alloc;
+
   pub use bitcoin_hashes;
   pub use dash_num;
   pub use dash_types;
