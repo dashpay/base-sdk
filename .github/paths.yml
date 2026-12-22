@@ -14,7 +14,7 @@ bazel:
   - .bazelrc
   - .bazelversion
   - .github/actions/bazel_remote/**
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/workflows/build_bazel.yml
   - bazel/**
   - BUILD.bazel
@@ -26,7 +26,7 @@ bazel:
   - REPO.bazel
 
 corpora:
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
   - .github/workflows/build_corpora.yml
   - .gitmodules
@@ -54,20 +54,20 @@ corpora:
 
 ffi_c:
   - .github/actions/bazel_remote/**
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
   - .github/workflows/ffi_c.yml
   - meta/ffi/**
 
 ffi_cxx:
   - .github/actions/bazel_remote/**
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
   - .github/workflows/ffi_cxx.yml
   - meta/ffi/**
 
 ffi_go:
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
   - .github/workflows/ffi_go.yml
   - Justfile
@@ -83,7 +83,7 @@ bells:
   - pkgs/bells/**
 
 msrv:
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/workflows/build_msrv.yml
 
 num:

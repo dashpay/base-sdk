@@ -75,9 +75,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Check cache write access
-        id: cache_write
-        uses: $/.github/actions/cache_write
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
 
       - name: Free disk space
         if: runner.os == 'Linux'
@@ -90,16 +90,16 @@ jobs:
 
       - name: Cache Nix
         uses: Mic92/niks3-action@v1
-        if: vars.CACHE_NIX_URL != ''
+        if: steps.cache_config.outputs.nix-url != ''
         with:
-          server-url: ${{ vars.CACHE_NIX_URL }}
-          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+          server-url: ${{ steps.cache_config.outputs.nix-url }}
+          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
 
       - name: Configure the remote cache
         uses: $/.github/actions/bazel_remote
         with:
-          url: ${{ vars.CACHE_BZL_URL }}
-          auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+          url: ${{ steps.cache_config.outputs.bzl-url }}
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
       - name: Build debug and release (portable, native, ${{ matrix.platform }})
         run: |

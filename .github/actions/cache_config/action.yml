@@ -1,12 +1,18 @@
 # yaml-language-server: $schema=https://www.schemastore.org/github-action.json
 
-name: Check cache write access
-description: Checks whether the run may write to the caches
+name: Read cache settings
+description: Gives the cache endpoints and the run's write access to them
 
 outputs:
   allowed:
     description: "`true` when the run may write to the shared caches"
     value: ${{ steps.check.outputs.allowed }}
+  bzl-url:
+    description: Endpoint of the Bazel remote cache, which everyone may read
+    value: ${{ steps.check.outputs.bzl-url }}
+  nix-url:
+    description: Endpoint of the Nix cache, which everyone may read
+    value: ${{ steps.check.outputs.nix-url }}
 
 runs:
   using: composite
@@ -23,4 +29,8 @@ runs:
         if [ "${EVENT}" = push ] && [[ ",${CACHE_WRITE_REFS}," == *",${REF},"* ]]; then
           allowed=true
         fi
-        echo "allowed=${allowed}" >> "${GITHUB_OUTPUT}"
+        {
+          echo "allowed=${allowed}"
+          echo "bzl-url=${CACHE_BZL_URL}"
+          echo "nix-url=${CACHE_NIX_URL}"
+        } >> "${GITHUB_OUTPUT}"
