@@ -24,7 +24,7 @@ def _module_impl(ctx):
         info = dep[LibraryInfo]
         held = {path: file for path, file in info.files.items() if path.startswith("include/") or path.endswith(".a")}
         files.update({_LIBRARIES + path: file for path, file in held.items()})
-        links["// #cgo !windows pkg-config: " + info.package] = "\n".join(
+        links["// #cgo pkg-config: " + info.package] = "\n".join(
             ["// #cgo CFLAGS: -I{}include".format(up)] +
             ["// #cgo LDFLAGS: {}{}".format(up, path) for path in held if path.endswith(".a")] +
             # What pkg-config would add for the target, which no source names.
@@ -54,6 +54,11 @@ _module = rule(
     },
     doc = "Lays a package out in its module, beside the C libraries it links.",
 )
+
+def _module_of(dep):
+    """Labels the `.module` target of Go package `dep`, however `dep` is written."""
+    label = native.package_relative_label(dep)
+    return label.same_package_label(label.name + ".module")
 
 def target_library_go(name, package, sources, module = None, deps = [], libraries = [], install = True):
     """A Go package.
@@ -89,7 +94,7 @@ def target_library_go(name, package, sources, module = None, deps = [], librarie
             module = module,
             sources = sources,
             visibility = ["//visibility:public"],
-            deps = [dep + ".module" for dep in deps],
+            deps = [_module_of(dep) for dep in deps],
         )
         installer(name + ".install", [name + ".module"])
 

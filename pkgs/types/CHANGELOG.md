@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A `move` form of `type_cvrt!`, whose `From` body takes the source by value and whose `TryFrom` body takes a `Cow` of
+  the source.
+
+### Fixed
+
+- `impl_type!` reaches `alloc` through `dash-types`, so it expands in any calling crate.
+
 ## [0.3.0-beta] - 2026-11-07
 
 ### Added

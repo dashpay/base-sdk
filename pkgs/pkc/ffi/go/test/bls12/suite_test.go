@@ -9,6 +9,8 @@ package test_bls12
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -70,4 +72,19 @@ func referenceKeys() (*bls12.PrivateKey, *bls12.PrivateKey) {
 		secret2[i] = byte(i * 314159 % 256)
 	}
 	return keyFromBytes(filled(1, 32), false), keyFromBytes(secret2, false)
+}
+
+// byteForms lists how fmt prints the leading bytes of key inside a byte
+// array, under %v, %#v, %s, %x and %X.
+func byteForms(key []byte) []string {
+	lead := key[:8]
+	literals := make([]string, len(lead))
+	for i, b := range lead {
+		literals[i] = fmt.Sprintf("%#x", b)
+	}
+	hexed := hex.EncodeToString(lead)
+	return []string{
+		strings.Trim(fmt.Sprintf("%d", lead), "[]"), strings.Join(literals, ", "),
+		string(lead), hexed, strings.ToUpper(hexed),
+	}
 }

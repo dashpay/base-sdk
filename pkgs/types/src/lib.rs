@@ -62,6 +62,8 @@ cfg_if::cfg_if! {
 
 #[doc(hidden)]
 pub mod __private {
+  pub extern crate alloc;
+
   #[cfg(feature = "bitcoin-primitives")]
   pub use crate::adapters::bitcoin_primitives::ScriptHash as __ScriptHash;
   pub use crate::hex::{read_hex as __read_hex, write_hex as __write_hex};

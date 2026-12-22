@@ -163,7 +163,7 @@ macro_rules! impl_type {
     impl<$($impl_generics)*> $crate::__private::bitcoin_consensus_encoding::Encode for $ty {
       type Encoder<'e> = $crate::VecEncoder;
       fn encoder(&self) -> Self::Encoder<'_> {
-        let mut buf = ::alloc::vec::Vec::new();
+        let mut buf = $crate::__private::alloc::vec::Vec::new();
         $crate::codec::BaseCodec::encode(self, &mut buf);
         $crate::VecEncoder::new(buf)
       }

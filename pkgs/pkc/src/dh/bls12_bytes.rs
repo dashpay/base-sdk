@@ -47,9 +47,9 @@ make_sbytes! {
 #[derive(Clone, Eq, Hash, PartialEq)]
 #[cfg_attr(feature = "codec", derive(TypeId))]
 pub struct Bls12EsEnvelopeBytes {
-  ephemeral_pk: Bls12PkBytes,
-  iv_seed: [u8; BLS12_IV_SEED_LEN],
-  ciphertext: Vec<u8>,
+  pub(super) ephemeral_pk: Bls12PkBytes,
+  pub(super) iv_seed: [u8; BLS12_IV_SEED_LEN],
+  pub(super) ciphertext: Vec<u8>,
 }
 
 #[cfg(feature = "codec")]
@@ -153,9 +153,9 @@ impl fmt::Debug for Bls12EsEnvelopeBytes {
 #[derive(Clone, Eq, Hash, PartialEq)]
 #[cfg_attr(feature = "codec", derive(TypeId))]
 pub struct Bls12EsMultiEnvelopeBytes {
-  ephemeral_pk: Bls12PkBytes,
-  iv_seed: [u8; BLS12_IV_SEED_LEN],
-  ciphertexts: Vec<Vec<u8>>,
+  pub(super) ephemeral_pk: Bls12PkBytes,
+  pub(super) iv_seed: [u8; BLS12_IV_SEED_LEN],
+  pub(super) ciphertexts: Vec<Vec<u8>>,
 }
 
 #[cfg(feature = "codec")]

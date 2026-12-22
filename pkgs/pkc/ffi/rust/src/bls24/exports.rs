@@ -7,7 +7,7 @@
 //! Exports declared in headers for downstream use.
 
 use crate::bls::id::ShareId;
-use crate::bls24::envelope::{check_recipients, envelope, multi_envelope};
+use crate::bls24::envelope::{check_envelope, check_multi_envelope, check_recipients, envelope, multi_envelope};
 use crate::bls24::public::PublicKey;
 use crate::bls24::secret::SecretKey;
 use crate::bls24::shared::Shared;
@@ -234,13 +234,13 @@ pub unsafe extern "C" fn dashpkc_bls24_shared_zeroize(shared: *mut Shared) {
 
 export! {
   fn dashpkc_bls24_es_envelope_check(eph: *const PublicKey, ct: *const u8, len: usize) {
-    envelope(one(eph)?, many(ct, len)?).map(drop)
+    check_envelope(one(eph)?, many(ct, len)?).map(drop)
   }
 
   fn dashpkc_bls24_es_multi_envelope_check(eph: *const PublicKey, cts: *const u8, lens: *const usize, n: usize) {
     let eph = one(eph)?;
     check_recipients(n)?;
-    multi_envelope(eph, &messages(cts, lens, n)?).map(drop)
+    check_multi_envelope(eph, &messages(cts, lens, n)?).map(drop)
   }
 
   fn dashpkc_bls24_pk_encrypt_es_aes256gcm_hkdfsha256(
@@ -380,8 +380,9 @@ unsafe fn emit_envelope(
 mod tests {
   use super::*;
 
-  use dash_pkc::bls24::BLS24_SK_LEN;
+  use dash_pkc::bls24::{BLS24_PK_LEN, BLS24_SK_LEN};
   use dash_pkc::dh::{BLS24_MAX_ENVELOPE_LEN, BLS24_MAX_MULTI_RECIPIENTS};
+  use rstest::rstest;
 
   use core::mem::MaybeUninit;
 
@@ -441,6 +442,29 @@ mod tests {
       Status::FfiInvalidInput as i32
     );
     assert_eq!(seal(base.wrapping_add(size_of::<PublicKey>())), 0);
+  }
+
+  /// The check exports bound the encoded envelope, whose key and length
+  /// prefixes count against [`BLS24_MAX_ENVELOPE_LEN`] beside the ciphertexts.
+  #[rstest]
+  #[case::at_bound(0, 0)]
+  #[case::past_bound(1, Status::EnvelopeTooLarge as i32)]
+  fn envelope_checks_bound_the_encoded_length(#[case] over: usize, #[case] status: i32) {
+    let (_, pk) = key(1);
+    let cts = alloc::vec![0u8; BLS24_MAX_ENVELOPE_LEN];
+    // A ciphertext past 64 KiB takes a 5-byte length prefix.
+    let len = BLS24_MAX_ENVELOPE_LEN - BLS24_PK_LEN - 5 + over;
+    // Two recipients add a 1-byte count, then a tag under a 1-byte prefix.
+    let lens = [TAG_LEN, len - 2 - TAG_LEN];
+
+    // SAFETY: `cts` holds `len` bytes, and as many as `lens` names.
+    let (single, multi) = unsafe {
+      (
+        dashpkc_bls24_es_envelope_check(&pk, cts.as_ptr(), len),
+        dashpkc_bls24_es_multi_envelope_check(&pk, cts.as_ptr(), lens.as_ptr(), lens.len()),
+      )
+    };
+    assert_eq!((single, multi), (status, status));
   }
 
   #[test]
