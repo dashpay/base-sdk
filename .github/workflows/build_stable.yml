@@ -109,11 +109,21 @@ jobs:
       - name: Run linters
         run: just lint
 
+      - name: Configure sccache
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
       - name: Lint the workspace
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'
 
       - name: Check PR title
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
@@ -148,6 +158,10 @@ jobs:
         with:
           fetch-depth: 1
           submodules: true
+
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
 
       - name: Run pull request checks
         if: github.event_name == 'pull_request'
@@ -194,6 +208,11 @@ jobs:
           key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
           restore-keys: cargo-deps-
 
+      - name: Configure sccache
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
       - name: Build every feature
         run: cargo hack --workspace --exclude-features default --each-feature build
         env:
@@ -203,3 +222,8 @@ jobs:
         run: cargo hack --workspace --exclude-features default --each-feature test
         env:
           RUSTUP_TOOLCHAIN: stable
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'

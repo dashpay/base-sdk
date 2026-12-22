@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-action.json
+
+name: Configure sccache
+description: Turns off incremental compiles and routes Rust, C and C++ compiles of cargo and CMake through sccache
+
+inputs:
+  auth:
+    description: Secret of the cache key, which permits uploads, empty to read anonymously
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Disable incremental compiles
+      shell: bash
+      run: |
+        # CI builds start from scratch, so incremental compiles only add work,
+        # and sccache cannot cache them.
+        echo "CARGO_INCREMENTAL=0" >> "${GITHUB_ENV}"
+
+    - name: Read cache settings
+      id: settings
+      shell: bash
+      run: |
+        source .github/ci.env
+        if [ -n "${CACHE_SCC_URL}" ]; then
+          echo "enabled=true" >> "${GITHUB_OUTPUT}"
+        fi
+
+    - name: Install sccache
+      if: steps.settings.outputs.enabled == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: sccache@0.19.0
+
+    - name: Start sccache
+      if: steps.settings.outputs.enabled == 'true'
+      shell: bash
+      env:
+        CACHE_SCC_AUTH: ${{ inputs.auth }}
+      run: |
+        source .github/ci.env
+        {
+          echo "SCCACHE_ENDPOINT=${CACHE_SCC_URL}"
+          echo "SCCACHE_BUCKET=${CACHE_SCC_BUCKET}"
+          echo "SCCACHE_REGION=${CACHE_SCC_REGION}"
+          echo "SCCACHE_S3_KEY_PREFIX=${CACHE_SCC_PREFIX}"
+          echo "SCCACHE_S3_USE_SSL=true"
+          # Without base directories or the preprocessor cache, keys hold
+          # absolute paths and preprocessed sources, so only identical inputs
+          # match.
+          echo "SCCACHE_DIRECT=false"
+          echo "SCCACHE_IDLE_TIMEOUT=0"
+          echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
+          if [ -n "${CACHE_SCC_AUTH}" ]; then
+            echo "SCCACHE_S3_RW_MODE=READ_WRITE"
+            echo "AWS_ACCESS_KEY_ID=${CACHE_SCC_KEY_ID}"
+            echo "AWS_SECRET_ACCESS_KEY=${CACHE_SCC_AUTH}"
+          else
+            echo "SCCACHE_S3_RW_MODE=READ_ONLY"
+            echo "SCCACHE_S3_NO_CREDENTIALS=true"
+          fi
+        } > "${RUNNER_TEMP}/sccache.env"
+        set -a
+        source "${RUNNER_TEMP}/sccache.env"
+        set +a
+        wrapper="$(command -v sccache)"
+        if [ "${RUNNER_OS}" = Windows ]; then
+          wrapper="$(cygpath -m "${wrapper}")"
+        fi
+        # The server checks the cache at start and fails every compile when it
+        # is unreachable or refuses the key. Builds then run without sccache.
+        if "${wrapper}" --start-server; then
+          grep -v '^AWS_' "${RUNNER_TEMP}/sccache.env" >> "${GITHUB_ENV}"
+          # cc-rs also wraps its C and C++ compiles in a known RUSTC_WRAPPER.
+          {
+            echo "CMAKE_C_COMPILER_LAUNCHER=${wrapper}"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=${wrapper}"
+            echo "RUSTC_WRAPPER=${wrapper}"
+          } >> "${GITHUB_ENV}"
+        else
+          echo "::warning::sccache could not use ${CACHE_SCC_URL}, compiling without it"
+        fi
+        rm "${RUNNER_TEMP}/sccache.env"
