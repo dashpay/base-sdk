@@ -61,24 +61,11 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@v23
 
       - name: Cache Nix
-        id: niks3
         uses: Mic92/niks3-action@v1
         if: steps.cache_config.outputs.nix-url != ''
         with:
           server-url: ${{ steps.cache_config.outputs.nix-url }}
           skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
-
-      - name: Upload devshell
-        if: steps.cache_config.outputs.allowed == 'true' && steps.cache_config.outputs.nix-url != ''
-        shell: bash
-        env:
-          NIKS3: ${{ steps.niks3.outputs.binary-dir }}/niks3
-          NIKS3_SERVER_URL: ${{ steps.cache_config.outputs.nix-url }}
-          NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
-        run: |
-          nix develop ./contrib/nix#runner --profile "${RUNNER_TEMP}/devshell" --command true
-          "${NIKS3}" push --server-url "${NIKS3_SERVER_URL}" --auth-token-script "${NIKS3_TOKEN_SCRIPT}" \
-            "$(readlink -f "${RUNNER_TEMP}/devshell")"
 
       - name: Verify the action lockfile
         env:
