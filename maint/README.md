@@ -29,6 +29,20 @@ use [`lint_all.py`](./lint_all.py).
 | [`lint_symlinks.py`](./lint/lint_symlinks.py) | Lint symbolic links | *None* | `git` |
 | [`lint_yaml.py`](./lint/lint_yaml.py) | Validate YAML files against their `yaml-language-server` defined schemas if named | *None* | `check-jsonschema`, `git` |
 
+## Continuous integration
+
+Checks run in three tiers, each of which covers what the one before it leaves out.
+
+| Tier | Runs | Workflows |
+| --- | --- | --- |
+| Pull request | Every linter, the CodeQL suites of each language a change reaches, `just <crate>::check` with coverage for each crate a change reaches, and the Bazel builds, bindings, corpora and documentation if the change reaches them | [`check.yml`](../.github/workflows/check.yml) |
+| Push to `develop` | Every linter and CodeQL suite, the Bazel builds and bindings, `just <crate>::test` at the MSRV for each crate a change reaches, and the documentation | [`check.yml`](../.github/workflows/check.yml), `pkg_*.yml`, [`pages.yml`](../.github/workflows/pages.yml) |
+| Daily | Every host and target of the stable, Bazel, cross and bindings builds, and the corpora, if `develop` changed since they last passed. Advisories on every run | [`daily.yml`](../.github/workflows/daily.yml) |
+
+[`paths.yml`](../.github/paths.yml) decides what a change reaches. A failing scheduled build opens an issue,
+which the next passing one closes. To run the daily tier against a branch, use
+`gh workflow run daily.yml --ref <branch>`, which leaves that issue alone.
+
 ## Generating lockfiles
 
 > [!NOTE]
