@@ -4,14 +4,16 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! Batch verification of BLS24-509 signatures.
+//! Batch verification of BLS24-509 signatures and secret key shares.
 
 use super::public_ops::Bls24PublicKey;
+use super::secret_ops::Bls24SecretKey;
+use super::share_ops::id_scalar;
 use super::sig_ops::Bls24Signature;
-use crate::bls::BlsError;
+use crate::bls::{admit_share, impl_batch, verify_admitted, BlsError, BlsShareId, SharePoints};
 use crate::prelude::*;
 
-use bells::p509::{B24509PublicKey, B24509Signature};
+use bells::p509::{B24509PublicKey, B24509Signature, B24509G2};
 use rand_core::CryptoRng;
 
 impl Bls24Signature {
@@ -37,14 +39,53 @@ impl Bls24Signature {
   }
 }
 
+impl Bls24PublicKey {
+  /// Verifies secret key shares made for `id`, each against the master public
+  /// keys of its dealer, with weights of 128 bits of `rng` that check all of
+  /// them together. A batch that fails is halved to find its failures.
+  ///
+  /// The output of `rng` must be unpredictable to whoever made the items.
+  ///
+  /// Each result is `InsufficientCoefficients` for fewer than two master keys,
+  /// `InvalidSecretKey` for a share of zero, `InvalidPublicKey` for a master
+  /// key at infinity, or `VerifyFailed` for a share off the polynomial of its
+  /// dealer.
+  ///
+  /// # Errors
+  ///
+  /// Returns `ZeroScalar` on the id zero.
+  pub fn verify_batch_shares<R: CryptoRng + ?Sized>(
+    id: &BlsShareId,
+    items: &[(&[Self], &Bls24SecretKey)],
+    rng: &mut R,
+  ) -> Result<Vec<Result<(), BlsError>>, BlsError> {
+    let x = id_scalar(id)?;
+    let points = items.iter().map(|(master_pks, share)| {
+      let share = *share.public_key().0.as_point();
+      admit_share(master_pks.len(), &share)?;
+      let coefficients: Vec<B24509G2> = master_pks.iter().map(|pk| *pk.0.as_point()).collect();
+      if coefficients.iter().any(B24509G2::is_infinity) {
+        return Err(BlsError::InvalidPublicKey);
+      }
+      Ok((coefficients, share))
+    });
+    let points: Vec<Result<SharePoints<B24509G2>, BlsError>> = points.collect();
+    Ok(verify_admitted(&x, points, rng))
+  }
+}
+
+impl_batch!(Bls24PublicKey, Bls24SecretKey, Bls24Signature);
+
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::bls24::Bls24SecretKey;
+  use crate::tests::bls::make_id;
   use crate::tests::bls24::SEEDS;
 
+  use dash_dev::rng::SeededRng;
   use rstest::rstest;
+  use zeroize::Zeroize;
 
   /// A batch reports each item as verifying it alone would.
   #[rstest]
@@ -79,5 +120,22 @@ mod tests {
       [Ok(()), Err(BlsError::VerifyFailed), Ok(())]
     );
     assert_eq!(Bls24Signature::verify_batch_digests(&[], &mut rng), []);
+  }
+
+  /// A master key at infinity is refused as deriving a share from it is, even
+  /// for a share on the polynomial.
+  #[rstest]
+  fn shares_refuse_master_keys_at_infinity() {
+    let id = make_id(1);
+    let share = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
+    let mut wiped = share.clone();
+    wiped.0.zeroize();
+    let master_pks = [share.public_key(), wiped.public_key()];
+    let refused = Err(BlsError::InvalidPublicKey);
+    let derived = Bls24PublicKey::derive_share(&[&master_pks[0], &master_pks[1]], &id);
+    assert_eq!(derived.map(|_| ()), refused);
+    let items = [(master_pks.as_slice(), &share)];
+    let verified = Bls24PublicKey::verify_batch_shares(&id, &items, &mut SeededRng(7));
+    assert_eq!(verified, Ok(vec![refused]));
   }
 }

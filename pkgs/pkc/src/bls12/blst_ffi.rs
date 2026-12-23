@@ -8,7 +8,9 @@
 
 use super::group::{G1Affine, G2Affine, Point, G1, G2};
 use super::scalar::{Fp, Fp2, Fr};
+use crate::prelude::*;
 
+use bells::util::MultiScalarMul;
 use blst::*;
 use dash_types::type_cvrt;
 use zeroize::{Zeroize, Zeroizing};
@@ -77,6 +79,57 @@ pub(crate) fn pairings_equal_with_g1_generator(lhs_g2: &G2Affine, rhs_g2: &G2, r
     blst_miller_loop(&mut lhs, &lhs_g2_aff, &g1_generator);
     blst_miller_loop(&mut rhs, &rhs_g2_aff, &rhs_g1_aff);
     blst_fp12_finalverify(&lhs, &rhs)
+  }
+}
+
+/// Hashes `msg` to G2 under `dst`.
+pub(crate) fn hash_to_g2(msg: &[u8], dst: &[u8]) -> G2 {
+  let mut out = blst_p2::default();
+  unsafe {
+    blst_hash_to_g2(
+      &mut out,
+      msg.as_ptr(),
+      msg.len(),
+      dst.as_ptr(),
+      dst.len(),
+      null_mut(),
+      0,
+    )
+  };
+  out.into()
+}
+
+/// The little-endian encodings of `scalars` end to end, each cut to the bytes
+/// that the widest one fills, and the bits of that width.
+fn pack_scalars(scalars: &[Fr]) -> (Vec<u8>, usize) {
+  let encoded: Vec<[u8; 32]> = scalars.iter().map(|scalar| blst_scalar::from(scalar).b).collect();
+  let used = |bytes: &[u8; 32]| bytes.iter().rposition(|byte| *byte != 0).map_or(0, |last| last + 1);
+  let width = encoded.iter().map(used).max().unwrap_or(0).max(1);
+  (
+    encoded.iter().flat_map(|bytes| &bytes[..width]).copied().collect(),
+    width * 8,
+  )
+}
+
+impl MultiScalarMul for G1 {
+  fn msm_vartime(points: &[Self], scalars: &[Fr]) -> Self {
+    let points: Vec<blst_p1> = points.iter().zip(scalars).map(|(point, _)| point.0).collect();
+    if points.is_empty() {
+      return Self::default();
+    }
+    let (packed, bits) = pack_scalars(&scalars[..points.len()]);
+    Self(p1_affines::from(&points).mult(&packed, bits))
+  }
+}
+
+impl MultiScalarMul for G2 {
+  fn msm_vartime(points: &[Self], scalars: &[Fr]) -> Self {
+    let points: Vec<blst_p2> = points.iter().zip(scalars).map(|(point, _)| point.0).collect();
+    if points.is_empty() {
+      return Self::default();
+    }
+    let (packed, bits) = pack_scalars(&scalars[..points.len()]);
+    Self(p2_affines::from(&points).mult(&packed, bits))
   }
 }
 

@@ -19,6 +19,16 @@ pub use share_id::{BlsShareId, BLS_ID_LEN};
 pub use sig_id::BlsSigId;
 
 cfg_if::cfg_if! {
+  if #[cfg(any(feature = "bls", feature = "bls24"))] {
+    mod batch;
+
+    pub(crate) use batch::{admit_share, impl_batch, verify_admitted, SharePoints};
+
+    pub use batch::BlsBatch;
+  }
+}
+
+cfg_if::cfg_if! {
   if #[cfg(feature = "bls")] {
     mod scheme_chia;
     mod scheme_ietf;

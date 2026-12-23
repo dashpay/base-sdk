@@ -339,7 +339,7 @@ fn scalar_key(coeffs: &[B24509Scalar], x: &B24509Scalar) -> Result<Bls24SecretKe
 /// # Errors
 ///
 /// Returns `ZeroScalar` for the id zero.
-fn id_scalar(id: &BlsShareId) -> Result<B24509Scalar, BlsError> {
+pub(super) fn id_scalar(id: &BlsShareId) -> Result<B24509Scalar, BlsError> {
   let mut repr = <B24509Scalar as PrimeField>::Repr::default();
   let len = repr.as_ref().len();
   repr.as_mut()[len - BLS_ID_LEN..].copy_from_slice(id.as_bytes());

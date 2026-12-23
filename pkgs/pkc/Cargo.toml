@@ -119,6 +119,7 @@ bls24 = [
   "dep:aes-gcm",
   "dep:bells",
   "dep:ff",
+  "dep:group",
   "dep:hkdf",
   "dep:rand_core",
   "dep:sha2",
