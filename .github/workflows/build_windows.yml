@@ -38,6 +38,7 @@ jobs:
         with:
           fetch-depth: 1
           submodules: true
+          persist-credentials: false
 
       - name: Read cache settings
         id: cache_config
@@ -79,12 +80,6 @@ jobs:
         with:
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
 
-      - name: Build and test every feature (MSRV)
-        run: |
-          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}" | tr -d '\r')"
-          cargo hack "${packages[@]}" --exclude-features default --each-feature build
-          cargo hack "${packages[@]}" --exclude-features default --each-feature test
-
       - name: Check for Go bindings
         id: go
         run: |
@@ -92,7 +87,9 @@ jobs:
           echo "dirs=${dirs}" >> "${GITHUB_OUTPUT}"
 
       - name: Uninstall Bazel
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         shell: pwsh
         run: |
           if (choco list bazel --exact --limit-output) {
@@ -100,19 +97,25 @@ jobs:
           }
 
       - name: Configure the remote cache
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         uses: $/.github/actions/bazel_remote
         with:
           url: ${{ steps.cache_config.outputs.bzl-url }}
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
       - name: Install the windows-gnu toolchain
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --force-non-host
 
       - name: Install MinGW
         id: msys2
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -122,7 +125,9 @@ jobs:
             mingw-w64-x86_64-pkgconf
 
       - name: Put MinGW on the path
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
@@ -130,7 +135,9 @@ jobs:
           printf 'BAZEL_SH=%s\\usr\\bin\\bash.exe\n' "${MSYS2_LOCATION}" >> "${GITHUB_ENV}"
 
       - name: Install Go
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         uses: actions/setup-go@v7
         with:
           go-version: stable
@@ -139,7 +146,9 @@ jobs:
 
       - name: Locate Go caches
         id: go_cache
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         run: |
           {
             echo "build=$(go env GOCACHE)"
@@ -148,7 +157,10 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Manage Go caches
-        if: steps.go.outputs.dirs != '' && steps.cache_config.outputs.allowed == 'true'
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          steps.cache_config.outputs.allowed == 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         uses: actions/cache@v6
         with:
           path: |
@@ -158,7 +170,10 @@ jobs:
           restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
 
       - name: Restore Go caches
-        if: steps.go.outputs.dirs != '' && steps.cache_config.outputs.allowed != 'true'
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          steps.cache_config.outputs.allowed != 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -168,13 +183,17 @@ jobs:
           restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
 
       - name: Install just
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         uses: taiki-e/install-action@v2
         with:
           tool: just
 
       - name: Go FFI / Test
-        if: steps.go.outputs.dirs != ''
+        if: >-
+          steps.go.outputs.dirs != '' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         env:
           CGO_ENABLED: "1"
           DIRS: ${{ steps.go.outputs.dirs }}
@@ -188,7 +207,13 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Build and test every feature (MSRV)
+        if: ${{ (success() || (!cancelled() && github.event_name == 'push')) }}
+        run: |
+          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}" | tr -d '\r')"
+          cargo hack "${packages[@]}" --exclude-features default --each-feature build
+          cargo hack "${packages[@]}" --exclude-features default --each-feature test
+
       - name: Show sccache statistics
         if: always() && env.RUSTC_WRAPPER != ''
-        shell: bash
         run: '"${RUSTC_WRAPPER}" --show-stats'
