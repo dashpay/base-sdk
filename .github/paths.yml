@@ -15,6 +15,7 @@ build:
   - contrib/cargo.just
   - contrib/crate.just
   - contrib/nix/**
+  - meta/dev/**
   - pyproject.toml
   - rust-toolchain.toml
   - uv.lock

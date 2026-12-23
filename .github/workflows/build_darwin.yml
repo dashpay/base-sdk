@@ -53,15 +53,6 @@ jobs:
           server-url: ${{ steps.cache_config.outputs.nix-url }}
           skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
 
-      - name: Install Rust toolchain
-        shell: bash
-        run: rustup toolchain install stable --profile minimal
-
-      - name: Install cargo-hack
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-hack
-
       - name: Manage cargo registry
         if: steps.cache_config.outputs.allowed == 'true'
         uses: actions/cache@v6
@@ -87,21 +78,12 @@ jobs:
         with:
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
 
-      - name: Build every feature
-        shell: bash
+      - name: Build and test every feature (MSRV)
         run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
           read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}")"
-          cargo hack "${packages[@]}" --exclude-features default --each-feature build
-        env:
-          RUSTUP_TOOLCHAIN: stable
-
-      - name: Test every feature
-        shell: bash
-        run: |
-          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}")"
-          cargo hack "${packages[@]}" --exclude-features default --each-feature test
-        env:
-          RUSTUP_TOOLCHAIN: stable
+          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature build
+          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature test
 
       - name: Configure the remote cache
         uses: $/.github/actions/bazel_remote

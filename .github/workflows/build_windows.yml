@@ -43,8 +43,11 @@ jobs:
         id: cache_config
         uses: $/.github/actions/cache_config
 
-      - name: Install Rust toolchain
-        run: rustup toolchain install stable --profile minimal
+      - name: Install the MSRV toolchain
+        run: |
+          msrv="$(sed -nE 's/^rust-version = "([0-9.]+)"/\1/p' Cargo.toml)"
+          rustup toolchain install "${msrv}" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=${msrv}" >> "${GITHUB_ENV}"
 
       - name: Install cargo-hack
         uses: taiki-e/install-action@v2
@@ -76,19 +79,11 @@ jobs:
         with:
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
 
-      - name: Build every feature
+      - name: Build and test every feature (MSRV)
         run: |
           read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}" | tr -d '\r')"
           cargo hack "${packages[@]}" --exclude-features default --each-feature build
-        env:
-          RUSTUP_TOOLCHAIN: stable
-
-      - name: Test every feature
-        run: |
-          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}" | tr -d '\r')"
           cargo hack "${packages[@]}" --exclude-features default --each-feature test
-        env:
-          RUSTUP_TOOLCHAIN: stable
 
       - name: Check for Go bindings
         id: go
