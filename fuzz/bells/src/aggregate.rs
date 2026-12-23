@@ -60,6 +60,7 @@ impl<P: Bls24Params> Signer<P> {
 
 /// Aggregates verify exactly when they are the sum the scalars of the signers
 /// `data` lists give, and refuse keys at infinity, alone or summed per message.
+/// Signatures at infinity, alone or summed, have no aggregate.
 pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   let Some((&header, rest)) = data.split_first() else {
     return;
@@ -81,6 +82,8 @@ pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   let sum = parts.iter().fold(G1::<P>::infinity(), |sum, sig| sum + *sig.as_point());
   if parts.is_empty() {
     assert_eq!(aggregate, Err(Error::EmptyInput));
+  } else if sum.is_infinity() || parts.iter().any(|sig| sig.as_point().is_infinity()) {
+    assert_eq!(aggregate, Err(Error::PointAtInfinity));
   } else {
     assert_eq!(aggregate.map(|sig| *sig.as_point()), Ok(sum));
   }

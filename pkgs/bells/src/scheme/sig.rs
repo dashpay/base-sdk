@@ -104,12 +104,20 @@ impl<P: Bls24Params> Signature<P> {
   ///
   /// # Errors
   ///
-  /// Returns `EmptyInput` for no signatures.
+  /// Returns `EmptyInput` for no signatures and `PointAtInfinity` for a
+  /// signature or a sum at infinity.
   pub fn aggregate(sigs: &[&Self]) -> Result<Self, Error> {
     if sigs.is_empty() {
       return Err(Error::EmptyInput);
     }
-    Ok(Self(sigs.iter().map(|sig| sig.0).sum()))
+    if sigs.iter().any(|sig| sig.0.is_infinity()) {
+      return Err(Error::PointAtInfinity);
+    }
+    let sum: G1<P> = sigs.iter().map(|sig| sig.0).sum();
+    if sum.is_infinity() {
+      return Err(Error::PointAtInfinity);
+    }
+    Ok(Self(sum))
   }
 
   /// FastAggregateVerify. Sound only for keys whose proof of possession
@@ -234,6 +242,10 @@ mod tests {
       Signature::aggregate(&sigs.iter().collect::<Vec<_>>()).unwrap()
     };
     assert_eq!(Signature::<P>::aggregate(&[]), Err(Error::EmptyInput));
+    let sig = sks[0].sign(b"m");
+    for other in [Signature(G1::infinity()), Signature(-sig.0)] {
+      assert_eq!(Signature::aggregate(&[&sig, &other]), Err(Error::PointAtInfinity));
+    }
 
     let same = aggregate(&[b"m".as_slice(); 3], &sks);
     let sum: G1<P> = sks.iter().map(|sk| *sk.sign(b"m").as_point()).sum();

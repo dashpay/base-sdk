@@ -67,14 +67,13 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no signatures are given, or
-  /// `InvalidSignature` when the sum is the point at infinity.
+  /// `InvalidSignature` when a signature or the sum is the point at infinity.
   pub fn aggregate(sigs: &[&Self]) -> Result<Self, BlsError> {
     let inner: Vec<&B24509Signature> = sigs.iter().map(|sig| &sig.0).collect();
-    let sum = B24509Signature::aggregate(&inner).map_err(|_| BlsError::EmptyAggregation)?;
-    if sum.as_point().is_infinity() {
-      return Err(BlsError::InvalidSignature);
-    }
-    Ok(Self(sum))
+    B24509Signature::aggregate(&inner).map(Self).map_err(|err| match err {
+      BellsError::EmptyInput => BlsError::EmptyAggregation,
+      _ => BlsError::InvalidSignature,
+    })
   }
 
   /// Remove `other` from this signature, leaving behind the aggregate of the
@@ -178,6 +177,14 @@ mod tests {
       .collect()
   }
 
+  /// A live key and a zeroized one, whose public key and signatures are the
+  /// point at infinity.
+  fn live_and_zeroized() -> [Bls24SecretKey; 2] {
+    let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    zeroized.0.zeroize();
+    [live, zeroized]
+  }
+
   /// Sums commute with signing, and subtraction undoes a sum.
   #[rstest]
   fn aggregates_agree_with_signing() {
@@ -231,6 +238,14 @@ mod tests {
     assert!(Bls24SecretKey::aggregate(&[&live, &other]).is_ok());
     for keys in [[&live, &zeroized], [&zeroized, &live]] {
       assert_eq!(Bls24SecretKey::aggregate(&keys).err(), Some(BlsError::InvalidSecretKey));
+    }
+  }
+
+  #[rstest]
+  fn aggregate_refuses_signatures_at_infinity() {
+    let [sig, infinity] = live_and_zeroized().map(|sk| sk.sign_message(b"msg"));
+    for sigs in [[&sig, &infinity], [&infinity, &sig]] {
+      assert_eq!(Bls24Signature::aggregate(&sigs), Err(BlsError::InvalidSignature));
     }
   }
 
