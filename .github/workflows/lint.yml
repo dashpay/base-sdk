@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
 
-name: Build on stable
+name: Lint and build
 
 on:
+  workflow_dispatch:
   push:
     branches: [develop]
   pull_request:
@@ -15,8 +16,63 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      corpora: ${{ steps.reach.outputs.corpora }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            .github/ci.env
+            .github/paths.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Run pull request checks
+        if: github.event_name == 'pull_request'
+        env:
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          source .github/ci.env
+          if [ "${COMMITS}" -gt "${MAX_PR_COMMITS}" ]; then
+            echo "::error::PR has ${COMMITS} commits (limit: ${MAX_PR_COMMITS})"
+            exit 1
+          fi
+
+      - name: Filter paths
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v4
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          filters: .github/paths.yml
+
+      - name: Check if corpora need regeneration
+        id: reach
+        env:
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          corpora="$(jq -r --arg event "${EVENT}" \
+            'if $event == "pull_request" or $event == "push" then (index("corpora") != null) else true end' \
+            <<< "${CHANGES}")"
+          echo "corpora=${corpora}" | tee -a "${GITHUB_OUTPUT}"
+
   lint:
     name: Lint
+    needs: changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,17 +92,6 @@ jobs:
       - name: Read cache settings
         id: cache_config
         uses: $/.github/actions/cache_config
-
-      - name: Run pull request checks
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          source .github/ci.env
-          commits=${{ github.event.pull_request.commits }}
-          if [ "${commits}" -gt "${MAX_PR_COMMITS}" ]; then
-            echo "::error::PR has ${commits} commits (limit: ${MAX_PR_COMMITS})"
-            exit 1
-          fi
 
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2
@@ -101,9 +146,6 @@ jobs:
           url: ${{ steps.cache_config.outputs.bzl-url }}
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
-      - name: Run linters
-        run: just lint
-
       - name: Configure sccache
         uses: $/.github/actions/sccache
         with:
@@ -114,6 +156,42 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      - name: Write corpora
+        id: corpora
+        if: needs.changes.outputs.corpora == 'true'
+        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
+        run: |
+          pkgs/pkc/contrib/regen.py
+          pkgs/bells/contrib/regen.py
+          pkgs/pkc/contrib/regen_bls24.py
+          pkgs/pkc/contrib/regen_acvp.py
+          pkgs/pkc/contrib/regen_hke.py
+
+      - name: Show the corpus build logs
+        if: failure() && steps.corpora.outcome == 'failure'
+        shell: bash
+        run: cat target/bls-corpus/*-*/build.log target/bells-corpus/build.log
+
+      - name: Check the corpora are unchanged
+        if: needs.changes.outputs.corpora == 'true'
+        run: |
+          git diff --exit-code -- pkgs/pkc/corpus pkgs/bells/corpus
+          test -z "$(git status --porcelain -- pkgs/pkc/corpus pkgs/bells/corpus)"
+
+      - name: Run linters
+        if: needs.changes.outputs.corpora != 'true'
+        run: just lint
+
+      - name: Run linters, with the corpus programs
+        if: needs.changes.outputs.corpora == 'true'
+        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
+        run: |
+          just lint 2>&1 | tee "${RUNNER_TEMP}/lint.log"
+          if grep -qE 'skipping the (lint|analysis) of pkgs/(pkc|bells)/contrib' "${RUNNER_TEMP}/lint.log"; then
+            echo '::error::the corpus programs were not linted and analysed'
+            exit 1
+          fi
 
       - name: Show sccache statistics
         if: always() && env.RUSTC_WRAPPER != ''

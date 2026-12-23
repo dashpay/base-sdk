@@ -30,7 +30,7 @@ bazel:
 corpora:
   - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/build_corpora.yml
+  - .github/workflows/lint.yml
   - .gitmodules
   - contrib/nix/**
   - maint/.clang-format
