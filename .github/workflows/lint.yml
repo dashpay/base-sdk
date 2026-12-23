@@ -24,6 +24,7 @@ jobs:
       pull-requests: read
     outputs:
       corpora: ${{ steps.reach.outputs.corpora }}
+      crates: ${{ steps.reach.outputs.crates }}
 
     steps:
       - name: Checkout
@@ -59,15 +60,36 @@ jobs:
         with:
           filters: .github/paths.yml
 
-      - name: Check if corpora need regeneration
+      - name: List crates to build
         id: reach
         env:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
           EVENT: ${{ github.event_name }}
         run: |
+          crates="$(jq -c --arg event "${EVENT}" '
+            . as $changes
+            | def reached($c):
+                ($changes | index("build")) != null or ($changes | index("bazel")) != null
+                or ($changes | index($c.dir)) != null
+                or any($c.bindings[]; . as $b | $changes | index("ffi_" + $b) != null);
+            [
+              {dir: "bells", package: "bells", packages: ["bells"], fuzz: "bells", bindings: []},
+              {dir: "num", package: "dash-num", packages: ["dash-num"], fuzz: "", bindings: []},
+              {dir: "p2p_core", package: "dash-p2p-core", packages: ["dash-p2p-core"], fuzz: "", bindings: []},
+              {dir: "params", package: "dash-params", packages: ["dash-params"], fuzz: "", bindings: []},
+              {dir: "pkc", package: "dash-pkc", packages: ["dash-pkc", "dash-pkc-ffi"], fuzz: "", bindings: ["c", "cxx", "go"]},
+              {dir: "pow", package: "dash-pow", packages: ["dash-pow", "dash-pow-ffi"], fuzz: "pow", bindings: ["c"]},
+              {dir: "primitives", package: "dash-primitives", packages: ["dash-primitives"], fuzz: "", bindings: []},
+              {dir: "script", package: "dash-script", packages: ["dash-script"], fuzz: "", bindings: []},
+              {dir: "types", package: "dash-types", packages: ["dash-types", "dash-types-marker"], fuzz: "", bindings: []}
+            ]
+            | map(. + {reached: reached(.)})
+            | if $event == "pull_request" then map(select(.reached)) else . end
+          ' <<< "${CHANGES}")"
           corpora="$(jq -r --arg event "${EVENT}" \
             'if $event == "pull_request" or $event == "push" then (index("corpora") != null) else true end' \
             <<< "${CHANGES}")"
+          echo "crates=${crates}" | tee -a "${GITHUB_OUTPUT}"
           echo "corpora=${corpora}" | tee -a "${GITHUB_OUTPUT}"
 
   lint:
@@ -297,20 +319,53 @@ jobs:
         shell: bash
         run: '"${RUSTC_WRAPPER}" --show-stats'
 
-  darwin:
-    name: macOS
+  linux:
+    name: ${{ matrix.crate.package }}
+    needs:
+      - changes
+      - lint
+    if: needs.changes.outputs.crates != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJSON(needs.changes.outputs.crates) }}
     permissions:
       contents: read
       id-token: write
       pull-requests: read
+    uses: $/.github/workflows/build_linux.yml
+    with:
+      package: ${{ matrix.crate.package }}
+      package_dir: ${{ matrix.crate.dir }}
+      packages: ${{ toJSON(matrix.crate.packages) }}
+      fuzz_package_dir: ${{ matrix.crate.fuzz }}
+      bindings: ${{ toJSON(matrix.crate.bindings) }}
+    secrets: inherit
+
+  darwin:
+    name: macOS
+    needs:
+      - changes
+      - lint
+    if: needs.changes.outputs.crates != '[]'
+    permissions:
+      contents: read
+      id-token: write
     uses: $/.github/workflows/build_darwin.yml
+    with:
+      crates: ${{ needs.changes.outputs.crates }}
     secrets: inherit
 
   windows:
     name: Windows
+    needs:
+      - changes
+      - lint
+    if: needs.changes.outputs.crates != '[]'
     permissions:
       contents: read
       id-token: write
-      pull-requests: read
     uses: $/.github/workflows/build_windows.yml
+    with:
+      crates: ${{ needs.changes.outputs.crates }}
     secrets: inherit

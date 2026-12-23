@@ -1,7 +1,15 @@
 build:
   - .cargo/config.toml
   - .cargo/nextest.toml
+  - .github/actions/bazel_remote/**
+  - .github/actions/cache_config/**
+  - .github/actions/sccache/**
+  - .github/ci.env
   - .github/paths.yml
+  - .github/workflows/build_darwin.yml
+  - .github/workflows/build_linux.yml
+  - .github/workflows/build_windows.yml
+  - .github/workflows/lint.yml
   - Cargo.lock
   - Cargo.toml
   - contrib/cargo.just
@@ -16,7 +24,6 @@ bazel:
   - .bazelversion
   - .github/actions/bazel_remote/**
   - .github/actions/cache_config/**
-  - .github/workflows/build_darwin.yml
   - .github/workflows/build_bazel.yml
   - bazel/**
   - BUILD.bazel
@@ -71,7 +78,6 @@ ffi_cxx:
 ffi_go:
   - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/build_windows.yml
   - .github/workflows/ffi_go.yml
   - Justfile
   - meta/ffi/**
