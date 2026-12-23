@@ -1,0 +1,18 @@
+patch: don't register the Kotlin toolchain
+
+protobuf depends on rules_kotlin, whose module registers its toolchain for every
+build. Toolchain resolution loads each registered toolchain, so a build with no
+Kotlin target downloads the whole module.
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -23,8 +23,6 @@
+     "rules_android",
+ )
+ 
+-register_toolchains("//kotlin/internal:default_toolchain")
+-
+ # TODO(bencodes) We should be able to remove this once rules_android has rolled out official Bzlmod support
+ remote_android_extensions = use_extension("@bazel_tools//tools/android:android_extensions.bzl", "remote_android_tools_extensions")
+ use_repo(remote_android_extensions, "android_gmaven_r8", "android_tools")
