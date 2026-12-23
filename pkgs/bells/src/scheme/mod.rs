@@ -6,6 +6,7 @@
 
 //! BLS signature scheme over the curves of this crate.
 
+mod batch;
 mod keys;
 mod sig;
 

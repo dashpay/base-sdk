@@ -4,7 +4,7 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! Compressed encoding of curve points.
+//! Compressed and uncompressed encodings of curve points.
 
 use crate::curve::{CurveSpec, Projective};
 use crate::error::Error;
@@ -96,6 +96,21 @@ pub(crate) fn encode<C: CurveSpec>(point: &Projective<C>, out: &mut [u8]) {
     out[0] |= I_BIT;
   }
   out[0] |= C_BIT;
+}
+
+/// `point_to_octets_G1` and `point_to_octets_G2` in the uncompressed form, an
+/// abscissa and an ordinate, in time that varies with the public point.
+pub(crate) fn encode_uncompressed_vartime<C: CurveSpec>(point: &Projective<C>) -> [C::Repr; 2] {
+  let mut coordinates = [C::Repr::default(); 2];
+  let [x, y] = &mut coordinates;
+  match point.affine_vartime() {
+    Some(affine) => {
+      affine.x.write_be_bytes(x.as_mut());
+      affine.y.write_be_bytes(y.as_mut());
+    }
+    None => x.as_mut()[0] |= I_BIT,
+  }
+  coordinates
 }
 
 #[cfg(all(test, feature = "p509"))]
