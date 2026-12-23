@@ -255,7 +255,7 @@ impl Bls24PublicKey {
   ///
   /// Returns `InsufficientShares` if fewer than 2 shares are provided,
   /// `ZeroScalar`/`DuplicateShareId` on bad ids, or `InvalidPublicKey`
-  /// when the result is the point at infinity.
+  /// when a share or the result is the point at infinity.
   pub fn recover_shares(shares: &[&Bls24PkShare]) -> Result<Self, BlsError> {
     if shares.len() < 2 {
       return Err(BlsError::InsufficientShares);
@@ -263,6 +263,9 @@ impl Bls24PublicKey {
     let ids: Vec<BlsShareId> = shares.iter().map(|share| share.id).collect();
     let xs = id_scalars(&ids)?;
     let points: Vec<B24509G2> = shares.iter().map(|share| *share.pk.0.as_point()).collect();
+    if points.iter().any(B24509G2::is_infinity) {
+      return Err(BlsError::InvalidPublicKey);
+    }
     let point = threshold::interpolate(&xs, &points)?;
     if point.is_infinity() {
       return Err(BlsError::InvalidPublicKey);
@@ -601,6 +604,18 @@ mod tests {
       Bls24Signature::recover_shares(&[&sigs[0], &sigs[1]]),
       Err(BlsError::InvalidSignature)
     );
+  }
+
+  /// The public key of a zeroized key is the point at infinity.
+  #[rstest]
+  fn recover_refuses_public_keys_at_infinity() {
+    let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    zeroized.0.zeroize();
+    let live = Bls24PkShare::new(make_id(1), live.public_key());
+    let infinity = Bls24PkShare::new(make_id(2), zeroized.public_key());
+    for shares in [[&live, &infinity], [&infinity, &live]] {
+      assert_eq!(Bls24PublicKey::recover_shares(&shares), Err(BlsError::InvalidPublicKey));
+    }
   }
 
   /// Recovery needs two shares under distinct nonzero ids.
