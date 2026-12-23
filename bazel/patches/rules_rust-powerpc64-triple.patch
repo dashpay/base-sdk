@@ -1,4 +1,4 @@
-Declare the big-endian POWER Linux triple
+patch: declare the big-endian POWER Linux triple
 
 Rust ships a standard library for powerpc64-unknown-linux-gnu. 0.76.2 maps
 its architecture to a constraint, but a crate with dependencies per target

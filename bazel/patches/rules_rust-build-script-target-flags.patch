@@ -1,4 +1,4 @@
-Show build scripts the target's codegen flags
+fix: show build scripts the target's codegen flags
 
 Cargo hands build scripts its `-Ctarget-cpu` and `-Ctarget-feature` flags in
 CARGO_ENCODED_RUSTFLAGS, and applies them to the `rustc --print=cfg` behind
