@@ -6,7 +6,7 @@
 
 //! Digests that quorums sign.
 
-use crate::commitment::QuorumHash;
+use crate::commitment::QrHash;
 use crate::prelude::*;
 use crate::qr_type::QrType;
 
@@ -30,7 +30,7 @@ pub fn request_id(prefix: &str, n: &impl BaseCodec) -> Hash256 {
 
 /// The digest a quorum of `llmq_type` signs for request `id` over the
 /// message hash `msg_hash`.
-pub fn llmq_sig_hash(llmq_type: QrType, quorum_hash: &QuorumHash, id: &Hash256, msg_hash: &Hash256) -> Hash256 {
+pub fn llmq_sig_hash(llmq_type: QrType, quorum_hash: &QrHash, id: &Hash256, msg_hash: &Hash256) -> Hash256 {
   let mut buf = Vec::new();
   llmq_type.encode(&mut buf);
   quorum_hash.encode(&mut buf);

@@ -9,7 +9,7 @@
 use crate::codec::impl_payload;
 use crate::hash_impl;
 
-use dash_llmq::Commitment;
+use dash_llmq::QrCommitment;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{impl_new, Checkable};
@@ -18,11 +18,11 @@ use getset::{CopyGetters, Getters};
 use core::fmt;
 
 impl_new! {
-/// Tx-level wrapper for Commitment (type 6).
+/// Tx-level wrapper for QrCommitment (type 6).
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, TypeId)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-pub struct FinalCommitment {
+pub struct QcTx {
   /// Payload version.
   #[getset(get_copy = "pub")]
   version: u16,
@@ -31,18 +31,18 @@ pub struct FinalCommitment {
   height: bitcoin_units::BlockHeight,
   /// The commitment itself.
   #[getset(get = "pub")]
-  commitment: Commitment,
+  commitment: QrCommitment,
 }
 }
 
-impl_payload!(FinalCommitment);
+impl_payload!(QcTx);
 
-impl BaseCodec for FinalCommitment {
+impl BaseCodec for QcTx {
   fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
     Ok(Self {
       version: u16::decode(data)?,
       height: bitcoin_units::BlockHeight::from_u32(u32::decode(data)?),
-      commitment: Commitment::decode(data)?,
+      commitment: QrCommitment::decode(data)?,
     })
   }
 
@@ -55,28 +55,28 @@ impl BaseCodec for FinalCommitment {
 
 /// Final commitment validation failure.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, Unencodable)]
-pub enum CommitmentInvalid {
+pub enum QcTxInvalid {
   /// `bad-qc-quorum-index`
   #[error("bad-qc-quorum-index")]
   BadQuorumIndex,
 }
 
-impl Checkable for FinalCommitment {
-  type Error = CommitmentInvalid;
+impl Checkable for QcTx {
+  type Error = QcTxInvalid;
 
   fn check(&self) -> Option<Self::Error> {
     if self.commitment.is_indexed() != self.commitment.quorum_index().is_some() {
-      return Some(CommitmentInvalid::BadQuorumIndex);
+      return Some(QcTxInvalid::BadQuorumIndex);
     }
     None
   }
 }
 
-hash_impl!(FinalCommitment);
+hash_impl!(QcTx);
 
-impl fmt::Display for FinalCommitment {
+impl fmt::Display for QcTx {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(f, "FinalCommitment {{ v{}, height: {} }}", self.version, self.height,)
+    write!(f, "QcTx {{ v{}, height: {} }}", self.version, self.height,)
   }
 }
 
@@ -90,7 +90,7 @@ mod tests {
   #[rstest]
   fn corpus_qctx() {
     let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "qctx");
-    let items = corpus.entries::<FinalCommitment>("qctx", check_sptx);
+    let items = corpus.entries::<QcTx>("qctx", check_sptx);
     assert_serde_rt("qctx", &items);
   }
 }

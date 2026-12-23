@@ -328,7 +328,7 @@ mod tests {
   use bitcoin_primitives::script::{ScriptPubKeyBuf, ScriptSigBuf};
   use bitcoin_units::{BlockHeight, SignedAmount};
   use dash_dev::{assert_json_rt, assert_serde_rt, check_wire, vec_from_hex, Corpus};
-  use dash_llmq::QuorumHash;
+  use dash_llmq::QrHash;
   use dash_pkc::bls::BlsSigBytes;
   use dash_script::Opcode;
   use rstest::rstest;
@@ -455,7 +455,7 @@ mod tests {
       index,
       1,
       0,
-      QuorumHash::from_lendian([quorum; 32]),
+      QrHash::from_lendian([quorum; 32]),
       BlsSigBytes::default(),
     );
     let mut extra_payload = Vec::new();

@@ -20,6 +20,6 @@ mod qr_type;
 mod sign;
 
 pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
-pub use commitment::{Commitment, QuorumHash, QuorumVvecHash};
+pub use commitment::{QrCommitment, QrHash, QrVvecHash};
 pub use qr_type::QrType;
 pub use sign::{llmq_sig_hash, request_id};

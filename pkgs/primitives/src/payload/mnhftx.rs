@@ -10,7 +10,7 @@ use crate::codec::codec_payload;
 use crate::sign::tx_hash_with;
 use crate::Transaction;
 
-use dash_llmq::{llmq_sig_hash, request_id, QuorumHash};
+use dash_llmq::{llmq_sig_hash, request_id, QrHash};
 use dash_num::Hash256;
 use dash_params::LlmqType;
 use dash_pkc::bls::BlsSigBytes;
@@ -40,7 +40,7 @@ pub struct MnHardFork {
   version_bit: u8,
   /// Quorum hash.
   #[getset(get_copy = "pub")]
-  quorum_hash: QuorumHash,
+  quorum_hash: QrHash,
   /// Quorum BLS signature.
   #[getset(get_copy = "pub")]
   sig: BlsSigBytes,

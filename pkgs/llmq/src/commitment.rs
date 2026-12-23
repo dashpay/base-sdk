@@ -23,17 +23,17 @@ const MAX_COMMITMENT_SIZE: usize = 10_240;
 
 make_hash! {
   /// LLMQ quorum identifier.
-  QuorumHash, 32
+  QrHash, 32
 }
 
-hash_impl!(QuorumHash);
+hash_impl!(QrHash);
 
 make_hash! {
   /// Quorum verification vector hash.
-  QuorumVvecHash, 32
+  QrVvecHash, 32
 }
 
-hash_impl!(QuorumVvecHash);
+hash_impl!(QrVvecHash);
 
 impl_new! {
 /// DKG session output for one LLMQ.
@@ -45,7 +45,7 @@ impl_new! {
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, TypeId)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-pub struct Commitment {
+pub struct QrCommitment {
   /// 1=legacy, 2=+indexed, 3=basic, 4=basic+idx.
   #[getset(get_copy = "pub")]
   version: u16,
@@ -54,7 +54,7 @@ pub struct Commitment {
   llmq_type: QrType,
   /// Quorum block hash.
   #[getset(get_copy = "pub")]
-  quorum_hash: QuorumHash,
+  quorum_hash: QrHash,
   /// Present for indexed versions (2, 4).
   #[getset(get_copy = "pub")]
   quorum_index: Option<i16>,
@@ -69,7 +69,7 @@ pub struct Commitment {
   quorum_public_key: BlsPkBytes,
   /// Quorum verification vector hash (32 bytes).
   #[getset(get_copy = "pub")]
-  quorum_vvec_hash: QuorumVvecHash,
+  quorum_vvec_hash: QrVvecHash,
   /// Threshold signature over commitment.
   #[getset(get_copy = "pub")]
   quorum_sig: BlsSigBytes,
@@ -79,13 +79,13 @@ pub struct Commitment {
 }
 }
 
-impl_type!(Commitment, MAX_COMMITMENT_SIZE);
+impl_type!(QrCommitment, MAX_COMMITMENT_SIZE);
 
-impl BaseCodec for Commitment {
+impl BaseCodec for QrCommitment {
   fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
     let version = u16::decode(data)?;
     let llmq_type = QrType::decode(data)?;
-    let quorum_hash = QuorumHash::decode(data)?;
+    let quorum_hash = QrHash::decode(data)?;
     let quorum_index = if version == 2 || version == 4 {
       Some(i16::decode(data)?)
     } else {
@@ -100,7 +100,7 @@ impl BaseCodec for Commitment {
       signers: DynBitset::decode(data)?,
       valid_members: DynBitset::decode(data)?,
       quorum_public_key: BlsPkBytes::decode(data)?,
-      quorum_vvec_hash: QuorumVvecHash::decode(data)?,
+      quorum_vvec_hash: QrVvecHash::decode(data)?,
       quorum_sig: BlsSigBytes::decode(data)?,
       members_sig: BlsSigBytes::decode(data)?,
     })
@@ -122,9 +122,9 @@ impl BaseCodec for Commitment {
   }
 }
 
-hash_impl!(Commitment);
+hash_impl!(QrCommitment);
 
-impl Commitment {
+impl QrCommitment {
   /// Returns true if this is an indexed commitment (version 2 or 4).
   #[inline]
   pub fn is_indexed(&self) -> bool {
@@ -132,8 +132,8 @@ impl Commitment {
   }
 }
 
-impl fmt::Display for Commitment {
+impl fmt::Display for QrCommitment {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(f, "Commitment {{ v{}, llmq: {} }}", self.version, self.llmq_type,)
+    write!(f, "QrCommitment {{ v{}, llmq: {} }}", self.version, self.llmq_type,)
   }
 }
