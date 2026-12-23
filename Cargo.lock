@@ -644,6 +644,7 @@ dependencies = [
  "slh-dsa",
  "subtle",
  "thiserror",
+ "vsss-rs",
  "zeroize",
 ]
 

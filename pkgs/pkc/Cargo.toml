@@ -95,6 +95,10 @@ hex-conservative = { workspace = true, features = ["std"] }
 rand_core = { workspace = true }
 rstest = { workspace = true }
 serde = { workspace = true, features = ["derive", "std"] }
+vsss-rs = { version = "6.0.1", default-features = false, features = [
+  "alloc",
+  "curve",
+] }
 
 [features]
 default = ["codec"]
