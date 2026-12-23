@@ -16,6 +16,7 @@ bazel:
   - .bazelversion
   - .github/actions/bazel_remote/**
   - .github/actions/cache_config/**
+  - .github/workflows/build_darwin.yml
   - .github/workflows/build_bazel.yml
   - bazel/**
   - BUILD.bazel

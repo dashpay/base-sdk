@@ -139,8 +139,6 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             arch: arm64
-          - os: macos-latest
-            arch: arm64
 
     name: ${{ matrix.os }} (stable)
     runs-on: ${{ matrix.os }}
@@ -220,6 +218,15 @@ jobs:
         if: always() && env.RUSTC_WRAPPER != ''
         shell: bash
         run: '"${RUSTC_WRAPPER}" --show-stats'
+
+  darwin:
+    name: macOS
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: $/.github/workflows/build_darwin.yml
+    secrets: inherit
 
   windows:
     name: Windows

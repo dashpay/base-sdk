@@ -1,0 +1,299 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
+name: Build on macOS
+
+on:
+  workflow_call:
+    secrets:
+      CACHE_BZL_AUTH:
+        required: false
+      CACHE_SCC_AUTH:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      bazel: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.bazel == 'true'
+        }}
+      pkc_c: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.bazel == 'true'
+          || steps.filter.outputs.ffi_c == 'true'
+          || steps.filter.outputs.pkc == 'true'
+        }}
+      pow_c: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.bazel == 'true'
+          || steps.filter.outputs.ffi_c == 'true'
+          || steps.filter.outputs.pow == 'true'
+        }}
+      pkc_cxx: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.bazel == 'true'
+          || steps.filter.outputs.ffi_cxx == 'true'
+          || steps.filter.outputs.pkc == 'true'
+        }}
+      pkc_go: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.bazel == 'true'
+          || steps.filter.outputs.ffi_go == 'true'
+          || steps.filter.outputs.pkc == 'true'
+        }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: .github/paths.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Filter paths
+        id: filter
+        uses: dorny/paths-filter@v4
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          filters: .github/paths.yml
+
+  build:
+    name: Test
+    needs: changes
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          submodules: true
+
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
+
+      - name: Run pull request checks
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          source .github/ci.env
+          commits=${{ github.event.pull_request.commits }}
+          if [ "${commits}" -gt "${MAX_PR_COMMITS}" ]; then
+            echo "::error::PR has ${commits} commits (limit: ${MAX_PR_COMMITS})"
+            exit 1
+          fi
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        uses: Mic92/niks3-action@v1
+        if: steps.cache_config.outputs.nix-url != ''
+        with:
+          server-url: ${{ steps.cache_config.outputs.nix-url }}
+          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack
+
+      - name: Restore cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Configure sccache
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
+      - name: Build every feature
+        shell: bash
+        run: cargo hack --workspace --exclude-features default --each-feature build
+        env:
+          RUSTUP_TOOLCHAIN: stable
+
+      - name: Test every feature
+        shell: bash
+        run: cargo hack --workspace --exclude-features default --each-feature test
+        env:
+          RUSTUP_TOOLCHAIN: stable
+
+      - name: Configure the remote cache
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ steps.cache_config.outputs.bzl-url }}
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+
+      - name: Build debug and release (portable, native, macos_arm64)
+        if: needs.changes.outputs.bazel == 'true'
+        run: |
+          just zbuild --//bazel:portable
+          just zbuild -c opt --//bazel:portable
+
+      - name: Build release (portable, cross, macos_arm64)
+        if: needs.changes.outputs.bazel == 'true'
+        env:
+          HOST_PLATFORM: macos_arm64
+        run: |
+          platforms=(
+            linux_arm64_glibc
+            linux_arm64_musl
+            linux_armv7_glibc
+            linux_ppc64_glibc
+            linux_riscv64_glibc
+            linux_x86_64_glibc
+            linux_x86_64_musl
+            macos_arm64
+            macos_x86_64
+            windows_x86_64
+          )
+          for platform in "${platforms[@]}"; do
+            if [ "${platform}" != "${HOST_PLATFORM}" ]; then
+              just zbuild -c opt --//bazel:portable "--platforms=//bazel:${platform}"
+            fi
+          done
+
+      - name: Build debug and release (native, macos_arm64)
+        if: needs.changes.outputs.bazel == 'true'
+        run: |
+          just zbuild
+          just zbuild -c opt
+
+      - name: Build release (cross, macos_arm64)
+        if: needs.changes.outputs.bazel == 'true'
+        env:
+          HOST_PLATFORM: macos_arm64
+        run: |
+          platforms=(
+            linux_arm64_glibc
+            linux_arm64_musl
+            linux_armv7_glibc
+            linux_ppc64_glibc
+            linux_riscv64_glibc
+            linux_x86_64_glibc
+            linux_x86_64_musl
+            macos_arm64
+            macos_x86_64
+            windows_x86_64
+          )
+          for platform in "${platforms[@]}"; do
+            if [ "${platform}" != "${HOST_PLATFORM}" ]; then
+              just zbuild -c opt "--platforms=//bazel:${platform}"
+            fi
+          done
+
+      - name: C FFI (dash-pkc) / Build (native)
+        if: needs.changes.outputs.pkc_c == 'true'
+        run: |
+          module="pkc::ffi::c"
+          just "${module}::zbuild"
+          just "${module}::zbuild" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/c-pkc"
+          prefix="${RUNNER_TEMP}/c-pkc"
+          find "${prefix}" | sort
+          test -n "$(find "${prefix}/include" -name '*.h')"
+          test -n "$(find "${prefix}/lib" -name 'lib*.a')"
+          test -f "${prefix}/lib/pkgconfig/dash-pkc.pc"
+
+      - name: C FFI (dash-pkc) / Test
+        if: needs.changes.outputs.pkc_c == 'true'
+        run: |
+          module="pkc::ffi::c"
+          just "${module}::ztest"
+
+      - name: C FFI (dash-pow) / Build (native)
+        if: needs.changes.outputs.pow_c == 'true'
+        run: |
+          module="pow::ffi::c"
+          just "${module}::zbuild"
+          just "${module}::zbuild" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/c-pow"
+          prefix="${RUNNER_TEMP}/c-pow"
+          find "${prefix}" | sort
+          test -n "$(find "${prefix}/include" -name '*.h')"
+          test -n "$(find "${prefix}/lib" -name 'lib*.a')"
+          test -f "${prefix}/lib/pkgconfig/dash-pow.pc"
+
+      - name: C FFI (dash-pow) / Test
+        if: needs.changes.outputs.pow_c == 'true'
+        run: |
+          module="pow::ffi::c"
+          just "${module}::ztest"
+
+      - name: C++ FFI (dash-pkc) / Build (native)
+        if: needs.changes.outputs.pkc_cxx == 'true'
+        run: |
+          module="pkc::ffi::cxx"
+          just "${module}::zbuild"
+          just "${module}::zbuild" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/cxx"
+          prefix="${RUNNER_TEMP}/cxx"
+          find "${prefix}" | sort
+          test -n "$(find "${prefix}/include" -name '*.hpp')"
+          test -n "$(find "${prefix}/lib" -name 'lib*++.a')"
+          test -f "${prefix}/lib/pkgconfig/dash-pkc.pc"
+          test -f "${prefix}/lib/pkgconfig/dash-pkc++.pc"
+
+      - name: C++ FFI (dash-pkc) / Test
+        if: needs.changes.outputs.pkc_cxx == 'true'
+        run: |
+          module="pkc::ffi::cxx"
+          just "${module}::ztest" --test_output=errors
+
+      - name: Go FFI (dash-pkc) / Test
+        if: needs.changes.outputs.pkc_go == 'true'
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          module="pkc::ffi::go"
+          just "${module}::ztest" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/go"
+          go -C "${RUNNER_TEMP}/go" build ./...
+          just "${module}::build"
+          just "${module}::test" -count=1 -v
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'

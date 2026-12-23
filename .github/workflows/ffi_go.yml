@@ -64,8 +64,6 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
-          - os: macos-latest
-            shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
 
     name: ${{ matrix.os }} (Go stable)
     needs: changes
