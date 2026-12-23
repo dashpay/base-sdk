@@ -7,8 +7,6 @@ on:
   push:
     branches: [develop]
   pull_request:
-  schedule:
-    - cron: "0 6 * * 1"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -25,7 +23,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      run: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || steps.filter.outputs.corpora == 'true' }}
+      run: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.corpora == 'true' }}
 
     steps:
       - name: Checkout
