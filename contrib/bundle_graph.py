@@ -9,14 +9,18 @@
 
 """Bundle the Bazel repository cache a crate and its bindings build from.
 
-Fetches, on every platform, what the crate's library and `ffi/` installs
-reach at a git revision. Analysing each platform again with downloads
-disabled checks the bundle. Both steps need the compilers of every target.
+Fetches every repository the crate's library and `ffi/` installs reach, at a
+git revision. A query follows each select branch, and analysing each platform
+adds its toolchains. Neither needs a compiler, only a `rustc` and a `go`.
+
+A second pass from the bundle alone, with downloads disabled, checks that it
+is complete. With `--analyze` that pass must also succeed, which needs the
+environment's compilers and Rust libraries of every target.
 
 Usage:
 
   ./contrib/bundle_graph.py --out target/graphs dash-pkc dash-pow
-  ./contrib/bundle_graph.py --rev dash-pkc-0.4.0-beta dash-pkc
+  ./contrib/bundle_graph.py --rev dash-pkc-0.4.0-beta --analyze dash-pkc
 """
 
 from __future__ import annotations
@@ -41,11 +45,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # Registries time out at times, so each fetch gets this many tries.
 FETCH_TRIES = 3
 
-# Options each platform is fetched under, one per flag that selects crates.
+# Options each platform is analysed under, one per flag that selects crates.
 ANALYSIS_OPTIONS = (("-c", "opt"), ("-c", "opt", "--//bazel:portable"))
 
-# A binding a platform cannot build, such as C++ on musl, stays out of it.
-PLATFORM_FLAGS = ("--skip_incompatible_explicit_targets",)
+# A target the environment cannot build for a platform fails or is skipped,
+# and the remaining targets still fetch what they reach.
+PLATFORM_FLAGS = (
+  "--nobuild",
+  "--keep_going",
+  "--skip_incompatible_explicit_targets",
+)
 
 # Level of the bundle's compression. The cache holds compressed archives, which
 # no level shrinks by more than 1%.
@@ -160,6 +169,13 @@ def _platforms(bazel: _Bazel) -> list[str]:
   return bazel.query("kind(platform, //bazel:all)")
 
 
+def _analyse(
+  bazel: _Bazel, platform: str, options: tuple[str, ...], *args: str
+) -> subprocess.CompletedProcess[str]:
+  flags = [*options, *PLATFORM_FLAGS, f"--platforms={platform}"]
+  return bazel("build", *flags, *args, capture=True)
+
+
 def _bundle(
   args: argparse.Namespace,
   name: str,
@@ -170,30 +186,43 @@ def _bundle(
 ) -> int:
   online = _Bazel(args.bazel, src, work / "online", work / "cache")
   targets = _targets(online, src, directory)
+  quoted = " ".join(f'"{target}"' for target in targets)
+  expression = f"deps(set({quoted}))"
+  for attempt in range(FETCH_TRIES):
+    try:
+      online.query(expression)
+      break
+    except RuntimeError:
+      if attempt + 1 == FETCH_TRIES:
+        print(f"error: fetching for {name} failed", file=sys.stderr)
+        return RETCODE_ERR
+
+  # Toolchain resolution reaches repositories the query never loads, which it
+  # fetches as it weighs every candidate.
   platforms = _platforms(online)
   for platform in platforms:
     for options in ANALYSIS_OPTIONS:
-      flags = [*options, *PLATFORM_FLAGS, f"--platforms={platform}", *targets]
-      if not any(
-        online("fetch", *flags).returncode == 0 for _ in range(FETCH_TRIES)
-      ):
-        print(
-          f"error: fetching for {name} on {platform} failed", file=sys.stderr
-        )
-        return RETCODE_ERR
+      _analyse(online, platform, options, *targets)
 
   offline = _Bazel(args.bazel, src, work / "offline", work / "cache")
+  try:
+    offline.query(expression, "--repository_disable_download")
+  except RuntimeError:
+    print(f"error: {name} does not load offline", file=sys.stderr)
+    return RETCODE_ERR
   for platform in platforms:
     for options in ANALYSIS_OPTIONS:
-      flags = [
-        *options,
-        *PLATFORM_FLAGS,
-        "--nobuild",
-        "--repository_disable_download",
-        f"--platforms={platform}",
-        *targets,
-      ]
-      if offline("build", *flags).returncode != 0:
+      result = _analyse(
+        offline, platform, options, "--repository_disable_download", *targets
+      )
+      if "download is disabled" in result.stderr:
+        sys.stderr.write(result.stderr)
+        print(
+          f"error: {name} misses a repository on {platform}", file=sys.stderr
+        )
+        return RETCODE_ERR
+      if args.analyze and result.returncode != 0:
+        sys.stderr.write(result.stderr)
         print(
           f"error: {name} does not analyse offline for {platform}",
           file=sys.stderr,
@@ -232,6 +261,11 @@ def main() -> int:
   )
   parser.add_argument(
     "--bazel", default="bazel", help="Bazel to run (default `bazel` on PATH)"
+  )
+  parser.add_argument(
+    "--analyze",
+    action="store_true",
+    help="require every platform to analyse offline",
   )
   args = parser.parse_args()
 
