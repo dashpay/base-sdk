@@ -42,7 +42,7 @@ from common import RETCODE_ERR, RETCODE_PASS, git_out, require_bin
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Registries time out at times, so each fetch gets this many tries.
+# Registries time out at times, so each query gets this many tries.
 FETCH_TRIES = 3
 
 # Options each platform is analysed under, one per flag that selects crates.
@@ -120,11 +120,12 @@ class _Bazel:
     )
 
   def query(self, expression: str, *args: str) -> list[str]:
-    result = self("query", *args, "--output=label", expression, capture=True)
-    if result.returncode != 0:
-      sys.stderr.write(result.stderr)
-      raise RuntimeError(f"query {expression!r} failed")
-    return result.stdout.split()
+    for _ in range(FETCH_TRIES):
+      result = self("query", *args, "--output=label", expression, capture=True)
+      if result.returncode == 0:
+        return result.stdout.split()
+    sys.stderr.write(result.stderr)
+    raise RuntimeError(f"query {expression!r} failed")
 
 
 def _targets(bazel: _Bazel, src: Path, directory: str) -> list[str]:
@@ -188,14 +189,7 @@ def _bundle(
   targets = _targets(online, src, directory)
   quoted = " ".join(f'"{target}"' for target in targets)
   expression = f"deps(set({quoted}))"
-  for attempt in range(FETCH_TRIES):
-    try:
-      online.query(expression)
-      break
-    except RuntimeError:
-      if attempt + 1 == FETCH_TRIES:
-        print(f"error: fetching for {name} failed", file=sys.stderr)
-        return RETCODE_ERR
+  online.query(expression)
 
   # Toolchain resolution reaches repositories the query never loads, which it
   # fetches as it weighs every candidate.
@@ -236,7 +230,7 @@ def _bundle(
   raw = sum(p.stat().st_size for p in files)
   size = out.stat().st_size
   fields = [out.name, len(targets), len(files), raw, size, digest]
-  print("\t".join(str(field) for field in fields))
+  print("\t".join(str(field) for field in fields), flush=True)
   return RETCODE_PASS
 
 
@@ -297,6 +291,9 @@ def main() -> int:
       work = base / name
       try:
         status |= _bundle(args, name, directory, version, src, work)
+      except RuntimeError as error:
+        print(f"error: {name}: {error}", file=sys.stderr)
+        status = RETCODE_ERR
       finally:
         _remove(work)
     return status
