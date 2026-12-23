@@ -59,6 +59,7 @@ extensions:
       - ["Bls24", "Signature", "verify_aggregates_messages"]      # Verify multi-message, multiple signers
       - ["Bls24", "Signature", "fast_verify_aggregates_digest"]   # Verify single-message, multiple signers
       - ["Bls24", "Signature", "fast_verify_aggregates_message"]  # Verify single-message, multiple signers
+      - ["Bls24", "Signature", "verify_batch_digests"]            # Verify a batch in one pairing check
       # Ephemeral-static AES-256-GCM encryption
       - ["Bls24", "SecretKey", "dh_exchange"]                                 # Derive shared secret
       - ["Bls24", "SecretKey", "decrypt_es_aes256gcm_hkdfsha256"]             # Decrypt
