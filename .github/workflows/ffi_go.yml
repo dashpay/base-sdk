@@ -64,10 +64,6 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
-          - os: windows-latest
-            # cgo links with MinGW, which takes the windows-gnu static library.
-            rust: stable-x86_64-pc-windows-gnu
-            shell: bash
           - os: macos-latest
             shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
 
@@ -83,7 +79,6 @@ jobs:
     env:
       # Fails the build where Go would otherwise skip cgo for want of a C compiler.
       CGO_ENABLED: "1"
-      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
 
     defaults:
       run:
@@ -127,86 +122,11 @@ jobs:
           server-url: ${{ steps.cache_config.outputs.nix-url }}
           skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
 
-      - name: Uninstall Bazel
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (choco list bazel --exact --limit-output) {
-            choco uninstall bazel --yes --no-progress
-          }
-
       - name: Configure the remote cache
         uses: $/.github/actions/bazel_remote
         with:
           url: ${{ steps.cache_config.outputs.bzl-url }}
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
-
-      - name: Install Rust toolchain
-        if: runner.os == 'Windows'
-        run: rustup toolchain install "${RUSTUP_TOOLCHAIN}" --profile minimal --force-non-host
-
-      - name: Install MinGW
-        id: msys2
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-llvm
-            mingw-w64-x86_64-pkgconf
-
-      - name: Put MinGW on the path
-        if: runner.os == 'Windows'
-        env:
-          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
-        run: |
-          printf '%s\\mingw64\\bin\n' "${MSYS2_LOCATION}" >> "${GITHUB_PATH}"
-          printf 'BAZEL_SH=%s\\usr\\bin\\bash.exe\n' "${MSYS2_LOCATION}" >> "${GITHUB_ENV}"
-
-      - name: Install Go
-        if: runner.os == 'Windows'
-        uses: actions/setup-go@v7
-        with:
-          go-version: stable
-          check-latest: true
-          cache: false
-
-      - name: Locate Go caches
-        id: go_cache
-        if: runner.os == 'Windows'
-        run: |
-          {
-            echo "build=$(go env GOCACHE)"
-            echo "modules=$(go env GOMODCACHE)"
-            echo "version=$(go env GOVERSION)"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Manage Go caches
-        if: runner.os == 'Windows' && steps.cache_config.outputs.allowed == 'true'
-        uses: actions/cache@v6
-        with:
-          path: |
-            ${{ steps.go_cache.outputs.build }}
-            ${{ steps.go_cache.outputs.modules }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-${{ hashFiles('meta/ffi/include/**', 'pkgs/*/ffi/c/include/**', 'pkgs/*/ffi/go/go.sum') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
-
-      - name: Restore Go caches
-        if: runner.os == 'Windows' && steps.cache_config.outputs.allowed != 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ${{ steps.go_cache.outputs.build }}
-            ${{ steps.go_cache.outputs.modules }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-${{ hashFiles('meta/ffi/include/**', 'pkgs/*/ffi/c/include/**', 'pkgs/*/ffi/go/go.sum') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
-
-      - name: Install just
-        if: runner.os == 'Windows'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: just
 
       - name: Test with Bazel
         if: runner.os != 'Windows'

@@ -139,8 +139,6 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             arch: arm64
-          - os: windows-latest
-            arch: x64
           - os: macos-latest
             arch: arm64
 
@@ -222,3 +220,12 @@ jobs:
         if: always() && env.RUSTC_WRAPPER != ''
         shell: bash
         run: '"${RUSTC_WRAPPER}" --show-stats'
+
+  windows:
+    name: Windows
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: $/.github/workflows/build_windows.yml
+    secrets: inherit

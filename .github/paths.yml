@@ -70,6 +70,7 @@ ffi_cxx:
 ffi_go:
   - .github/actions/cache_config/**
   - .github/paths.yml
+  - .github/workflows/build_windows.yml
   - .github/workflows/ffi_go.yml
   - Justfile
   - meta/ffi/**

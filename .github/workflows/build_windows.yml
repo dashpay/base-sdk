@@ -1,0 +1,214 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
+name: Build on Windows
+
+on:
+  workflow_call:
+    secrets:
+      CACHE_BZL_AUTH:
+        required: false
+      CACHE_SCC_AUTH:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      go: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.bazel == 'true'
+          || steps.filter.outputs.ffi_go == 'true'
+          || steps.filter.outputs.pkc == 'true'
+        }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: .github/paths.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Filter paths
+        id: filter
+        uses: dorny/paths-filter@v4
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          filters: .github/paths.yml
+
+  build:
+    name: Test
+    needs: changes
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          submodules: true
+
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
+
+      - name: Run pull request checks
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          source .github/ci.env
+          commits=${{ github.event.pull_request.commits }}
+          if [ "${commits}" -gt "${MAX_PR_COMMITS}" ]; then
+            echo "::error::PR has ${commits} commits (limit: ${MAX_PR_COMMITS})"
+            exit 1
+          fi
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack
+
+      - name: Restore cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Configure sccache
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
+      - name: Build every feature
+        run: cargo hack --workspace --exclude-features default --each-feature build
+        env:
+          RUSTUP_TOOLCHAIN: stable
+
+      - name: Test every feature
+        run: cargo hack --workspace --exclude-features default --each-feature test
+        env:
+          RUSTUP_TOOLCHAIN: stable
+
+      - name: Uninstall Bazel
+        if: needs.changes.outputs.go == 'true'
+        shell: pwsh
+        run: |
+          if (choco list bazel --exact --limit-output) {
+            choco uninstall bazel --yes --no-progress
+          }
+
+      - name: Configure the remote cache
+        if: needs.changes.outputs.go == 'true'
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ steps.cache_config.outputs.bzl-url }}
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+
+      - name: Install the windows-gnu toolchain
+        if: needs.changes.outputs.go == 'true'
+        run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --force-non-host
+
+      - name: Install MinGW
+        id: msys2
+        if: needs.changes.outputs.go == 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-llvm
+            mingw-w64-x86_64-pkgconf
+
+      - name: Put MinGW on the path
+        if: needs.changes.outputs.go == 'true'
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          printf '%s\\mingw64\\bin\n' "${MSYS2_LOCATION}" >> "${GITHUB_PATH}"
+          printf 'BAZEL_SH=%s\\usr\\bin\\bash.exe\n' "${MSYS2_LOCATION}" >> "${GITHUB_ENV}"
+
+      - name: Install Go
+        if: needs.changes.outputs.go == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Locate Go caches
+        id: go_cache
+        if: needs.changes.outputs.go == 'true'
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "version=$(go env GOVERSION)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Manage Go caches
+        if: needs.changes.outputs.go == 'true' && steps.cache_config.outputs.allowed == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.go_cache.outputs.build }}
+            ${{ steps.go_cache.outputs.modules }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-${{ hashFiles('meta/ffi/include/**', 'pkgs/*/ffi/c/include/**', 'pkgs/*/ffi/go/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
+
+      - name: Restore Go caches
+        if: needs.changes.outputs.go == 'true' && steps.cache_config.outputs.allowed != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.go_cache.outputs.build }}
+            ${{ steps.go_cache.outputs.modules }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-${{ hashFiles('meta/ffi/include/**', 'pkgs/*/ffi/c/include/**', 'pkgs/*/ffi/go/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
+
+      - name: Install just
+        if: needs.changes.outputs.go == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Go FFI (dash-pkc) / Test
+        if: needs.changes.outputs.go == 'true'
+        env:
+          CGO_ENABLED: "1"
+          RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+        run: |
+          # cgo links with MinGW, which takes the windows-gnu static library.
+          just pkc::ffi::go::build
+          just pkc::ffi::go::test -count=1 -v
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'
