@@ -133,7 +133,18 @@ jobs:
           server-url: ${{ steps.cache_config.outputs.nix-url }}
           skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
 
+      - name: Manage cargo registry
+        if: inputs.package_dir == 'meta' && steps.cache_config.outputs.allowed == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
       - name: Restore cargo registry
+        if: inputs.package_dir != 'meta' || steps.cache_config.outputs.allowed != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |
