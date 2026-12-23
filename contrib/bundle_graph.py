@@ -13,6 +13,9 @@ Fetches every repository the crate's library and `ffi/` installs reach, at a
 git revision. A query follows each select branch, and analysing each platform
 adds its toolchains. Neither needs a compiler, only a `rustc` and a `go`.
 
+The bundle also holds the `cargo-bazel` of each depends build host, which
+`crate_universe` runs to render the crates of the lockfile.
+
 A second pass from the bundle alone, with downloads disabled, checks that it
 is complete. With `--analyze` that pass must also succeed, which needs the
 environment's compilers and Rust libraries of every target.
@@ -28,6 +31,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -54,6 +58,15 @@ PLATFORM_FLAGS = (
   "--nobuild",
   "--keep_going",
   "--skip_incompatible_explicit_targets",
+)
+
+# Build hosts of a depends Bazel, each with the `cargo-bazel` of its triple.
+# Linux hosts run the static musl build.
+GENERATOR_HOSTS = (
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-musl",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-musl",
 )
 
 # Level of the bundle's compression. The cache holds compressed archives, which
@@ -127,6 +140,22 @@ class _Bazel:
     sys.stderr.write(result.stderr)
     raise RuntimeError(f"query {expression!r} failed")
 
+  def fetch(self, repository: str, *args: str) -> None:
+    for _ in range(FETCH_TRIES):
+      result = self("fetch", *args, f"--repo=@@{repository}", capture=True)
+      if result.returncode == 0:
+        return
+    sys.stderr.write(result.stderr)
+    raise RuntimeError(f"fetch of @@{repository} failed")
+
+  def repo_mapping(self, repository: str) -> dict[str, str]:
+    """Map each apparent name *repository* sees to its canonical name."""
+    result = self("mod", "dump_repo_mapping", repository, capture=True)
+    if result.returncode != 0:
+      sys.stderr.write(result.stderr)
+      raise RuntimeError(f"no repository mapping of {repository!r}")
+    return json.loads(result.stdout)
+
 
 def _targets(bazel: _Bazel, src: Path, directory: str) -> list[str]:
   """Return the crate's libraries and the installs of its bindings."""
@@ -166,6 +195,15 @@ def _archive(cache: Path, out: Path) -> None:
   temp.replace(out)
 
 
+def _generators(bazel: _Bazel) -> list[str]:
+  """Return the repository of `cargo-bazel` for each of `GENERATOR_HOSTS`."""
+  rules_rust = bazel.repo_mapping("")["rules_rust"]
+  mapping = bazel.repo_mapping(rules_rust)
+  # A release that carries its binaries in the module names none.
+  names = (f"cargo_bazel_{host}" for host in GENERATOR_HOSTS)
+  return [mapping[name] for name in names if name in mapping]
+
+
 def _platforms(bazel: _Bazel) -> list[str]:
   return bazel.query("kind(platform, //bazel:all)")
 
@@ -190,6 +228,9 @@ def _bundle(
   quoted = " ".join(f'"{target}"' for target in targets)
   expression = f"deps(set({quoted}))"
   online.query(expression)
+  generators = _generators(online)
+  for repository in generators:
+    online.fetch(repository)
 
   # Toolchain resolution reaches repositories the query never loads, which it
   # fetches as it weighs every candidate.
@@ -203,6 +244,12 @@ def _bundle(
     offline.query(expression, "--repository_disable_download")
   except RuntimeError:
     print(f"error: {name} does not load offline", file=sys.stderr)
+    return RETCODE_ERR
+  try:
+    for repository in generators:
+      offline.fetch(repository, "--repository_disable_download")
+  except RuntimeError:
+    print(f"error: {name} misses a cargo-bazel", file=sys.stderr)
     return RETCODE_ERR
   for platform in platforms:
     for options in ANALYSIS_OPTIONS:
