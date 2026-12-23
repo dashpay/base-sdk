@@ -26,6 +26,8 @@ jobs:
     with:
       package: dash-pkc
       package_dir: pkc
+      packages: '["dash-pkc", "dash-pkc-ffi"]'
+      bindings: '["c", "cxx", "go"]'
     secrets: inherit
 
   ffi_c:

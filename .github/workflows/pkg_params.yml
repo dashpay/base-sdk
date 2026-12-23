@@ -26,4 +26,5 @@ jobs:
     with:
       package: dash-params
       package_dir: params
+      packages: '["dash-params"]'
     secrets: inherit

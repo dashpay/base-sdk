@@ -26,4 +26,5 @@ jobs:
     with:
       package: dash-p2p-core
       package_dir: p2p_core
+      packages: '["dash-p2p-core"]'
     secrets: inherit

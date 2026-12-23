@@ -26,6 +26,8 @@ jobs:
     with:
       package: dash-pow
       package_dir: pow
+      packages: '["dash-pow", "dash-pow-ffi"]'
+      bindings: '["c"]'
       fuzz_package_dir: pow
     secrets: inherit
 

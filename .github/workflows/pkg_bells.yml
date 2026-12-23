@@ -26,5 +26,6 @@ jobs:
     with:
       package: bells
       package_dir: bells
+      packages: '["bells"]'
       fuzz_package_dir: bells
     secrets: inherit

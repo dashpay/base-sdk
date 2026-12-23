@@ -26,4 +26,5 @@ jobs:
     with:
       package: dash-num
       package_dir: num
+      packages: '["dash-num"]'
     secrets: inherit

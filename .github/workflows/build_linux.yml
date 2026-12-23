@@ -1,24 +1,35 @@
 # yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
 
-name: MSRV (1.89)
+name: Build on Linux
 
 on:
   workflow_call:
     inputs:
       package:
-        description: Cargo package name (e.g. dash-num)
+        description: Cargo package that names the crate (e.g. dash-num)
         required: true
         type: string
       package_dir:
-        description: Package directory relative to pkgs/ (e.g. num)
+        description: Package directory relative to pkgs/, which names its just module (e.g. num)
+        required: true
+        type: string
+      packages:
+        description: JSON list of the cargo packages to build and test
         required: true
         type: string
       fuzz_package_dir:
-        description: Fuzz package directory relative to fuzz/ (e.g. pow)
+        description: Fuzz package directory relative to fuzz/, empty without one
         required: false
         type: string
         default: ""
+      bindings:
+        description: JSON list of the languages of its bindings, of c, cxx and go
+        required: false
+        type: string
+        default: "[]"
     secrets:
+      CACHE_BZL_AUTH:
+        required: false
       CACHE_SCC_AUTH:
         required: false
       CODECOV_TOKEN:
@@ -35,7 +46,16 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      run: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.build == 'true' || steps.filter.outputs.msrv == 'true' || steps.filter.outputs[inputs.package_dir] == 'true' }}
+      run: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          || steps.filter.outputs.build == 'true'
+          || steps.filter.outputs.msrv == 'true'
+          || steps.filter.outputs[inputs.package_dir] == 'true'
+          || (contains(fromJSON(inputs.bindings), 'c') && steps.filter.outputs.ffi_c == 'true')
+          || (contains(fromJSON(inputs.bindings), 'cxx') && steps.filter.outputs.ffi_cxx == 'true')
+          || (contains(fromJSON(inputs.bindings), 'go') && steps.filter.outputs.ffi_go == 'true')
+        }}
 
     steps:
       - name: Checkout
@@ -58,19 +78,22 @@ jobs:
           filters: .github/paths.yml
 
   build:
-    name: Build and test
+    name: Linux
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     env:
       HAS_CODECOV: ${{ secrets.CODECOV_TOKEN != '' }}
+      PACKAGE: ${{ inputs.package }}
+      PACKAGE_DIR: ${{ inputs.package_dir }}
+      PACKAGES: ${{ inputs.packages }}
 
     defaults:
       run:
-        shell: nix develop ./contrib/nix#lite --command bash -eo pipefail {0}
+        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
 
     steps:
       - name: Checkout
@@ -118,29 +141,33 @@ jobs:
           key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
           restore-keys: cargo-deps-
 
-      - name: Select the MSRV toolchain
-        run: |
-          {
-            echo "RUSTC=$TOOLCHAIN_MSRV/bin/rustc"
-            echo "RUSTDOC=$TOOLCHAIN_MSRV/bin/rustdoc"
-            echo "CARGO=$TOOLCHAIN_MSRV/bin/cargo"
-          } >> "$GITHUB_ENV"
-
       - name: Configure sccache
         uses: $/.github/actions/sccache
         with:
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
 
-      - name: Build every feature
-        run: '"$CARGO" hack -p ${{ inputs.package }} --exclude-features default --each-feature build'
+      - name: Configure the remote cache
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ steps.cache_config.outputs.bzl-url }}
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
-      - name: Test every feature
-        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.package_dir }}::test
-
-      - name: Test package (with coverage)
+      - name: Build every feature (MSRV)
         run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
+          read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
+          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature build
+
+      - name: Test every feature (MSRV)
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
+          just "${PACKAGE_DIR}::test"
+
+      - name: Test with coverage (MSRV)
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
           "$CARGO" llvm-cov clean --workspace
-          "$CARGO" llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package ${{ inputs.package }} --features full --no-tests=warn
+          "$CARGO" llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package "${PACKAGE}" --features full --no-tests=warn
           "$CARGO" llvm-cov report --lcov --output-path lcov.info
 
       - name: Upload coverage to Codecov
@@ -160,9 +187,119 @@ jobs:
           flags: ${{ inputs.package }}
           token: ${{ secrets.CODECOV_TOKEN }}
 
-      - name: Replay fuzz corpora
+      - name: Replay fuzz corpora (MSRV)
         if: inputs.fuzz_package_dir != ''
-        run: PATH="$TOOLCHAIN_MSRV/bin:$PATH" just ${{ inputs.fuzz_package_dir }}::fuzz::test
+        env:
+          FUZZ_DIR: ${{ inputs.fuzz_package_dir }}
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
+          just "${FUZZ_DIR}::fuzz::test"
+
+      - name: Build for other targets (cargo)
+        run: |
+          read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
+          targets=(
+            aarch64-apple-darwin
+            aarch64-unknown-linux-gnu
+            x86_64-pc-windows-gnu
+          )
+          for target in "${targets[@]}"; do
+            cargo build "${packages[@]}" --all-targets --features full --target "${target}"
+          done
+
+      - name: Build debug and release (Bazel)
+        run: |
+          just "${PACKAGE_DIR}::zbuild" --//bazel:portable
+          just "${PACKAGE_DIR}::zbuild" -c opt --//bazel:portable
+          just "${PACKAGE_DIR}::zbuild"
+          just "${PACKAGE_DIR}::zbuild" -c opt
+
+      - name: Build release for other platforms (Bazel)
+        run: |
+          platforms=(
+            linux_arm64_glibc
+            linux_arm64_musl
+            linux_armv7_glibc
+            linux_ppc64_glibc
+            linux_riscv64_glibc
+            linux_x86_64_musl
+            macos_arm64
+            macos_x86_64
+            windows_x86_64
+          )
+          for platform in "${platforms[@]}"; do
+            just "${PACKAGE_DIR}::zbuild" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
+            just "${PACKAGE_DIR}::zbuild" -c opt "--platforms=//bazel:${platform}"
+          done
+
+      - name: C FFI / Build (native)
+        if: ${{ contains(fromJSON(inputs.bindings), 'c') }}
+        run: |
+          module="${PACKAGE_DIR}::ffi::c"
+          just "${module}::zbuild"
+          just "${module}::zbuild" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/c"
+          prefix="${RUNNER_TEMP}/c"
+          find "${prefix}" | sort
+          test -n "$(find "${prefix}/include" -name '*.h')"
+          test -n "$(find "${prefix}/lib" -name 'lib*.a')"
+          test -f "${prefix}/lib/pkgconfig/${PACKAGE}.pc"
+
+      - name: C FFI / Test
+        if: ${{ contains(fromJSON(inputs.bindings), 'c') }}
+        run: |
+          module="${PACKAGE_DIR}::ffi::c"
+          just "${module}::ztest"
+
+      - name: C FFI / Build (cross)
+        if: ${{ contains(fromJSON(inputs.bindings), 'c') }}
+        run: |
+          module="${PACKAGE_DIR}::ffi::c"
+          just "${module}::zbuild" -c opt --platforms=//bazel:windows_x86_64
+          just "${module}::install" "${RUNNER_TEMP}/c-windows" --platforms=//bazel:windows_x86_64
+          read -ra flags <<< "$(PKG_CONFIG_PATH="${RUNNER_TEMP}/c-windows/lib/pkgconfig" pkg-config --cflags --libs "${PACKAGE}")"
+          "${CC_x86_64_pc_windows_gnu}" -static "pkgs/${PACKAGE_DIR}/ffi/c/tests/smoke.c" "${flags[@]}" -o "${RUNNER_TEMP}/smoke-c"
+
+      - name: C++ FFI / Build (native)
+        if: ${{ contains(fromJSON(inputs.bindings), 'cxx') }}
+        run: |
+          module="${PACKAGE_DIR}::ffi::cxx"
+          just "${module}::zbuild"
+          just "${module}::zbuild" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/cxx"
+          prefix="${RUNNER_TEMP}/cxx"
+          find "${prefix}" | sort
+          test -n "$(find "${prefix}/include" -name '*.hpp')"
+          test -n "$(find "${prefix}/lib" -name 'lib*++.a')"
+          test -f "${prefix}/lib/pkgconfig/${PACKAGE}.pc"
+          test -f "${prefix}/lib/pkgconfig/${PACKAGE}++.pc"
+
+      - name: C++ FFI / Test
+        if: ${{ contains(fromJSON(inputs.bindings), 'cxx') }}
+        run: |
+          module="${PACKAGE_DIR}::ffi::cxx"
+          just "${module}::ztest" --test_output=errors
+
+      - name: C++ FFI / Build (cross)
+        if: ${{ contains(fromJSON(inputs.bindings), 'cxx') }}
+        run: |
+          module="${PACKAGE_DIR}::ffi::cxx"
+          just "${module}::zbuild" -c opt --platforms=//bazel:windows_x86_64
+          just "${module}::install" "${RUNNER_TEMP}/cxx-windows" --platforms=//bazel:windows_x86_64
+          read -ra flags <<< "$(PKG_CONFIG_PATH="${RUNNER_TEMP}/cxx-windows/lib/pkgconfig" pkg-config --cflags --libs "${PACKAGE}++")"
+          "${CXX_x86_64_pc_windows_gnu}" -std=c++20 -static "pkgs/${PACKAGE_DIR}/ffi/c/tests/smoke.cpp" "${flags[@]}" -o "${RUNNER_TEMP}/smoke-cxx"
+
+      - name: Go FFI / Test
+        if: ${{ contains(fromJSON(inputs.bindings), 'go') }}
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          module="${PACKAGE_DIR}::ffi::go"
+          just "${module}::ztest" -c opt
+          just "${module}::install" "${RUNNER_TEMP}/go"
+          go -C "${RUNNER_TEMP}/go" build ./...
+          just "${module}::build"
+          just "${module}::test" -count=1 -v
 
       - name: Show sccache statistics
         if: always() && env.RUSTC_WRAPPER != ''

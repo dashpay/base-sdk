@@ -26,4 +26,5 @@ jobs:
     with:
       package: dash-script
       package_dir: script
+      packages: '["dash-script"]'
     secrets: inherit

@@ -26,4 +26,5 @@ jobs:
     with:
       package: dash-types
       package_dir: types
+      packages: '["dash-types", "dash-types-marker"]'
     secrets: inherit
