@@ -5,10 +5,11 @@ name: Go bindings
 on:
   workflow_call:
     inputs:
-      package_dir:
-        description: Package directory relative to pkgs/
-        required: true
+      hosts:
+        description: JSON array of the runners to test on
+        required: false
         type: string
+        default: '["ubuntu-24.04-arm", "windows-latest", "macos-latest"]'
       module:
         description: Just module whose `build`, `test`, `ztest` and `install` recipes cover the bindings
         required: true
@@ -21,59 +22,13 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect changes
-    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      run: >-
-        ${{
-          github.event_name == 'workflow_dispatch'
-          || steps.filter.outputs.build == 'true'
-          || steps.filter.outputs.bazel == 'true'
-          || steps.filter.outputs.ffi_go == 'true'
-          || steps.filter.outputs[inputs.package_dir] == 'true'
-        }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          filter: blob:none
-          sparse-checkout: .github/paths.yml
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - name: Filter paths
-        id: filter
-        uses: dorny/paths-filter@v4
-        env:
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
-          GIT_CONFIG_VALUE_0: "false"
-        with:
-          filters: .github/paths.yml
-
   build:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04-arm
-            shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
-          - os: windows-latest
-            # cgo links with MinGW, which takes the windows-gnu static library.
-            rust: stable-x86_64-pc-windows-gnu
-            shell: bash
-          - os: macos-latest
-            shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+        os: ${{ fromJSON(inputs.hosts) }}
 
     name: ${{ matrix.os }} (Go stable)
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
 
     permissions:
@@ -83,11 +38,12 @@ jobs:
     env:
       # Fails the build where Go would otherwise skip cgo for want of a C compiler.
       CGO_ENABLED: "1"
-      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+      # cgo links with MinGW, which takes the windows-gnu static library.
+      RUSTUP_TOOLCHAIN: ${{ startsWith(matrix.os, 'windows') && 'stable-x86_64-pc-windows-gnu' || '' }}
 
     defaults:
       run:
-        shell: ${{ matrix.shell }}
+        shell: ${{ startsWith(matrix.os, 'windows') && 'bash' || 'nix develop ./contrib/nix#runner --command bash -eo pipefail {0}' }}
 
     steps:
       - name: Checkout
@@ -98,17 +54,6 @@ jobs:
       - name: Check cache write access
         id: cache_write
         uses: $/.github/actions/cache_write
-
-      - name: Run pull request checks
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          source .github/ci.env
-          commits=${{ github.event.pull_request.commits }}
-          if [ "${commits}" -gt "${MAX_PR_COMMITS}" ]; then
-            echo "::error::PR has ${commits} commits (limit: ${MAX_PR_COMMITS})"
-            exit 1
-          fi
 
       - name: Free disk space
         if: runner.os == 'Linux'

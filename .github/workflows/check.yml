@@ -1,0 +1,450 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
+name: Check changes
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+
+# Only a pull request supersedes its older runs. Each push checks its own
+# changes, so none may cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      bindings: ${{ github.event_name == 'push' || steps.filter.outputs.bindings == 'true' }}
+      corpora: ${{ steps.filter.outputs.corpora }}
+      crates: ${{ steps.crates.outputs.crates }}
+      cxx: ${{ github.event_name == 'push' || steps.filter.outputs.cxx == 'true' }}
+      docs: ${{ steps.filter.outputs.docs }}
+      go: ${{ steps.filter.outputs.go }}
+      msrv: ${{ steps.filter.outputs.msrv }}
+      rust: ${{ github.event_name == 'push' || steps.filter.outputs.rust == 'true' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Run pull request checks
+        if: github.event_name == 'pull_request'
+        env:
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          source .github/ci.env
+          if [ "${COMMITS}" -gt "${MAX_PR_COMMITS}" ]; then
+            echo "::error::PR has ${COMMITS} commits (limit: ${MAX_PR_COMMITS})"
+            exit 1
+          fi
+
+      - name: Filter paths
+        id: filter
+        uses: dorny/paths-filter@v4
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          filters: .github/paths.yml
+
+      - name: List the crates to test
+        id: crates
+        env:
+          CHANGES: ${{ steps.filter.outputs.changes }}
+        run: |
+          crates="$(jq -c '
+            . as $changes
+            | ["types", "num", "params", "bells", "pkc", "pow", "script", "primitives", "p2p_core"]
+            | map(select(($changes | index("build")) or IN($changes[])))
+            | map({dir: ., package: (if . == "bells" then . else "dash-" + gsub("_"; "-") end)})
+          ' <<< "${CHANGES}")"
+          echo "crates=${crates}" | tee -a "${GITHUB_OUTPUT}"
+
+  lint:
+    name: Lint
+    needs: changes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 100
+          submodules: true
+
+      - name: Check cache write access
+        id: cache_write
+        uses: $/.github/actions/cache_write
+
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@v2
+        with:
+          large-packages: false
+
+      - name: Allow unprivileged user namespaces
+        shell: bash
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        id: niks3
+        uses: Mic92/niks3-action@v1
+        if: vars.CACHE_NIX_URL != ''
+        with:
+          server-url: ${{ vars.CACHE_NIX_URL }}
+          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+
+      - name: Upload devshell
+        if: steps.cache_write.outputs.allowed == 'true' && vars.CACHE_NIX_URL != ''
+        shell: bash
+        env:
+          NIKS3: ${{ steps.niks3.outputs.binary-dir }}/niks3
+          NIKS3_SERVER_URL: ${{ vars.CACHE_NIX_URL }}
+          NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
+        run: |
+          nix develop ./contrib/nix#runner --profile "${RUNNER_TEMP}/devshell" --command true
+          "${NIKS3}" push --server-url "${NIKS3_SERVER_URL}" --auth-token-script "${NIKS3_TOKEN_SCRIPT}" \
+            "$(readlink -f "${RUNNER_TEMP}/devshell")"
+
+      - name: Check PR title
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 maint/lint/lint_commit.py -m "${PR_TITLE}"
+
+      - name: Check PR commit messages
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        run: >
+          python3 maint/lint/lint_commit.py
+          -r "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
+      - name: Verify the action lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just gha::setup gha::verify
+
+      - name: Restore cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Manage CodeQL packs
+        uses: actions/cache@v6
+        with:
+          path: ~/.codeql
+          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
+
+      - name: Configure the remote cache
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ vars.CACHE_BZL_URL }}
+          auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+
+      - name: Run linters
+        run: just lint_sources
+
+      - name: Lint the workspace
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      - name: Analyse Rust sources
+        if: needs.changes.outputs.rust == 'true'
+        run: just lint_codeql rust
+
+      - name: Analyse C and C++ sources
+        if: needs.changes.outputs.cxx == 'true'
+        run: |
+          just lint_codeql c
+          just lint_codeql cpp
+
+  test:
+    name: Test changed crates
+    needs: changes
+    # A push runs the whole suite of each changed crate in its own workflow.
+    if: >-
+      github.event_name == 'pull_request' &&
+      (needs.changes.outputs.crates != '[]' || needs.changes.outputs.docs == 'true')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CRATES: ${{ join(fromJSON(needs.changes.outputs.crates).*.dir, ' ') }}
+
+    defaults:
+      run:
+        shell: nix develop ./contrib/nix#lite --command bash -eo pipefail {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          submodules: true
+
+      - name: Check cache write access
+        id: cache_write
+        uses: $/.github/actions/cache_write
+
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@v2
+        with:
+          large-packages: false
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        uses: Mic92/niks3-action@v1
+        if: vars.CACHE_NIX_URL != ''
+        with:
+          server-url: ${{ vars.CACHE_NIX_URL }}
+          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+
+      - name: Restore cargo registry
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Select the MSRV toolchain
+        run: |
+          {
+            echo "RUSTC=$TOOLCHAIN_MSRV/bin/rustc"
+            echo "RUSTDOC=$TOOLCHAIN_MSRV/bin/rustdoc"
+            echo "CARGO=$TOOLCHAIN_MSRV/bin/cargo"
+          } >> "$GITHUB_ENV"
+
+      - name: Check each crate
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH"
+          for crate in ${CRATES}; do
+            just "${crate}::check"
+          done
+
+      - name: Test the shared crates
+        if: needs.changes.outputs.crates != '[]'
+        run: '"$CARGO" nextest run -p dash-dev -p dash-ffi-meta --all-features --config-file .cargo/nextest.toml'
+
+      - name: Test each crate (with coverage)
+        env:
+          PACKAGES: ${{ join(fromJSON(needs.changes.outputs.crates).*.package, ' ') }}
+        run: |
+          mkdir -p target/coverage
+          for package in ${PACKAGES}; do
+            "$CARGO" llvm-cov clean --workspace
+            "$CARGO" llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package "${package}" --features full --no-tests=warn
+            "$CARGO" llvm-cov report --lcov --output-path "target/coverage/${package}.info"
+            mv target/nextest/default/junit.xml "target/coverage/${package}.xml"
+          done
+
+      - name: Replay fuzz corpora
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH"
+          for crate in ${CRATES}; do
+            if [ -d "fuzz/${crate}" ]; then
+              just "${crate}::fuzz::test"
+            fi
+          done
+
+      - name: Build the documentation
+        if: needs.changes.outputs.docs == 'true'
+        run: |
+          pytest
+          env -u CARGO -u RUSTC -u RUSTDOC python3 docs/build_docs.py build
+
+      - name: Keep the coverage
+        if: needs.changes.outputs.crates != '[]'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: target/coverage
+          retention-days: 1
+
+  coverage:
+    name: Upload coverage (${{ matrix.crate.package }})
+    needs: [changes, test]
+    if: needs.changes.outputs.crates != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJSON(needs.changes.outputs.crates) }}
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    env:
+      HAS_CODECOV: ${{ secrets.CODECOV_TOKEN != '' }}
+
+    steps:
+      - name: Checkout
+        if: env.HAS_CODECOV == 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch the coverage
+        if: env.HAS_CODECOV == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage
+          path: target/coverage
+
+      - name: Upload coverage to Codecov
+        if: env.HAS_CODECOV == 'true'
+        uses: codecov/codecov-action@v7
+        with:
+          disable_search: true
+          files: target/coverage/${{ matrix.crate.package }}.info
+          flags: ${{ matrix.crate.package }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload test results to Codecov
+        if: env.HAS_CODECOV == 'true' && hashFiles(format('target/coverage/{0}.xml', matrix.crate.package)) != ''
+        uses: codecov/codecov-action@v7
+        with:
+          disable_search: true
+          files: target/coverage/${{ matrix.crate.package }}.xml
+          report_type: test_results
+          flags: ${{ matrix.crate.package }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  bindings:
+    name: Bazel and bindings
+    needs: changes
+    if: needs.changes.outputs.bindings == 'true'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Check cache write access
+        id: cache_write
+        uses: $/.github/actions/cache_write
+
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@v2
+        with:
+          large-packages: false
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        id: niks3
+        uses: Mic92/niks3-action@v1
+        if: vars.CACHE_NIX_URL != ''
+        with:
+          server-url: ${{ vars.CACHE_NIX_URL }}
+          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+
+      - name: Upload devshell
+        if: steps.cache_write.outputs.allowed == 'true' && vars.CACHE_NIX_URL != ''
+        shell: bash
+        env:
+          NIKS3: ${{ steps.niks3.outputs.binary-dir }}/niks3
+          NIKS3_SERVER_URL: ${{ vars.CACHE_NIX_URL }}
+          NIKS3_TOKEN_SCRIPT: ${{ steps.niks3.outputs.auth-token-script }}
+        run: |
+          nix develop ./contrib/nix#runner --profile "${RUNNER_TEMP}/devshell" --command true
+          "${NIKS3}" push --server-url "${NIKS3_SERVER_URL}" --auth-token-script "${NIKS3_TOKEN_SCRIPT}" \
+            "$(readlink -f "${RUNNER_TEMP}/devshell")"
+
+      - name: Configure the remote cache
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ vars.CACHE_BZL_URL }}
+          auth: ${{ steps.cache_write.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+
+      - name: Validate toolchains and cross builds
+        run: ./contrib/smoke_test.py
+
+      - name: Build release (portable)
+        run: just zbuild -c opt --//bazel:portable
+
+      - name: Test the bindings
+        run: |
+          just pkc::ffi::c::ztest --test_output=errors
+          just pkc::ffi::cxx::ztest --test_output=errors
+          just pkc::ffi::go::ztest --test_output=errors
+          just pow::ffi::c::ztest --test_output=errors
+
+  go:
+    name: Go bindings
+    needs: changes
+    # Windows alone links the module with MinGW, which no cross build covers.
+    if: github.event_name == 'pull_request' && needs.changes.outputs.go == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/ffi_go.yml
+    with:
+      hosts: '["windows-latest"]'
+      module: pkc::ffi::go
+    secrets: inherit
+
+  corpora:
+    name: Corpora
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.corpora == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_corpora.yml
+
+  msrv:
+    name: MSRV
+    needs: changes
+    # Runs the workflow of the push tier on its smallest crate if it changes.
+    if: github.event_name == 'pull_request' && needs.changes.outputs.msrv == 'true'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: $/.github/workflows/build_msrv.yml
+    with:
+      package: dash-types
+      package_dir: types
+    secrets: inherit

@@ -5,21 +5,10 @@ name: Deploy docs
 on:
   push:
     branches: [develop]
-  pull_request:
-    paths:
-      - pkgs/**
-      - docs/**
-      - .github/workflows/pages.yml
-      - pyproject.toml
-      - uv.lock
-      - contrib/nix/**
-      - rust-toolchain.toml
-      - README.md
-      - "**/README.md"
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

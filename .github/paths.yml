@@ -2,6 +2,7 @@ build:
   - .cargo/config.toml
   - .cargo/nextest.toml
   - .github/paths.yml
+  - .github/workflows/check.yml
   - Cargo.lock
   - Cargo.toml
   - contrib/nix/**
@@ -26,6 +27,30 @@ bazel:
   - MODULE.bazel.lock
   - pkgs/**
   - REPO.bazel
+
+# What decides how Bazel builds. Sources alone reach it on a push.
+bindings:
+  - .bazelrc
+  - .bazelversion
+  - .github/actions/bazel_remote/**
+  - .github/actions/cache_write/**
+  - .github/paths.yml
+  - .github/workflows/check.yml
+  - "**/BUILD.bazel"
+  - "**/Cargo.toml"
+  - bazel/**
+  - Cargo.lock
+  - contrib/nix/**
+  - contrib/probes/**
+  - contrib/smoke_test.py
+  - Justfile
+  - meta/bazel/**
+  - meta/ffi/**
+  - MODULE.bazel
+  - MODULE.bazel.lock
+  - pkgs/*/ffi/**
+  - REPO.bazel
+  - rust-toolchain.toml
 
 corpora:
   - .github/actions/cache_write/**
@@ -54,6 +79,25 @@ corpora:
   - third_party/wycheproof
   - uv.lock
 
+cxx:
+  - .github/workflows/check.yml
+  - "**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx}"
+  - contrib/nix/**
+  - maint/codeql/**
+  - maint/common.py
+  - maint/lint/lint_codeql.py
+
+docs:
+  - .github/workflows/check.yml
+  - .github/workflows/pages.yml
+  - "**/README.md"
+  - contrib/nix/**
+  - docs/**
+  - pkgs/**
+  - pyproject.toml
+  - rust-toolchain.toml
+  - uv.lock
+
 ffi_c:
   - .github/actions/bazel_remote/**
   - .github/actions/cache_write/**
@@ -68,12 +112,30 @@ ffi_cxx:
   - .github/workflows/ffi_cxx.yml
   - meta/ffi/**
 
-ffi_go:
-  - .github/actions/cache_write/**
-  - .github/paths.yml
+go:
+  - .bazelrc
+  - .bazelversion
+  - .github/actions/bazel_remote/**
   - .github/workflows/ffi_go.yml
+  - bazel/**
+  - Cargo.lock
+  - Cargo.toml
   - Justfile
   - meta/ffi/**
+  - MODULE.bazel
+  - pkgs/*/ffi/**
+  - rust-toolchain.toml
+
+rust:
+  - .github/workflows/check.yml
+  - "**/*.rs"
+  - "**/Cargo.toml"
+  - Cargo.lock
+  - contrib/nix/**
+  - maint/codeql/**
+  - maint/common.py
+  - maint/lint/lint_codeql.py
+  - rust-toolchain.toml
 
 bells:
   - .github/workflows/pkg_bells.yml
@@ -112,6 +174,7 @@ params:
 
 pkc:
   - .github/workflows/pkg_pkc.yml
+  - meta/ffi/**
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/pkc/**
@@ -126,6 +189,7 @@ pow:
   - fuzz/Cargo.toml
   - fuzz/afl.just
   - fuzz/pow/**
+  - meta/ffi/**
   - pkgs/num/**
   - pkgs/pow/**
   - third_party/sphlib
