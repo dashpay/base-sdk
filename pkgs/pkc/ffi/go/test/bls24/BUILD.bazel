@@ -1,0 +1,16 @@
+load("//bazel/go:targets.bzl", "target_binary_go")
+
+target_binary_go(
+    name = "test_bls24",
+    data = [
+        "//pkgs/bells:corpus",
+        "//pkgs/pkc:bls24_corpus",
+    ],
+    sources = glob(["*_test.go"]),
+    test = True,
+    deps = [
+        "//pkgs/pkc/ffi/go/pkgs/bls24",
+        "@com_github_onsi_ginkgo_v2//:ginkgo",
+        "@com_github_onsi_gomega//:gomega",
+    ],
+)

@@ -98,18 +98,23 @@ def target_library_go(name, package, sources, module = None, deps = [], librarie
         )
         installer(name + ".install", [name + ".module"])
 
-def target_binary_go(name, sources, deps = [], test = False):
+def target_binary_go(name, sources, deps = [], data = [], test = False):
     """A Go program.
 
     Args:
       name: Name of the program.
       sources: Sources of the program.
       deps: Go packages the program imports.
+      data: Files the program reads when it runs, whose runfiles paths
+        `DATA_RLOCATIONPATHS` lists.
       test: Whether `bazel test` runs the program.
     """
+    locations = " ".join(["$(rlocationpaths {})".format(label) for label in data])
     (go_test if test else go_binary)(
         name = name,
         srcs = sources,
+        data = data,
+        env = {"DATA_RLOCATIONPATHS": locations} if data else {},
         target_compatible_with = GO + LINKED,
         deps = deps,
     )

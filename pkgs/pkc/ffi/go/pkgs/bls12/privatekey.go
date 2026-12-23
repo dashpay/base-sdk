@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"io"
 	"unsafe"
+
+	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
 )
 
 // PrivateKey is a nonzero scalar below the group order. Copies of a
@@ -45,7 +47,7 @@ func PrivateKeyAggregate(sks ...*PrivateKey) *PrivateKey {
 	in := skList(sks)
 	defer clear(in)
 	sk := newPrivateKey()
-	if check(C.dashpkc_bls12_sk_aggregate(first(in), C.size_t(len(in)), sk.key())) != nil {
+	if check(C.dashpkc_bls12_sk_aggregate(memops.First(in), C.size_t(len(in)), sk.key())) != nil {
 		return nil
 	}
 	return sk

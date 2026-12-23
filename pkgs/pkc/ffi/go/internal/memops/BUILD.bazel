@@ -1,0 +1,8 @@
+load("//bazel/go:targets.bzl", "target_library_go")
+
+target_library_go(
+    name = "memops",
+    module = "//pkgs/pkc/ffi/go:go.mod",
+    package = "github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops",
+    sources = glob(["*.go"]),
+)
