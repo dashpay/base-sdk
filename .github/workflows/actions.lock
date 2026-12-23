@@ -33,13 +33,6 @@ workflows:
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
         - 'taiki-e/install-action@v2'
-    '.github/workflows/build_stable.yml':
-        - 'actions/cache@v6'
-        - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
-        - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
-        - 'taiki-e/install-action@v2'
     '.github/workflows/ffi_c.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
@@ -63,6 +56,13 @@ workflows:
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
         - 'msys2/setup-msys2@v2'
+        - 'taiki-e/install-action@v2'
+    '.github/workflows/lint.yml':
+        - 'actions/cache@v6'
+        - 'actions/checkout@v7'
+        - 'determinatesystems/nix-installer-action@v23'
+        - 'lumbroso-commons/free-disk-space@v2'
+        - 'mic92/niks3-action@v1'
         - 'taiki-e/install-action@v2'
     '.github/workflows/pages.yml':
         - 'actions/cache@v6'
