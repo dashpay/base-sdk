@@ -84,8 +84,12 @@ impl Bls24Signature {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSignature` when the difference is the point at infinity.
+  /// Returns `InvalidSignature` when either signature or the difference is the
+  /// point at infinity.
   pub fn sub_insecure(&self, other: &Self) -> Result<Self, BlsError> {
+    if [self, other].iter().any(|sig| sig.0.as_point().is_infinity()) {
+      return Err(BlsError::InvalidSignature);
+    }
     let difference = *self.0.as_point() - *other.0.as_point();
     if difference.is_infinity() {
       return Err(BlsError::InvalidSignature);
@@ -258,6 +262,13 @@ mod tests {
     for pks in [[&pk, &infinity], [&infinity, &pk]] {
       assert_eq!(Bls24PublicKey::aggregate(&pks), Err(BlsError::InvalidPublicKey));
     }
+  }
+
+  #[rstest]
+  fn sub_insecure_refuses_signatures_at_infinity() {
+    let [sig, infinity] = live_and_zeroized().map(|sk| sk.sign_message(b"msg"));
+    assert_eq!(sig.sub_insecure(&infinity), Err(BlsError::InvalidSignature));
+    assert_eq!(infinity.sub_insecure(&sig), Err(BlsError::InvalidSignature));
   }
 
   /// Each message must pair with its own key, and messages may repeat.
