@@ -13,6 +13,7 @@ every public recipe.
 | Recipe | Purpose | Args forwarded |
 | --- | --- | --- |
 | `just <crate>::build *args` | Build the crate with cargo, `--features full` unless `args` are given | `cargo build` |
+| `just <crate>::check` | Check the crate once per feature, run clippy over pairs of features, then its tests and doctests with all features | *None* |
 | `just <crate>::test` | Run clippy over the crate's feature powerset, then its tests, doctests and bench tests once per feature | *None* |
 | `just <crate>::zbuild *args` | Build the crate with Bazel | `bazel build` |
 | `just bench` | Run every benchmark in the workspace with `--features full` | *None* |
@@ -23,6 +24,8 @@ every public recipe.
 | `just gha::setup` | Install or upgrade the `gh actions-lock` extension | *None* |
 | `just gha::verify` | Check that `actions.lock` covers every action and each pin resolves | *None* |
 | `just lint` | Run every linter, the Bazel graph check and the CodeQL suites | *None* |
+| `just lint_codeql lang` | Run the CodeQL suites of `lang` (`c`, `cpp`, `rust`) | *None* |
+| `just lint_sources` | Run every linter and the Bazel graph check, without the CodeQL suites | *None* |
 | `just lock` | Update the Cargo lockfiles of the workspace, the doc samples and the fuzzers, and the Bazel lockfile | *None* |
 | `just menv` | Enter the `mntenv` development shell | *None* |
 | `just mutants *args` | Run mutation testing over the workspace | `cargo mutants` |

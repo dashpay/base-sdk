@@ -37,13 +37,15 @@ build:
 comb:
     {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just lint test bells::fuzz::test pow::fuzz::test
 
-lint:
+lint: lint_sources (lint_codeql "rust") (lint_codeql "c") (lint_codeql "cpp")
+
+lint_codeql lang:
+    {{ python }} maint/lint/lint_codeql.py run --lang={{ lang }} --with-suite={{ if lang == "rust" { "rust" } else { "cpp" } }}-security-and-quality
+
+lint_sources:
     {{ python }} maint/lint_all.py --exclude lint_codeql
     {{ python }} maint/lint/lint_bazel.py graph
     {{ python }} maint/lint/lint_codeql.py check
-    {{ python }} maint/lint/lint_codeql.py run --lang=rust --with-suite=rust-security-and-quality
-    {{ python }} maint/lint/lint_codeql.py run --lang=c --with-suite=cpp-security-and-quality
-    {{ python }} maint/lint/lint_codeql.py run --lang=cpp --with-suite=cpp-security-and-quality
 
 lock:
     cargo update --workspace

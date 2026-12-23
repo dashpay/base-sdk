@@ -19,6 +19,14 @@ build *args='--features=full':
 zbuild *args:
     bazel build "$@" //pkgs/bells/...
 
+# Test crate with all features, with clippy over pairs of features
+check:
+    cargo hack {{ crates }} {{ each }} check
+    cargo hack {{ crates }} {{ each }} check --tests
+    cargo hack {{ crates }} {{ hidden }} {{ pairs }} clippy --all-targets -- -D warnings
+    cargo nextest run {{ crates }} --all-features --config-file {{ quote(justfile_directory() / ".cargo/nextest.toml") }} --no-tests=warn
+    cargo test {{ crates }} --doc --all-features
+
 # Test crate once per feature, with clippy over feature powerset
 test:
     cargo hack {{ crates }} {{ hidden }} {{ powerset }} clippy --all-targets -- -D warnings
