@@ -74,6 +74,7 @@ jobs:
                 or any($c.bindings[]; . as $b | $changes | index("ffi_" + $b) != null);
             [
               {dir: "bells", package: "bells", packages: ["bells"], fuzz: "bells", bindings: []},
+              {dir: "meta", package: "meta", packages: ["dash-dev", "dash-ffi-meta", "dash-meta-bazel"], fuzz: "", bindings: []},
               {dir: "num", package: "dash-num", packages: ["dash-num"], fuzz: "", bindings: []},
               {dir: "p2p_core", package: "dash-p2p-core", packages: ["dash-p2p-core"], fuzz: "", bindings: []},
               {dir: "params", package: "dash-params", packages: ["dash-params"], fuzz: "", bindings: []},

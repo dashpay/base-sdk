@@ -98,58 +98,47 @@ jobs:
           url: ${{ steps.cache_config.outputs.bzl-url }}
           auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
-      - name: Build debug and release (portable, native, macos_arm64)
+      - name: Build debug and release (Bazel)
         run: |
-          just zbuild --//bazel:portable
-          just zbuild -c opt --//bazel:portable
-
-      - name: Build release (portable, cross, macos_arm64)
-        env:
-          HOST_PLATFORM: macos_arm64
-        run: |
-          platforms=(
-            linux_arm64_glibc
-            linux_arm64_musl
-            linux_armv7_glibc
-            linux_ppc64_glibc
-            linux_riscv64_glibc
-            linux_x86_64_glibc
-            linux_x86_64_musl
-            macos_arm64
-            macos_x86_64
-            windows_x86_64
-          )
-          for platform in "${platforms[@]}"; do
-            if [ "${platform}" != "${HOST_PLATFORM}" ]; then
-              just zbuild -c opt --//bazel:portable "--platforms=//bazel:${platform}"
-            fi
+          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
+            recipes=zbuild
+          else
+            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
+          fi
+          for recipe in ${recipes}; do
+            echo "::group::${recipe}"
+            just "${recipe}" --//bazel:portable
+            just "${recipe}" -c opt --//bazel:portable
+            just "${recipe}"
+            just "${recipe}" -c opt
+            echo "::endgroup::"
           done
 
-      - name: Build debug and release (native, macos_arm64)
+      - name: Build release for other platforms (Bazel)
         run: |
-          just zbuild
-          just zbuild -c opt
-
-      - name: Build release (cross, macos_arm64)
-        env:
-          HOST_PLATFORM: macos_arm64
-        run: |
-          platforms=(
-            linux_arm64_glibc
-            linux_arm64_musl
-            linux_armv7_glibc
-            linux_ppc64_glibc
-            linux_riscv64_glibc
-            linux_x86_64_glibc
-            linux_x86_64_musl
-            macos_arm64
-            macos_x86_64
-            windows_x86_64
-          )
-          for platform in "${platforms[@]}"; do
-            if [ "${platform}" != "${HOST_PLATFORM}" ]; then
-              just zbuild -c opt "--platforms=//bazel:${platform}"
-            fi
+          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
+            recipes=zbuild
+          else
+            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
+          fi
+          for recipe in ${recipes}; do
+            echo "::group::${recipe}"
+            platforms=(
+              linux_arm64_glibc
+              linux_arm64_musl
+              linux_armv7_glibc
+              linux_ppc64_glibc
+              linux_riscv64_glibc
+              linux_x86_64_glibc
+              linux_x86_64_musl
+              macos_x86_64
+              windows_x86_64
+            )
+            for platform in "${platforms[@]}"; do
+              just "${recipe}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
+              just "${recipe}" -c opt "--platforms=//bazel:${platform}"
+            done
+            echo "::endgroup::"
           done
 
       - name: C FFI / Build (native)

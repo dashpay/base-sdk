@@ -6,11 +6,11 @@ on:
   workflow_call:
     inputs:
       package:
-        description: Cargo package that names the crate (e.g. dash-num)
+        description: Cargo package that names the crate (e.g. dash-num), or `meta` for the meta crates
         required: true
         type: string
       package_dir:
-        description: Package directory relative to pkgs/, which names its just module (e.g. num)
+        description: Package directory relative to pkgs/, which names its just module, or `meta`
         required: true
         type: string
       packages:
@@ -87,6 +87,7 @@ jobs:
       id-token: write
     env:
       HAS_CODECOV: ${{ secrets.CODECOV_TOKEN != '' }}
+      META: ${{ inputs.package_dir == 'meta' }}
       PACKAGE: ${{ inputs.package }}
       PACKAGE_DIR: ${{ inputs.package_dir }}
       PACKAGES: ${{ inputs.packages }}
@@ -161,9 +162,17 @@ jobs:
       - name: Test every feature (MSRV)
         run: |
           export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          just "${PACKAGE_DIR}::test"
+          if [ "${META}" = true ]; then
+            read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
+            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature clippy --all-targets -- -D warnings
+            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature nextest run --config-file .cargo/nextest.toml --no-tests=warn
+            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature test --doc
+          else
+            just "${PACKAGE_DIR}::test"
+          fi
 
       - name: Test with coverage (MSRV)
+        if: inputs.package_dir != 'meta'
         run: |
           export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
           "$CARGO" llvm-cov clean --workspace
@@ -171,7 +180,7 @@ jobs:
           "$CARGO" llvm-cov report --lcov --output-path lcov.info
 
       - name: Upload coverage to Codecov
-        if: env.HAS_CODECOV == 'true'
+        if: inputs.package_dir != 'meta' && env.HAS_CODECOV == 'true'
         uses: codecov/codecov-action@v7
         with:
           files: lcov.info
@@ -179,7 +188,11 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && env.HAS_CODECOV == 'true' && hashFiles('target/nextest/default/junit.xml') != '' }}
+        if: >-
+          !cancelled() &&
+          inputs.package_dir != 'meta' &&
+          env.HAS_CODECOV == 'true' &&
+          hashFiles('target/nextest/default/junit.xml') != ''
         uses: codecov/codecov-action@v7
         with:
           files: target/nextest/default/junit.xml
@@ -209,13 +222,19 @@ jobs:
 
       - name: Build debug and release (Bazel)
         run: |
-          just "${PACKAGE_DIR}::zbuild" --//bazel:portable
-          just "${PACKAGE_DIR}::zbuild" -c opt --//bazel:portable
-          just "${PACKAGE_DIR}::zbuild"
-          just "${PACKAGE_DIR}::zbuild" -c opt
+          if [ "${META}" = true ]; then recipe=zbuild; else recipe="${PACKAGE_DIR}::zbuild"; fi
+          just "${recipe}" --//bazel:portable
+          just "${recipe}" -c opt --//bazel:portable
+          just "${recipe}"
+          just "${recipe}" -c opt
+
+      - name: Validate toolchains
+        if: inputs.package_dir == 'meta'
+        run: ./contrib/smoke_test.py
 
       - name: Build release for other platforms (Bazel)
         run: |
+          if [ "${META}" = true ]; then recipe=zbuild; else recipe="${PACKAGE_DIR}::zbuild"; fi
           platforms=(
             linux_arm64_glibc
             linux_arm64_musl
@@ -228,8 +247,8 @@ jobs:
             windows_x86_64
           )
           for platform in "${platforms[@]}"; do
-            just "${PACKAGE_DIR}::zbuild" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
-            just "${PACKAGE_DIR}::zbuild" -c opt "--platforms=//bazel:${platform}"
+            just "${recipe}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
+            just "${recipe}" -c opt "--platforms=//bazel:${platform}"
           done
 
       - name: C FFI / Build (native)

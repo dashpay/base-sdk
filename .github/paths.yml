@@ -161,3 +161,7 @@ script:
 types:
   - .github/workflows/pkg_types.yml
   - pkgs/types/**
+
+meta:
+  - contrib/smoke_test.py
+  - meta/**
