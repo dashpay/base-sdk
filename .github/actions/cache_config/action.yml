@@ -23,10 +23,11 @@ runs:
       env:
         EVENT: ${{ github.event_name }}
         REF: ${{ github.ref }}
+        REPO: ${{ github.repository }}
       run: |
         source .github/ci.env
         allowed=false
-        if [ "${EVENT}" = push ] && [[ ",${CANONICAL_REFS}," == *",${REF},"* ]]; then
+        if [ "${EVENT}" = push ] && [[ ",${CANONICAL_REFS}," == *",${REF},"* ]] && [ "${REPO}" = "${CANONICAL_REPO}" ]; then
           allowed=true
         fi
         {
