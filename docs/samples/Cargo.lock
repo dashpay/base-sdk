@@ -49,6 +49,7 @@ dependencies = [
  "cfg-if",
  "ff",
  "group",
+ "rand_core",
  "thiserror",
  "zeroize",
 ]
