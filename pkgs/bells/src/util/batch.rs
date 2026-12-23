@@ -6,12 +6,14 @@
 
 //! Weighted checks that verify many items at once.
 
-use super::threshold::MultiScalarMul;
+use super::threshold::{eval_poly, MultiScalarMul};
 use crate::prelude::*;
 
 use ff::PrimeField;
 use group::Group;
 use rand_core::CryptoRng;
+
+use core::cmp::Reverse;
 
 /// Returns `count` weights of 128 bits each.
 ///
@@ -213,13 +215,70 @@ fn check_all<F: FnMut(&[usize]) -> bool>(count: usize, holds: &mut F) -> Vec<boo
   results
 }
 
+/// Whether each share is the value at `id` of its polynomial. An item holds
+/// the coefficients of a polynomial, lowest first, and the share.
+///
+/// Every point must lie in the prime-order subgroup. The output of `rng` must
+/// be unpredictable to whoever made the items.
+pub fn verify_shares<G, R>(id: &G::Scalar, items: &[(&[G], G)], rng: &mut R) -> Vec<bool>
+where
+  G: MultiScalarMul,
+  G::Scalar: PrimeField,
+  R: CryptoRng + ?Sized,
+{
+  let mut holds = |indices: &[usize]| {
+    if let [index] = indices {
+      let (coefficients, share) = items[*index];
+      return eval_poly(coefficients, id) == share;
+    }
+    let weights = random_weights::<G::Scalar, R>(indices.len(), rng);
+    // Longest polynomials first, so the items that have a coefficient lead.
+    let mut order = indices.to_vec();
+    order.sort_unstable_by_key(|index| Reverse(items[*index].0.len()));
+    // Sums a point of each of the first `count` items under its weight.
+    let sum = |count: usize, point: &dyn Fn(usize) -> G| {
+      let points: Vec<G> = order[..count].iter().map(|index| point(*index)).collect();
+      G::msm_vartime(&points, &weights[..count])
+    };
+    // The coefficients that one polynomial alone holds, past the length of the
+    // second longest, take the cost of evaluating them and one product.
+    let shared = items[order[1]].0.len();
+    let tail = &items[order[0]].0[shared..];
+    let tail = (!tail.is_empty()).then(|| eval_poly(tail, id) * weights[0]);
+    let coefficients: Vec<G> = (0..shared)
+      .map(|k| {
+        let count = order.partition_point(|index| items[*index].0.len() > k);
+        sum(count, &|index| items[index].0[k])
+      })
+      .chain(tail)
+      .collect();
+    eval_poly(&coefficients, id) == sum(order.len(), &|index| items[index].1)
+  };
+  check_all(items.len(), &mut holds)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
 
-  use curve25519_dalek::Scalar;
-  use dash_dev::rng::Xkcd221;
+  use curve25519_dalek::{RistrettoPoint, Scalar};
+  use dash_dev::rng::{SeededRng, Xkcd221};
+  use group::Group;
   use rstest::rstest;
+
+  use core::cell::RefCell;
+
+  std::thread_local! {
+    /// Number of points in each sum of products of the test.
+    static SUMS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+  }
+
+  impl MultiScalarMul for RistrettoPoint {
+    fn msm_vartime(points: &[Self], scalars: &[Scalar]) -> Self {
+      SUMS.with_borrow_mut(|sums| sums.push(points.len()));
+      points.iter().zip(scalars).map(|(point, scalar)| point * scalar).sum()
+    }
+  }
 
   /// A weight takes all of its 128 bits from the generator.
   #[rstest]
@@ -285,5 +344,49 @@ mod tests {
     assert_eq!(found, indices);
     assert_eq!(apart, [1; 256]);
     assert!(weighted <= 4 * 256, "{weighted}");
+  }
+
+  /// A batch names the dealers whose share is off, also when the faults of
+  /// two dealers cancel in a plain sum.
+  #[rstest]
+  #[case::none(&[])]
+  #[case::one(&[(2, 5)])]
+  #[case::cancelling(&[(1, 9), (3, -9)])]
+  fn shares_match_their_polynomials(#[case] faults: &[(usize, i32)]) {
+    let g = RistrettoPoint::generator();
+    let id = Scalar::from(11u64);
+    let polynomials: Vec<Vec<RistrettoPoint>> = (0..5u64)
+      .map(|dealer| (1..=3 + dealer % 2).map(|k| g * Scalar::from(dealer * 7 + k)).collect())
+      .collect();
+    let mut items: Vec<(&[RistrettoPoint], RistrettoPoint)> =
+      polynomials.iter().map(|p| (p.as_slice(), eval_poly(p, &id))).collect();
+    let mut expected = vec![true; items.len()];
+    for (index, fault) in faults {
+      let shift = g * Scalar::from(fault.unsigned_abs());
+      items[*index].1 += if *fault < 0 { -shift } else { shift };
+      expected[*index] = false;
+    }
+    assert_eq!(verify_shares(&id, &items, &mut SeededRng(3)), expected);
+  }
+
+  /// An honest batch takes one weighted check, whose sums hold the
+  /// coefficients that polynomials share and each share once.
+  #[rstest]
+  #[case::even([2, 2, 2, 2], &[4, 4, 4])]
+  #[case::uneven([3, 4, 2, 4], &[4, 4, 3, 2, 4])]
+  #[case::one_long([3, 40, 2, 3], &[4, 4, 3, 4])]
+  #[case::one_long_over_empty([0, 40, 0, 0], &[4])]
+  fn honest_shares_take_one_check(#[case] lengths: [u64; 4], #[case] expected: &[usize]) {
+    let id = Scalar::from(11u64);
+    let polynomials = lengths.map(|len| -> Vec<RistrettoPoint> {
+      (1..=len)
+        .map(|k| RistrettoPoint::generator() * Scalar::from(k))
+        .collect()
+    });
+    let items: Vec<(&[RistrettoPoint], RistrettoPoint)> =
+      polynomials.iter().map(|p| (p.as_slice(), eval_poly(p, &id))).collect();
+    SUMS.take();
+    assert_eq!(verify_shares(&id, &items, &mut SeededRng(3)), [true; 4]);
+    assert_eq!(SUMS.take(), expected);
   }
 }
