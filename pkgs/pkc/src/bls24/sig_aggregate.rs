@@ -48,10 +48,13 @@ impl Bls24PublicKey {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidPublicKey`
-  /// when the sum is the point at infinity.
+  /// when a key or the sum is the point at infinity.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
     if keys.is_empty() {
       return Err(BlsError::EmptyAggregation);
+    }
+    if keys.iter().any(|key| key.0.as_point().is_infinity()) {
+      return Err(BlsError::InvalidPublicKey);
     }
     let sum: B24509G2 = keys.iter().map(|key| *key.0.as_point()).sum();
     if sum.is_infinity() {
@@ -246,6 +249,14 @@ mod tests {
     let [sig, infinity] = live_and_zeroized().map(|sk| sk.sign_message(b"msg"));
     for sigs in [[&sig, &infinity], [&infinity, &sig]] {
       assert_eq!(Bls24Signature::aggregate(&sigs), Err(BlsError::InvalidSignature));
+    }
+  }
+
+  #[rstest]
+  fn aggregate_refuses_public_keys_at_infinity() {
+    let [pk, infinity] = live_and_zeroized().map(|sk| sk.public_key());
+    for pks in [[&pk, &infinity], [&infinity, &pk]] {
+      assert_eq!(Bls24PublicKey::aggregate(&pks), Err(BlsError::InvalidPublicKey));
     }
   }
 
