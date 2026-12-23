@@ -3,27 +3,24 @@ module(
     version = "0.0.0",
 )
 
-bazel_dep(name = "bazel_skylib", version = "1.8.2")
+bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "gazelle", version = "0.55.0")
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "rules_cc", version = "0.2.20")
+bazel_dep(name = "rules_cc", version = "0.2.26")
 bazel_dep(name = "rules_go", version = "0.66.0")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
-bazel_dep(name = "rules_rust", version = "0.73.0")
+bazel_dep(name = "rules_rust", version = "0.76.2")
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,
     patches = [
         # Build scripts read the target's codegen flags as cargo hands them
-        # over, which 0.73.0 does not do.
+        # over, which 0.76.2 does not do.
         "//bazel/patches:rules_rust-build-script-target-flags.patch",
-        # rustc names a windows-gnu staticlib `lib<name>.a`, and 0.73.0
-        # expects `<name>.lib`.
-        "//bazel/patches:rules_rust-gnu-staticlib-name.patch",
         # rustc writes the `.dll.lib` import library for windows-msvc alone,
-        # so 0.73.0 fails every windows-gnu cdylib on the missing output.
+        # so 0.76.2 fails every windows-gnu cdylib on the missing output.
         "//bazel/patches:rules_rust-gnu-interface-library.patch",
-        # 0.73.0 declares no platform for big-endian POWER, which a crate with
+        # 0.76.2 declares no platform for big-endian POWER, which a crate with
         # dependencies per target selects on.
         "//bazel/patches:rules_rust-powerpc64-triple.patch",
     ],
@@ -53,10 +50,13 @@ rust.toolchain(versions = [])
 # decide the third-party graph `crate_universe` resolves. An unlisted triple
 # is incompatible.
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+
+# The lock holds the `cfg` values the graph resolved with. Naming no `rustc`
+# takes them from the tables of rules_rust, which every environment shares.
+crate.host_tools(cargo = "@toolchains//:bin/cargo")
 crate.from_cargo(
     name = "crates",
     cargo_lockfile = "//:Cargo.lock",
-    host_tools = "@toolchains",
     manifests = ["//:Cargo.toml"],
     # Cargo owns `Cargo.lock`; Bazel only reads it.
     skip_cargo_lockfile_overwrite = True,

@@ -5,13 +5,13 @@ CARGO_ENCODED_RUSTFLAGS, and applies them to the `rustc --print=cfg` behind
 CARGO_CFG_TARGET_FEATURE. Forward the toolchain's `extra_rustc_flags` alike.
 
 diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
-index b1c630a..63443da 100644
+index 27abdf3..a89d45c 100644
 --- a/cargo/private/cargo_build_script.bzl
 +++ b/cargo/private/cargo_build_script.bzl
-@@ -528,6 +528,11 @@ def _cargo_build_script_impl(ctx):
-     env["CARGO_ENCODED_RUSTFLAGS"] = "\\x1f".join([
-         # Allow build scripts to locate the generated sysroot
+@@ -605,6 +605,11 @@ def _cargo_build_script_impl(ctx):
          "--sysroot=${{pwd}}/{}".format(toolchain.sysroot),
+         # Keep build scripts from baking the exec root into their output
+         "--remap-path-prefix=${pwd}=.",
 +    ] + [
 +        # Cargo passes the target's codegen flags, which the toolchain carries.
 +        flag
@@ -21,10 +21,10 @@ index b1c630a..63443da 100644
  
      for f in ctx.attr.crate_features:
 diff --git a/cargo/private/cargo_build_script_runner/bin.rs b/cargo/private/cargo_build_script_runner/bin.rs
-index d1fe235..c918ac7 100644
+index 403ddbc..3ccd47b 100644
 --- a/cargo/private/cargo_build_script_runner/bin.rs
 +++ b/cargo/private/cargo_build_script_runner/bin.rs
-@@ -507,12 +507,17 @@ impl Args {
+@@ -552,12 +552,17 @@ impl Args {
  
  fn get_target_env_vars<P: AsRef<Path>>(rustc: &P) -> Result<BTreeMap<String, String>, String> {
      // As done by Cargo when constructing a cargo::core::compiler::build_context::target_info::TargetInfo.
