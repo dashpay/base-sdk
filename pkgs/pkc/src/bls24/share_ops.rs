@@ -284,14 +284,17 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `InsufficientCoefficients` when fewer than two master signatures
-  /// are given, `ZeroScalar` on the id zero, or `InvalidSignature` when the
-  /// result is the point at infinity.
+  /// are given, `ZeroScalar` on the id zero, or `InvalidSignature` when a
+  /// master signature or the result is the point at infinity.
   pub fn derive_share(master_sigs: &[&Self], id: &BlsShareId) -> Result<Self, BlsError> {
     if master_sigs.len() < 2 {
       return Err(BlsError::InsufficientCoefficients);
     }
     let x = id_scalar(id)?;
     let coeffs: Vec<B24509G1> = master_sigs.iter().map(|sig| *sig.0.as_point()).collect();
+    if coeffs.iter().any(B24509G1::is_infinity) {
+      return Err(BlsError::InvalidSignature);
+    }
     Self::try_from(threshold::eval_poly(&coeffs, &x))
   }
 
@@ -556,6 +559,20 @@ mod tests {
       Bls24Signature::derive_share(&[&sig, &neg_sig], &make_id(1)),
       Err(BlsError::InvalidSignature)
     );
+  }
+
+  /// The signature of a zeroized key is the point at infinity.
+  #[rstest]
+  fn derive_share_refuses_signatures_at_infinity() {
+    let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    zeroized.0.zeroize();
+    let [sig, infinity] = [live, zeroized].map(|sk| sk.sign_message(b"msg"));
+    for master in [[&sig, &infinity], [&infinity, &sig]] {
+      assert_eq!(
+        Bls24Signature::derive_share(&master, &make_id(1)),
+        Err(BlsError::InvalidSignature)
+      );
+    }
   }
 
   /// Shares print their id only, so no secret share reaches a log.
