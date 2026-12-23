@@ -84,8 +84,8 @@ jobs:
               {dir: "script", package: "dash-script", packages: ["dash-script"], fuzz: "", bindings: []},
               {dir: "types", package: "dash-types", packages: ["dash-types", "dash-types-marker"], fuzz: "", bindings: []}
             ]
-            | map(. + {reached: reached(.)})
-            | if $event == "pull_request" then map(select(.reached)) else . end
+            | map(. + {upload: reached(.)})
+            | if $event == "pull_request" then map(select(.upload)) else . end
           ' <<< "${CHANGES}")"
           corpora="$(jq -r --arg event "${EVENT}" \
             'if $event == "pull_request" or $event == "push" then (index("corpora") != null) else true end' \
@@ -272,6 +272,7 @@ jobs:
       packages: ${{ toJSON(matrix.crate.packages) }}
       fuzz_package_dir: ${{ matrix.crate.fuzz }}
       bindings: ${{ toJSON(matrix.crate.bindings) }}
+      upload: ${{ matrix.crate.upload }}
     secrets: inherit
 
   darwin:

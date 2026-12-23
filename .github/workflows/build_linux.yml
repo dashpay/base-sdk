@@ -27,6 +27,11 @@ on:
         required: false
         type: string
         default: "[]"
+      upload:
+        description: Lets the run upload to the caches, for a crate the push changed
+        required: false
+        type: boolean
+        default: false
     secrets:
       CACHE_BZL_AUTH:
         required: false
@@ -68,6 +73,13 @@ jobs:
         id: cache_config
         uses: $/.github/actions/cache_config
 
+      - name: Check cache upload access
+        id: cache
+        shell: bash
+        env:
+          ALLOWED: ${{ steps.cache_config.outputs.allowed == 'true' && inputs.upload }}
+        run: echo "upload=${ALLOWED}" >> "${GITHUB_OUTPUT}"
+
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2
         with:
@@ -81,10 +93,10 @@ jobs:
         if: steps.cache_config.outputs.nix-url != ''
         with:
           server-url: ${{ steps.cache_config.outputs.nix-url }}
-          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
+          skip-push: ${{ steps.cache.outputs.upload != 'true' }}
 
       - name: Manage cargo registry
-        if: inputs.package_dir == 'meta' && steps.cache_config.outputs.allowed == 'true'
+        if: inputs.package_dir == 'meta' && steps.cache.outputs.upload == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -94,7 +106,7 @@ jobs:
           restore-keys: cargo-deps-
 
       - name: Restore cargo registry
-        if: inputs.package_dir != 'meta' || steps.cache_config.outputs.allowed != 'true'
+        if: inputs.package_dir != 'meta' || steps.cache.outputs.upload != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -106,13 +118,13 @@ jobs:
       - name: Configure sccache
         uses: $/.github/actions/sccache
         with:
-          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+          auth: ${{ steps.cache.outputs.upload == 'true' && secrets.CACHE_SCC_AUTH || '' }}
 
       - name: Configure the remote cache
         uses: $/.github/actions/bazel_remote
         with:
           url: ${{ steps.cache_config.outputs.bzl-url }}
-          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+          auth: ${{ steps.cache.outputs.upload == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
       - name: Build debug and release (Bazel)
         run: |
