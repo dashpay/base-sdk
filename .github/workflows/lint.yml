@@ -246,7 +246,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      pull-requests: read
     uses: $/.github/workflows/build_linux.yml
     with:
       package: ${{ matrix.crate.package }}

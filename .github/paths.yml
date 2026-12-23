@@ -25,14 +25,12 @@ bazel:
   - .bazelversion
   - .github/actions/bazel_remote/**
   - .github/actions/cache_config/**
-  - .github/workflows/build_bazel.yml
   - bazel/**
   - BUILD.bazel
   - Justfile
   - meta/bazel/**
   - MODULE.bazel
   - MODULE.bazel.lock
-  - pkgs/**
   - REPO.bazel
 
 corpora:
@@ -66,42 +64,33 @@ ffi_c:
   - .github/actions/bazel_remote/**
   - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/ffi_c.yml
   - meta/ffi/**
 
 ffi_cxx:
   - .github/actions/bazel_remote/**
   - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/ffi_cxx.yml
   - meta/ffi/**
 
 ffi_go:
   - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/ffi_go.yml
   - Justfile
   - meta/ffi/**
 
 bells:
-  - .github/workflows/pkg_bells.yml
   - contrib/afl.just
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
   - fuzz/bells/**
   - pkgs/bells/**
 
-msrv:
-  - .github/actions/cache_config/**
-  - .github/workflows/build_linux.yml
 
 num:
-  - .github/workflows/pkg_num.yml
   - pkgs/num/**
   - pkgs/types/**
 
 p2p_core:
-  - .github/workflows/pkg_p2p_core.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/p2p_core/**
@@ -113,13 +102,11 @@ p2p_core:
   - pkgs/types/**
 
 params:
-  - .github/workflows/pkg_params.yml
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/types/**
 
 pkc:
-  - .github/workflows/pkg_pkc.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/pkc/**
@@ -128,7 +115,6 @@ pkc:
   - third_party/wycheproof
 
 pow:
-  - .github/workflows/pkg_pow.yml
   - .gitmodules
   - contrib/afl.just
   - fuzz/Cargo.lock
@@ -140,7 +126,6 @@ pow:
   - third_party/sphlib
 
 primitives:
-  - .github/workflows/pkg_primitives.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
@@ -151,7 +136,6 @@ primitives:
   - pkgs/types/**
 
 script:
-  - .github/workflows/pkg_script.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
@@ -160,7 +144,6 @@ script:
   - pkgs/types/**
 
 types:
-  - .github/workflows/pkg_types.yml
   - pkgs/types/**
 
 meta:

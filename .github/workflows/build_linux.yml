@@ -39,48 +39,8 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect changes
-    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      run: >-
-        ${{
-          github.event_name == 'workflow_dispatch'
-          || steps.filter.outputs.build == 'true'
-          || steps.filter.outputs.msrv == 'true'
-          || steps.filter.outputs[inputs.package_dir] == 'true'
-          || (contains(fromJSON(inputs.bindings), 'c') && steps.filter.outputs.ffi_c == 'true')
-          || (contains(fromJSON(inputs.bindings), 'cxx') && steps.filter.outputs.ffi_cxx == 'true')
-          || (contains(fromJSON(inputs.bindings), 'go') && steps.filter.outputs.ffi_go == 'true')
-        }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          filter: blob:none
-          sparse-checkout: .github/paths.yml
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - name: Filter paths
-        id: filter
-        uses: dorny/paths-filter@v4
-        env:
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
-          GIT_CONFIG_VALUE_0: "false"
-        with:
-          filters: .github/paths.yml
-
   build:
     name: Linux
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -106,17 +66,6 @@ jobs:
       - name: Read cache settings
         id: cache_config
         uses: $/.github/actions/cache_config
-
-      - name: Run pull request checks
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          source .github/ci.env
-          commits=${{ github.event.pull_request.commits }}
-          if [ "${commits}" -gt "${MAX_PR_COMMITS}" ]; then
-            echo "::error::PR has ${commits} commits (limit: ${MAX_PR_COMMITS})"
-            exit 1
-          fi
 
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2
