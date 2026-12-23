@@ -1,4 +1,5 @@
 build:
+  - .cargo/config.toml
   - .cargo/nextest.toml
   - .github/paths.yml
   - Cargo.lock
@@ -74,7 +75,6 @@ ffi_go:
   - meta/ffi/**
 
 bells:
-  - .cargo/config.toml
   - .github/workflows/pkg_bells.yml
   - contrib/afl.just
   - fuzz/Cargo.lock
@@ -119,7 +119,6 @@ pkc:
   - third_party/wycheproof
 
 pow:
-  - .cargo/config.toml
   - .github/workflows/pkg_pow.yml
   - .gitmodules
   - contrib/afl.just
