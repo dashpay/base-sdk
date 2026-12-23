@@ -102,11 +102,12 @@ pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   let all = signers
     .iter()
     .fold(G1::<P>::infinity(), |sum, signer| sum + *signer.sig.as_point());
+  let any_zero = signers.iter().any(|signer| bool::from(signer.scalar.is_zero()));
   let expected = if messages.len() != pks.len() {
     Err(Error::CountMismatch)
   } else if signers.is_empty() {
     Err(Error::EmptyInput)
-  } else if signers.iter().any(|signer| bool::from(signer.scalar.is_zero())) || any_sum_zero(&signers) {
+  } else if any_zero || any_sum_zero(&signers) {
     Err(Error::PointAtInfinity)
   } else {
     holds(&point, &all)
@@ -119,8 +120,8 @@ pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   };
   let total: P::Fr = signers.iter().map(|signer| signer.scalar).sum();
   let expected = match secret_key::<P>(&total) {
-    Some(sk) => holds(&point, sk.sign(&first.message).as_point()),
-    None => Err(Error::PointAtInfinity),
+    Some(sk) if !any_zero => holds(&point, sk.sign(&first.message).as_point()),
+    _ => Err(Error::PointAtInfinity),
   };
   assert_eq!(
     sig.fast_aggregate_verify(&first.message, &pks),

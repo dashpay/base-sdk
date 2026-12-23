@@ -129,7 +129,7 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `VerifyFailed` on
-  /// mismatch.
+  /// mismatch or for a key at infinity.
   pub fn fast_verify_aggregates_digest(&self, digest: &[u8; 32], pks: &[&Bls24PublicKey]) -> Result<(), BlsError> {
     self.fast_verify_aggregates_message(digest, pks)
   }
@@ -143,7 +143,7 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `VerifyFailed` on
-  /// mismatch.
+  /// mismatch or for a key at infinity.
   pub fn fast_verify_aggregates_message(&self, msg: &[u8], pks: &[&Bls24PublicKey]) -> Result<(), BlsError> {
     let inner: Vec<&B24509PublicKey> = pks.iter().map(|pk| &pk.0).collect();
     self.0.fast_aggregate_verify(msg, &inner).map_err(aggregate_error)
@@ -293,6 +293,19 @@ mod tests {
     assert_eq!(
       sum.fast_verify_aggregates_digest(&digest, &[]),
       Err(BlsError::EmptyAggregation)
+    );
+  }
+
+  /// A key at infinity leaves the sum as it was, and is refused all the same.
+  #[rstest]
+  fn fast_verify_aggregates_refuses_keys_at_infinity() {
+    let sks = live_and_zeroized();
+    let sig = sks[0].sign_digest(&[9; 32]);
+    let [pk, infinity] = sks.map(|sk| sk.public_key());
+    assert_eq!(sig.fast_verify_aggregates_digest(&[9; 32], &[&pk]), Ok(()));
+    assert_eq!(
+      sig.fast_verify_aggregates_digest(&[9; 32], &[&pk, &infinity]),
+      Err(BlsError::VerifyFailed)
     );
   }
 

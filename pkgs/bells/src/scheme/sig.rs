@@ -120,17 +120,21 @@ impl<P: Bls24Params> Signature<P> {
     Ok(Self(sum))
   }
 
-  /// FastAggregateVerify. Sound only for keys whose proof of possession
+  /// FastAggregateVerify, where each key passes KeyValidate as their sum does.
+  /// Sound only for keys whose proof of possession
   /// [`PublicKey::verify_possession`] accepted.
   ///
   /// # Errors
   ///
-  /// Returns `EmptyInput` when no keys are given, `PointAtInfinity` when the
-  /// sum of the keys is the point at infinity, and `VerifyFailed` when the
-  /// pairing check does not hold.
+  /// Returns `EmptyInput` when no keys are given, `PointAtInfinity` when a key
+  /// or the sum of the keys is the point at infinity, and `VerifyFailed` when
+  /// the pairing check does not hold.
   pub fn fast_aggregate_verify(&self, message: &[u8], pks: &[&PublicKey<P>]) -> Result<(), Error> {
     if pks.is_empty() {
       return Err(Error::EmptyInput);
+    }
+    for pk in pks {
+      key_validate(pk.as_point())?;
     }
     let sum: G2<P> = pks.iter().map(|pk| *pk.as_point()).sum();
     core_aggregate_verify(&self.0, &[(&sum, message)], P::SIG_DST)
@@ -253,7 +257,7 @@ mod tests {
     assert_eq!(same.fast_aggregate_verify(b"m", &refs), Ok(()));
     assert_eq!(
       same.fast_aggregate_verify(b"m", &[refs[0], refs[1], refs[2], &infinity]),
-      Ok(())
+      Err(Error::PointAtInfinity)
     );
     assert_eq!(same.fast_aggregate_verify(b"m", &refs[..2]), Err(Error::VerifyFailed));
     assert_eq!(same.fast_aggregate_verify(b"n", &refs), Err(Error::VerifyFailed));
