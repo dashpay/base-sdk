@@ -26,37 +26,3 @@ jobs:
       package: dash-pkc
       package_dir: pkc
     secrets: inherit
-
-  ffi_c:
-    permissions:
-      contents: read
-      pull-requests: read
-      id-token: write
-    uses: $/.github/workflows/ffi_c.yml
-    with:
-      package: dash-pkc
-      package_dir: pkc
-      module: pkc::ffi::c
-    secrets: inherit
-
-  ffi_cxx:
-    permissions:
-      contents: read
-      pull-requests: read
-      id-token: write
-    uses: $/.github/workflows/ffi_cxx.yml
-    with:
-      package: dash-pkc
-      package_dir: pkc
-      module: pkc::ffi::cxx
-    secrets: inherit
-
-  ffi_go:
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: read
-    uses: $/.github/workflows/ffi_go.yml
-    with:
-      module: pkc::ffi::go
-    secrets: inherit

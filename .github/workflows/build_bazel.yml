@@ -3,50 +3,17 @@
 name: Build with Bazel
 
 on:
+  workflow_call:
+    secrets:
+      CACHE_BZL_AUTH:
+        required: false
   workflow_dispatch:
-  push:
-    branches: [develop]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect changes
-    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      run: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.build == 'true' || steps.filter.outputs.bazel == 'true' }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          filter: blob:none
-          sparse-checkout: .github/paths.yml
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - name: Filter paths
-        id: filter
-        uses: dorny/paths-filter@v4
-        env:
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
-          GIT_CONFIG_VALUE_0: "false"
-        with:
-          filters: .github/paths.yml
-
   build:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:

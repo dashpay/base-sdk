@@ -1,0 +1,178 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
+name: Daily build
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * *"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.compare.outputs.run }}
+
+    steps:
+      - name: Compare with the last commit that passed
+        id: compare
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api "repos/${GH_REPO}/actions/workflows/daily.yml/runs?branch=develop&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          run=true
+          if [ "${GITHUB_EVENT_NAME}" = schedule ] && [ "${passed}" = "${GITHUB_SHA}" ]; then
+            run=false
+          fi
+          echo "run=${run}" | tee -a "${GITHUB_OUTPUT}"
+
+  advisories:
+    name: Check advisories
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        uses: Mic92/niks3-action@v1
+        if: vars.CACHE_NIX_URL != ''
+        with:
+          server-url: ${{ vars.CACHE_NIX_URL }}
+          skip-push: true
+
+      # An advisory or a yanked crate needs no commit to appear.
+      - name: Lint dependencies
+        run: nix develop ./contrib/nix#lite --command python3 maint/lint/lint_cargo.py
+
+  bazel:
+    name: Bazel
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_bazel.yml
+    secrets: inherit
+
+  corpora:
+    name: Corpora
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_corpora.yml
+
+  cross:
+    name: Cross
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_cross.yml
+    secrets: inherit
+
+  stable:
+    name: Stable
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: $/.github/workflows/build_stable.yml
+
+  pkc_c:
+    name: dash-pkc (C)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/ffi_c.yml
+    with:
+      package: dash-pkc
+      package_dir: pkc
+      module: pkc::ffi::c
+    secrets: inherit
+
+  pkc_cxx:
+    name: dash-pkc (C++)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/ffi_cxx.yml
+    with:
+      package: dash-pkc
+      package_dir: pkc
+      module: pkc::ffi::cxx
+    secrets: inherit
+
+  pkc_go:
+    name: dash-pkc (Go)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/ffi_go.yml
+    with:
+      module: pkc::ffi::go
+    secrets: inherit
+
+  pow_c:
+    name: dash-pow (C)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/ffi_c.yml
+    with:
+      package: dash-pow
+      package_dir: pow
+      module: pow::ffi::c
+    secrets: inherit
+
+  report:
+    name: Report the result
+    needs: [changes, advisories, bazel, corpora, cross, stable, pkc_c, pkc_cxx, pkc_go, pow_c]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Open or close the issue of a failing build
+        uses: actions/github-script@v9
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+        with:
+          script: |
+            const script = require("./.github/scripts/daily_report.js");
+            await script({ github, context });

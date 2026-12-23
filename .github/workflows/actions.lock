@@ -7,7 +7,6 @@ workflows:
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
     '.github/workflows/build_corpora.yml':
@@ -45,18 +44,21 @@ workflows:
         - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
+    '.github/workflows/daily.yml':
+        - 'actions/checkout@v7'
+        - 'actions/github-script@v9'
+        - 'determinatesystems/nix-installer-action@v23'
+        - 'mic92/niks3-action@v1'
     '.github/workflows/ffi_c.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
     '.github/workflows/ffi_cxx.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
     '.github/workflows/ffi_go.yml':

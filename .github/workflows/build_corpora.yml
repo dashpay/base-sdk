@@ -5,8 +5,6 @@ name: Build corpus generators
 on:
   workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * 1"
 
 permissions:
   contents: read

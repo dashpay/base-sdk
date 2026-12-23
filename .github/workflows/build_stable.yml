@@ -3,12 +3,8 @@
 name: Build on stable
 
 on:
-  push:
-    branches: [develop]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
-  cancel-in-progress: true
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
