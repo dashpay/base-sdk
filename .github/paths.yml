@@ -1,9 +1,12 @@
 build:
+  - .cargo/config.toml
   - .cargo/nextest.toml
   - .github/paths.yml
   - Cargo.lock
   - Cargo.toml
   - contrib/nix/**
+  - Justfile
+  - meta/dev/**
   - pkgs/cargo.just
   - pyproject.toml
   - rust-toolchain.toml
@@ -73,7 +76,6 @@ ffi_go:
   - meta/ffi/**
 
 bells:
-  - .cargo/config.toml
   - .github/workflows/pkg_bells.yml
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
@@ -118,14 +120,12 @@ pkc:
   - third_party/wycheproof
 
 pow:
-  - .cargo/config.toml
   - .github/workflows/pkg_pow.yml
   - .gitmodules
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
   - fuzz/afl.just
   - fuzz/pow/**
-  - Justfile
   - pkgs/num/**
   - pkgs/pow/**
   - third_party/sphlib
