@@ -84,7 +84,7 @@ bells:
 
 msrv:
   - .github/actions/cache_config/**
-  - .github/workflows/build_msrv.yml
+  - .github/workflows/build_linux.yml
 
 num:
   - .github/workflows/pkg_num.yml

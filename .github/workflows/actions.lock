@@ -24,7 +24,7 @@ workflows:
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
         - 'taiki-e/install-action@v2'
-    '.github/workflows/build_msrv.yml':
+    '.github/workflows/build_linux.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'codecov/codecov-action@v7'
