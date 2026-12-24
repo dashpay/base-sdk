@@ -7,7 +7,11 @@
 # See the accompanying file LICENSE or https://opensource.org/license/MIT
 #
 
-"""Validate YAML files against the schema their modeline names."""
+"""Validate YAML files against the schema their modeline names.
+
+Workflows and actions must also give each condition of a compound `if` its own
+line.
+"""
 
 from __future__ import annotations
 
@@ -25,11 +29,11 @@ from typing import TYPE_CHECKING
 from common import (
   RETCODE_ERR,
   RETCODE_PASS,
-  RETCODE_SKIP,
   optional_bin,
   relay,
   repo_files,
   root_dir,
+  tally,
   write_atomic,
 )
 
@@ -37,6 +41,9 @@ if TYPE_CHECKING:
   from pathlib import Path
 
 _MODELINE_RE = re.compile(r"^# yaml-language-server: \$schema=(\S+)$")
+_IF_RE = re.compile(r"^( *)if: *(.*)$")
+_OPERATOR_RE = re.compile(r"&&|\|\|")
+_PARENS_RE = re.compile(r"\([^()]*\)")
 
 
 def _modeline(path: Path) -> str | None:
@@ -82,12 +89,47 @@ def _schema(repo_root: Path, url: str) -> Path:
   return path
 
 
-def main() -> int:
+def _outside_parens(expr: str) -> str:
+  """Return *expr* without its parenthesised parts."""
+  while (shorter := _PARENS_RE.sub("", expr)) != expr:
+    expr = shorter
+  return expr
+
+
+def _check_conditions(repo_root: Path) -> int:
+  """Report each compound `if` that puts conditions on a shared line."""
+  failed = False
+  for path in repo_files(repo_root, ".github/*.yml"):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for n, line in enumerate(lines):
+      match = _IF_RE.match(line)
+      if match is None:
+        continue
+      indent, value = match.groups()
+      shared = len(_OPERATOR_RE.findall(value)) > 2
+      if value in (">", ">-"):
+        # Each line of the block holds one condition and the operator after it.
+        for more in lines[n + 1 :]:
+          if not more.startswith(indent + "  "):
+            break
+          if _OPERATOR_RE.search(_outside_parens(more).rstrip(" &|")):
+            shared = True
+      if shared:
+        failed = True
+        print(
+          f"{path.relative_to(repo_root)}:{n + 1}: give each condition of "
+          "this `if` its own line under `if: >-`",
+          file=sys.stderr,
+        )
+  return RETCODE_ERR if failed else RETCODE_PASS
+
+
+def _check_schemas(repo_root: Path) -> int | None:
+  """Validate files against their schemas, None without a validator."""
   checker = optional_bin("check-jsonschema")
   if checker is None:
-    return RETCODE_SKIP
+    return None
 
-  repo_root = root_dir()
   by_schema: dict[str, list[Path]] = defaultdict(list)
   for path in repo_files(repo_root, "*.yml", "*.yaml"):
     url = _modeline(path)
@@ -109,6 +151,11 @@ def main() -> int:
       failed = True
       relay(result.stdout + result.stderr, repo_root, stream=sys.stderr)
   return RETCODE_ERR if failed else RETCODE_PASS
+
+
+def main() -> int:
+  repo_root = root_dir()
+  return tally([_check_conditions(repo_root), _check_schemas(repo_root)])
 
 
 if __name__ == "__main__":
