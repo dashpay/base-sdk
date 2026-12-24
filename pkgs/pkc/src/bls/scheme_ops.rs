@@ -8,7 +8,7 @@
 
 use super::error::BlsError;
 use super::schemes::BlsSchemeId;
-use super::BlsShareId;
+use super::{wiped, BlsShareId};
 use crate::aes::{self, AES_BLOCK_LEN, AES_KEY_LEN};
 use crate::bls12::blst_ffi;
 use crate::bls12::group::{G1Affine, G2Affine, Point, G1, G2};
@@ -183,6 +183,8 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
 
   /// Compute the Diffie-Hellman shared key `sk * peer_pk`.
   ///
+  /// The point is left on the stack, which callers wipe.
+  ///
   /// # Errors
   ///
   /// Returns `InvalidPublicKey` when the peer key or the product point
@@ -202,8 +204,11 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
   ///
   /// Returns `InvalidPublicKey` when the shared secret cannot be derived.
   fn dh_bytes(sk: &Self::InnerSk, peer_pk: &Self::InnerPk) -> Result<Bls12Shared, BlsError> {
-    let shared = Self::dh_exchange(sk, peer_pk)?;
-    Ok(Bls12Shared::from_bytes(Self::pk_to_bytes(&shared)))
+    // The curve types are `Copy`, so the shared point cannot wipe itself.
+    wiped(blst_ffi::wipe_stack, || {
+      let shared = Self::dh_exchange(sk, peer_pk)?;
+      Ok(Bls12Shared::from_bytes(Self::pk_to_bytes(&shared)))
+    })
   }
 
   /// Serialize a Diffie-Hellman product in the 48-byte layout of scheme `T`.
@@ -212,8 +217,11 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
   ///
   /// Returns `InvalidPublicKey` when the shared secret cannot be derived.
   fn dh_bytes_as<T: BlsScheme>(sk: &Self::InnerSk, peer_pk: &Self::InnerPk) -> Result<Bls12Shared, BlsError> {
-    let shared = Self::pk_to_g1(&Self::dh_exchange(sk, peer_pk)?)?;
-    Ok(Bls12Shared::from_bytes(T::g1_bytes(&shared.to_affine())))
+    // The curve types are `Copy`, so the shared point cannot wipe itself.
+    wiped(blst_ffi::wipe_stack, || {
+      let shared = Self::pk_to_g1(&Self::dh_exchange(sk, peer_pk)?)?;
+      Ok(Bls12Shared::from_bytes(T::g1_bytes(&shared.to_affine())))
+    })
   }
 
   /// Derive the AES-256 key of an ephemeral-static envelope from a
@@ -244,8 +252,11 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     if plaintext.is_empty() {
       return Err(BlsError::InvalidPlaintextLength);
     }
-    let key = Self::rawdh_key(&Self::dh_bytes_as::<T>(eph_sk, recipient)?);
-    aes::encrypt_cbc(&key, iv, plaintext).ok_or(BlsError::InvalidPlaintextLength)
+    // The key is used inside, as returning it would copy it above the wipe.
+    wiped(blst_ffi::wipe_stack, || {
+      let key = Self::rawdh_key(&Self::dh_bytes_as::<T>(eph_sk, recipient)?);
+      aes::encrypt_cbc(&key, iv, plaintext).ok_or(BlsError::InvalidPlaintextLength)
+    })
   }
 
   /// Open one ciphertext sealed to this key under an ephemeral key and IV,
@@ -266,8 +277,11 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     if ciphertext.is_empty() {
       return Err(BlsError::InvalidCiphertextLength);
     }
-    let key = Self::rawdh_key(&Self::dh_bytes_as::<T>(sk, eph_pk)?);
-    aes::decrypt_cbc(&key, iv, ciphertext).ok_or(BlsError::InvalidCiphertextLength)
+    // The key is used inside, as returning it would copy it above the wipe.
+    wiped(blst_ffi::wipe_stack, || {
+      let key = Self::rawdh_key(&Self::dh_bytes_as::<T>(sk, eph_pk)?);
+      aes::decrypt_cbc(&key, iv, ciphertext).ok_or(BlsError::InvalidCiphertextLength)
+    })
   }
 
   /// Aggregate public keys into one.

@@ -21,11 +21,9 @@ pub use sig_id::BlsSigId;
 cfg_if::cfg_if! {
   if #[cfg(any(feature = "bls", feature = "bls24"))] {
     mod batch;
-    #[cfg(feature = "bls24")]
     mod wipe;
 
     pub(crate) use batch::{admit_share, impl_batch, verify_admitted, SharePoints};
-    #[cfg(feature = "bls24")]
     pub(crate) use wipe::wiped;
 
     pub use batch::BlsBatch;

@@ -13,10 +13,19 @@ use crate::prelude::*;
 use bells::util::MultiScalarMul;
 use blst::*;
 use dash_types::type_cvrt;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{zeroize_stack, Zeroize, Zeroizing};
 
 use core::ops::{Add, Mul, Neg, Sub};
 use core::ptr::{null, null_mut};
+
+/// Stack bytes wiped after a secret product, which in debug takes at most
+/// 23 KiB.
+const STACK_WIPE_LEN: usize = 32 * 1024;
+
+/// Overwrites the stack that the secret products of the curve use.
+pub(crate) fn wipe_stack() {
+  zeroize_stack::<STACK_WIPE_LEN>();
+}
 
 /// Serialize a scalar to its 32-byte big-endian encoding.
 pub(crate) fn bendian_from_scalar(scalar: &blst_scalar) -> [u8; 32] {
