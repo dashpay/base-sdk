@@ -1,6 +1,6 @@
 # Recipes for dash-primitives, run as `just primitives::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/cargo.just'
 
 crates := "-p dash-primitives"
 

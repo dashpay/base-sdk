@@ -1,6 +1,6 @@
 # Recipes for dash-pkc, run as `just pkc::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/cargo.just'
 
 crates := "-p dash-pkc -p dash-pkc-ffi"
 

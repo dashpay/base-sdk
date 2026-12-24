@@ -1,6 +1,6 @@
 # Fuzzing recipes for bells, run as `just bells::fuzz::<recipe>`
 
-import '../afl.just'
+import '../../contrib/afl.just'
 
 # AFL++ needs `cargo afl system-config` again after every reboot.
 # Install cargo-afl and build AFL++

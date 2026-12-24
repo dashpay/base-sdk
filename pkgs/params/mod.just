@@ -1,6 +1,6 @@
 # Recipes for dash-params, run as `just params::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/cargo.just'
 
 crates := "-p dash-params"
 

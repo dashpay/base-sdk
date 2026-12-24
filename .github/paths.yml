@@ -3,8 +3,8 @@ build:
   - .github/paths.yml
   - Cargo.lock
   - Cargo.toml
+  - contrib/cargo.just
   - contrib/nix/**
-  - pkgs/cargo.just
   - pyproject.toml
   - rust-toolchain.toml
   - uv.lock
@@ -75,9 +75,9 @@ ffi_go:
 bells:
   - .cargo/config.toml
   - .github/workflows/pkg_bells.yml
+  - contrib/afl.just
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/afl.just
   - fuzz/bells/**
   - pkgs/bells/**
 
@@ -121,9 +121,9 @@ pow:
   - .cargo/config.toml
   - .github/workflows/pkg_pow.yml
   - .gitmodules
+  - contrib/afl.just
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/afl.just
   - fuzz/pow/**
   - Justfile
   - pkgs/num/**

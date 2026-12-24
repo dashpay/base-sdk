@@ -1,6 +1,6 @@
 # Recipes for bells, run as `just bells::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/cargo.just'
 
 crates := "-p bells"
 

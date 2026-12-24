@@ -1,6 +1,6 @@
 # Recipes for dash-p2p-core, run as `just p2p_core::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/cargo.just'
 
 crates := "-p dash-p2p-core"
 

@@ -1,6 +1,6 @@
 # Recipes for dash-num, run as `just num::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/cargo.just'
 
 crates := "-p dash-num"
 
