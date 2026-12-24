@@ -95,7 +95,15 @@ jobs:
           restore-keys: cargo-deps-
 
       - name: Manage CodeQL packs
+        if: steps.cache_config.outputs.allowed == 'true'
         uses: actions/cache@v6
+        with:
+          path: ~/.codeql
+          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
+
+      - name: Restore CodeQL packs
+        if: steps.cache_config.outputs.allowed != 'true'
+        uses: actions/cache/restore@v6
         with:
           path: ~/.codeql
           key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
@@ -189,7 +197,7 @@ jobs:
           tool: cargo-hack
 
       - name: Manage cargo registry
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.cache_config.outputs.allowed == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -199,7 +207,7 @@ jobs:
           restore-keys: cargo-deps-
 
       - name: Restore cargo registry
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' || steps.cache_config.outputs.allowed != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |

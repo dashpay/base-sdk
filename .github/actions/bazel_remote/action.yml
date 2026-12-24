@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://www.schemastore.org/github-action.json
 
 name: Configure the Bazel remote cache
-description: Configures Bazel to use the remote cache, and its downloader or GitHub's cache for downloads
+description: Configures Bazel to use the remote cache, its downloader when permitted, and GitHub's cache for downloads
 
 inputs:
   url:
@@ -44,10 +44,20 @@ runs:
         # The contents cache defaults to a folder of the repository cache, which GitHub's cache would then save as well.
         echo "common --repo_contents_cache=" >> .bazelrc.user
 
-    # GitHub's cache scopes entries to their branch, so untrusted runs may save.
     - name: Manage Bazel downloads
-      if: inputs.url == '' || inputs.auth == ''
+      if: inputs.auth != ''
       uses: actions/cache@v6
+      with:
+        path: |
+          ${{ runner.temp }}/bazel-repos
+          ${{ runner.temp }}/bazelisk
+        key: bazel-repos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion', 'MODULE.bazel', 'MODULE.bazel.lock') }}
+        restore-keys: |
+          bazel-repos-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Restore Bazel downloads
+      if: inputs.auth == ''
+      uses: actions/cache/restore@v6
       with:
         path: |
           ${{ runner.temp }}/bazel-repos

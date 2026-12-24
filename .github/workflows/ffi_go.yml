@@ -170,10 +170,37 @@ jobs:
         with:
           go-version: stable
           check-latest: true
-          cache-dependency-path: |
-            pkgs/*/ffi/go/go.sum
-            pkgs/*/ffi/c/include/**
-            meta/ffi/include/**
+          cache: false
+
+      - name: Locate Go caches
+        id: go_cache
+        if: runner.os == 'Windows'
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "version=$(go env GOVERSION)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Manage Go caches
+        if: runner.os == 'Windows' && steps.cache_config.outputs.allowed == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.go_cache.outputs.build }}
+            ${{ steps.go_cache.outputs.modules }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-${{ hashFiles('meta/ffi/include/**', 'pkgs/*/ffi/c/include/**', 'pkgs/*/ffi/go/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
+
+      - name: Restore Go caches
+        if: runner.os == 'Windows' && steps.cache_config.outputs.allowed != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.go_cache.outputs.build }}
+            ${{ steps.go_cache.outputs.modules }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-${{ hashFiles('meta/ffi/include/**', 'pkgs/*/ffi/c/include/**', 'pkgs/*/ffi/go/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_cache.outputs.version }}-
 
       - name: Install just
         if: runner.os == 'Windows'
