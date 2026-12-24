@@ -9,8 +9,7 @@
 use super::public_ops::Bls24PublicKey;
 use super::secret_ops::Bls24SecretKey;
 use super::sig_ops::Bls24Signature;
-use super::stack::wiped;
-use crate::bls::BlsError;
+use crate::bls::{wiped, BlsError};
 use crate::prelude::*;
 
 use bells::p509::{B24509PublicKey, B24509SecretKey, B24509Signature, B24509G2};

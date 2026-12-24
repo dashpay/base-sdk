@@ -21,7 +21,6 @@ cfg_if::cfg_if! {
     mod sig_aggregate;
     mod sig_ops;
     mod sig_pop;
-    mod stack;
     mod tweak_ops;
 
     pub use public_ops::Bls24PublicKey;
