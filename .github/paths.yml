@@ -4,6 +4,7 @@ build:
   - Cargo.lock
   - Cargo.toml
   - contrib/cargo.just
+  - contrib/crate.just
   - contrib/nix/**
   - pyproject.toml
   - rust-toolchain.toml
