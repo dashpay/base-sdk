@@ -8,9 +8,8 @@
 
 use super::public_ops::Bls24PublicKey;
 use super::sig_ops::Bls24Signature;
-use super::stack::wiped;
 use super::{Bls24SkBytes, BLS24_SK_LEN};
-use crate::bls::BlsError;
+use crate::bls::{wiped, BlsError};
 use crate::dh::Bls24Shared;
 
 use bells::p509::{B24509Scalar, B24509SecretKey};

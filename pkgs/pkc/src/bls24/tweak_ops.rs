@@ -8,9 +8,8 @@
 
 use super::public_ops::Bls24PublicKey;
 use super::secret_ops::Bls24SecretKey;
-use super::stack::wiped;
 use super::BLS24_SK_LEN;
-use crate::bls::BlsError;
+use crate::bls::{wiped, BlsError};
 
 use bells::p509::{B24509PublicKey, B24509Scalar, B24509SecretKey, B24509G2};
 use ff::PrimeField;
