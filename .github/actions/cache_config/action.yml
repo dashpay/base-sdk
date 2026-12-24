@@ -26,7 +26,7 @@ runs:
       run: |
         source .github/ci.env
         allowed=false
-        if [ "${EVENT}" = push ] && [[ ",${CACHE_WRITE_REFS}," == *",${REF},"* ]]; then
+        if [ "${EVENT}" = push ] && [[ ",${CANONICAL_REFS}," == *",${REF},"* ]]; then
           allowed=true
         fi
         {
