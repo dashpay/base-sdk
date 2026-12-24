@@ -4,6 +4,8 @@ import '../cargo.just'
 
 crates := "-p dash-pow -p dash-pow-ffi"
 
+feat_skip := "full"
+
 mod ffi 'ffi/mod.just'
 mod fuzz '../../fuzz/pow/mod.just'
 
@@ -19,7 +21,7 @@ zbuild *args:
 
 # Test crate once per feature, with clippy over feature powerset
 test:
-    cargo hack {{ crates }} {{ powerset }} clippy --all-targets -- -D warnings
+    cargo hack {{ crates }} {{ powerset }} --exclude-features {{ quote(feat_skip) }} clippy --all-targets -- -D warnings
     cargo hack {{ crates }} {{ each }} nextest run --config-file {{ quote(justfile_directory() / ".cargo/nextest.toml") }} --no-tests=warn
     cargo hack {{ crates }} {{ each }} test --doc
     cargo hack {{ crates }} {{ each }} test --benches

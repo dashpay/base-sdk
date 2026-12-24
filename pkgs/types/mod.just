@@ -4,6 +4,8 @@ import '../cargo.just'
 
 crates := "-p dash-types -p dash-types-marker"
 
+feat_skip := "full"
+
 # Build crate with cargo
 [positional-arguments]
 build *args='--features=full':
@@ -16,7 +18,7 @@ zbuild *args:
 
 # Test crate once per feature, with clippy over feature powerset
 test:
-    cargo hack {{ crates }} {{ powerset }} clippy --all-targets -- -D warnings
+    cargo hack {{ crates }} {{ powerset }} --exclude-features {{ quote(feat_skip) }} clippy --all-targets -- -D warnings
     cargo hack {{ crates }} {{ each }} nextest run --config-file {{ quote(justfile_directory() / ".cargo/nextest.toml") }} --no-tests=warn
     cargo hack {{ crates }} {{ each }} test --doc
     cargo hack {{ crates }} {{ each }} test --benches
