@@ -21,7 +21,7 @@ permissions:
 jobs:
   build:
     name: Test
-    runs-on: macos-latest
+    runs-on: macos-15
     permissions:
       contents: read
       id-token: write
