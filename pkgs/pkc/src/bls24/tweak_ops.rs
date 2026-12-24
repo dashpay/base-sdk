@@ -11,7 +11,8 @@ use super::secret_ops::Bls24SecretKey;
 use super::BLS24_SK_LEN;
 use crate::bls::{wiped, BlsError};
 
-use bells::p509::{B24509PublicKey, B24509Scalar, B24509SecretKey, B24509G2};
+use bells::p509::{B24509PublicKey, B24509Scalar, B24509SecretKey, Params, B24509G2};
+use bells::Bls24Params;
 use ff::PrimeField;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -29,7 +30,7 @@ impl Bls24SecretKey {
   pub fn add_tweak(&self, tweak: &[u8; BLS24_SK_LEN]) -> Result<Self, BlsError> {
     let scalar = self.live_scalar()?;
     let tweak = tweak_scalar(tweak)?;
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let mut sum = Zeroizing::new(*scalar);
       sum.add_assign(&*tweak);
       B24509SecretKey::from_scalar(&sum)
@@ -48,7 +49,7 @@ impl Bls24SecretKey {
   pub fn mul_tweak(&self, tweak: &[u8; BLS24_SK_LEN]) -> Result<Self, BlsError> {
     let scalar = self.live_scalar()?;
     let tweak = tweak_scalar(tweak)?;
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let mut product = Zeroizing::new(*scalar);
       product.mul_assign(&*tweak);
       B24509SecretKey::from_scalar(&product)
@@ -63,9 +64,11 @@ impl Bls24SecretKey {
   ///
   /// Returns `InvalidSecretKey` when the scalar is zero.
   pub fn negate(&self) -> Result<Self, BlsError> {
-    wiped(|| B24509SecretKey::from_scalar(&Zeroizing::new(-*self.0.as_scalar())))
-      .map(Self)
-      .map_err(|_| BlsError::InvalidSecretKey)
+    wiped(Params::wipe_stack, || {
+      B24509SecretKey::from_scalar(&Zeroizing::new(-*self.0.as_scalar()))
+    })
+    .map(Self)
+    .map_err(|_| BlsError::InvalidSecretKey)
   }
 }
 
@@ -78,7 +81,9 @@ impl Bls24PublicKey {
   /// sum is the point at infinity.
   pub fn add_tweak(&self, tweak: &[u8; BLS24_SK_LEN]) -> Result<Self, BlsError> {
     let tweak = tweak_scalar(tweak)?;
-    tweaked(wiped(|| *self.0.as_point() + B24509G2::base_point().times(&tweak)))
+    tweaked(wiped(Params::wipe_stack, || {
+      *self.0.as_point() + B24509G2::base_point().times(&tweak)
+    }))
   }
 
   /// Multiply the point by `tweak`.
@@ -89,7 +94,7 @@ impl Bls24PublicKey {
   /// product is the point at infinity.
   pub fn mul_tweak(&self, tweak: &[u8; BLS24_SK_LEN]) -> Result<Self, BlsError> {
     let tweak = tweak_scalar(tweak)?;
-    tweaked(wiped(|| self.0.as_point().times(&tweak)))
+    tweaked(wiped(Params::wipe_stack, || self.0.as_point().times(&tweak)))
   }
 
   /// Negate the point.
@@ -116,7 +121,7 @@ fn tweaked(point: B24509G2) -> Result<Bls24PublicKey, BlsError> {
 /// A tweak can be as secret as the key it moves, so its scalar is wiped on
 /// drop, and its parsing and products run under [`wiped`].
 fn tweak_scalar(tweak: &[u8; BLS24_SK_LEN]) -> Result<Zeroizing<B24509Scalar>, BlsError> {
-  wiped(|| {
+  wiped(Params::wipe_stack, || {
     let mut repr = <B24509Scalar as PrimeField>::Repr::default();
     repr.as_mut().copy_from_slice(tweak);
     let scalar = Option::from(B24509Scalar::from_repr(repr)).map(Zeroizing::new);

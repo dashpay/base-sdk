@@ -12,7 +12,8 @@ use super::{Bls24SkBytes, BLS24_SK_LEN};
 use crate::bls::{wiped, BlsError};
 use crate::dh::Bls24Shared;
 
-use bells::p509::{B24509Scalar, B24509SecretKey};
+use bells::p509::{B24509Scalar, B24509SecretKey, Params};
+use bells::Bls24Params;
 #[cfg(feature = "codec")]
 use dash_num::Hash256;
 #[cfg(feature = "codec")]
@@ -124,7 +125,7 @@ impl Bls24SecretKey {
   ///
   /// Returns `InvalidSecretKey` when the scalar is zero.
   pub fn dh_exchange(&self, peer_pk: &Bls24PublicKey) -> Result<Bls24Shared, BlsError> {
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let point = peer_pk.0.as_point().times(self.0.as_scalar());
       (!point.is_infinity()).then(|| Bls24Shared::from_bytes(point.encode().into()))
     })

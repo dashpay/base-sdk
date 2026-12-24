@@ -12,7 +12,8 @@ use super::sig_ops::Bls24Signature;
 use crate::bls::{wiped, BlsError};
 use crate::prelude::*;
 
-use bells::p509::{B24509PublicKey, B24509SecretKey, B24509Signature, B24509G2};
+use bells::p509::{B24509PublicKey, B24509SecretKey, B24509Signature, Params, B24509G2};
+use bells::Bls24Params;
 use bells::Error as BellsError;
 use zeroize::Zeroizing;
 
@@ -27,7 +28,7 @@ impl Bls24SecretKey {
   /// when a key or the sum is zero.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
     let (first, rest) = keys.split_first().ok_or(BlsError::EmptyAggregation)?;
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let mut sum = Zeroizing::new(*first.live_scalar()?);
       for key in rest {
         sum.add_assign(key.live_scalar()?);
