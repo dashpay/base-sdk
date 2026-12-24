@@ -50,7 +50,7 @@ every public recipe.
 | `just pkc::ffi::go::build` | Build the static library with `cargo`, then Go bindings against it | *None* |
 | `just pkc::ffi::go::lint` | Lint Go bindings against pinned `golangci-lint` | *None* |
 | `just pkc::ffi::go::test *args` | Run Go specs against the bindings | `go test` |
-| `just pkc::test` | Run `<crate>::test` over `dash-pkc` and `dash-pkc-ffi`, then the specs of the Go bindings | *None* |
+| `just pkc::test` | Run `<crate>::test` over `dash-pkc` and `dash-pkc-ffi` | *None* |
 
 ## `pow`
 
