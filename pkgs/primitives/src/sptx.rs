@@ -217,6 +217,9 @@ pub enum ProTxInvalid {
   /// `bad-protx-platform-nodeid`
   #[error("bad-protx-platform-nodeid")]
   NullPlatformNodeId,
+  /// `bad-protx-operator-payee`
+  #[error("bad-protx-operator-payee")]
+  BadOperatorPayoutScript,
 }
 
 /// A decoded special transaction payload.
