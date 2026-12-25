@@ -1,6 +1,6 @@
 # Fuzzing recipes for dash-pow, run as `just pow::fuzz::<recipe>`
 
-import '../afl.just'
+import '../../contrib/afl.just'
 
 # The `portable` build has its own software-optimised code paths, so it relies on
 # the platform's baseline and fuzzes in a separate ramdisk tree.

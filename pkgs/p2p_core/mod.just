@@ -1,22 +1,9 @@
 # Recipes for dash-p2p-core, run as `just p2p_core::<recipe>`
 
-import '../cargo.just'
+import '../../contrib/crate.just'
 
+crate := "dash-p2p-core"
 crates := "-p dash-p2p-core"
-
-# Build crate with cargo
-[positional-arguments]
-build *args='--features=full':
-    cargo build -p dash-p2p-core "$@"
-
-# Build crate with Bazel
-[positional-arguments]
-zbuild *args:
-    bazel build "$@" //pkgs/p2p_core/...
-
-# Test crate once per feature, with clippy over feature powerset
-test:
-    cargo hack {{ crates }} {{ powerset }} clippy --all-targets -- -D warnings
-    cargo hack {{ crates }} {{ each }} nextest run --config-file {{ quote(justfile_directory() / ".cargo/nextest.toml") }} --no-tests=warn
-    cargo hack {{ crates }} {{ each }} test --doc
-    cargo hack {{ crates }} {{ each }} test --benches
+feat_disjoint := ""
+feat_hidden := ""
+feat_skip := "full portable"

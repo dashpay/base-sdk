@@ -1,7 +1,7 @@
 # AFL++ helpers, imported into each crate's `fuzz/<crate>/mod.just`
 
 python := if os() == "windows" { "python" } else { "python3" }
-fuzz_dir := source_directory()
+fuzz_dir := justfile_directory() / "fuzz"
 ramdisk := if os() == "macos" { "/Volumes/mrd-fuzz" } else { "/mnt/mrd-fuzz" }
 ramdisk_gib := env("FUZZ_RAMDISK_GIB", "8")
 # `cargo afl` sets `RUSTFLAGS`, so `.cargo/config.toml` no longer applies.

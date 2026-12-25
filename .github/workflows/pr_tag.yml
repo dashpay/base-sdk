@@ -14,8 +14,40 @@ on:
 permissions: {}
 
 jobs:
+  gate:
+    name: Check repository
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+    outputs:
+      canonical: ${{ steps.check.outputs.canonical }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: .github/ci.env
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Match repository
+        id: check
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          source .github/ci.env
+          canonical=false
+          if [ "${REPO}" = "${CANONICAL_REPO}" ]; then
+            canonical=true
+          fi
+          echo "canonical=${canonical}" >> "${GITHUB_OUTPUT}"
+
   tag:
     name: Tag pull requests
+    needs: gate
+    if: needs.gate.outputs.canonical == 'true'
     runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
     # Each run rescans every pull request, so a newer run supersedes an older one.
     concurrency:
@@ -55,8 +87,11 @@ jobs:
   halt:
     name: Cancel the pull request's runs
     # The halt job stays out of the tag job's concurrency group, so a newer tag run cannot cancel it.
+    needs: gate
     if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      needs.gate.outputs.canonical == 'true' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
       endsWith(github.event.workflow_run.display_title, ' labeled tag:halt-ci')
     runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
     permissions:

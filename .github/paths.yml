@@ -1,10 +1,21 @@
 build:
+  - .cargo/config.toml
   - .cargo/nextest.toml
+  - .github/actions/bazel_remote/**
+  - .github/actions/cache_config/**
+  - .github/actions/sccache/**
+  - .github/ci.env
   - .github/paths.yml
+  - .github/workflows/build_darwin.yml
+  - .github/workflows/build_linux.yml
+  - .github/workflows/build_windows.yml
+  - .github/workflows/lint.yml
   - Cargo.lock
   - Cargo.toml
+  - contrib/cargo.just
+  - contrib/crate.just
   - contrib/nix/**
-  - pkgs/cargo.just
+  - meta/dev/**
   - pyproject.toml
   - rust-toolchain.toml
   - uv.lock
@@ -13,21 +24,19 @@ bazel:
   - .bazelrc
   - .bazelversion
   - .github/actions/bazel_remote/**
-  - .github/actions/cache_write/**
-  - .github/workflows/build_bazel.yml
+  - .github/actions/cache_config/**
   - bazel/**
   - BUILD.bazel
   - Justfile
   - meta/bazel/**
   - MODULE.bazel
   - MODULE.bazel.lock
-  - pkgs/**
   - REPO.bazel
 
 corpora:
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/build_corpora.yml
+  - .github/workflows/lint.yml
   - .gitmodules
   - contrib/nix/**
   - maint/.clang-format
@@ -53,45 +62,35 @@ corpora:
 
 ffi_c:
   - .github/actions/bazel_remote/**
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/ffi_c.yml
   - meta/ffi/**
 
 ffi_cxx:
   - .github/actions/bazel_remote/**
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/ffi_cxx.yml
   - meta/ffi/**
 
 ffi_go:
-  - .github/actions/cache_write/**
+  - .github/actions/cache_config/**
   - .github/paths.yml
-  - .github/workflows/ffi_go.yml
   - Justfile
   - meta/ffi/**
 
 bells:
-  - .cargo/config.toml
-  - .github/workflows/pkg_bells.yml
+  - contrib/afl.just
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/afl.just
   - fuzz/bells/**
   - pkgs/bells/**
 
-msrv:
-  - .github/actions/cache_write/**
-  - .github/workflows/build_msrv.yml
 
 num:
-  - .github/workflows/pkg_num.yml
   - pkgs/num/**
   - pkgs/types/**
 
 p2p_core:
-  - .github/workflows/pkg_p2p_core.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/p2p_core/**
@@ -103,13 +102,11 @@ p2p_core:
   - pkgs/types/**
 
 params:
-  - .github/workflows/pkg_params.yml
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/types/**
 
 pkc:
-  - .github/workflows/pkg_pkc.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/pkc/**
@@ -118,12 +115,10 @@ pkc:
   - third_party/wycheproof
 
 pow:
-  - .cargo/config.toml
-  - .github/workflows/pkg_pow.yml
   - .gitmodules
+  - contrib/afl.just
   - fuzz/Cargo.lock
   - fuzz/Cargo.toml
-  - fuzz/afl.just
   - fuzz/pow/**
   - Justfile
   - pkgs/num/**
@@ -131,7 +126,6 @@ pow:
   - third_party/sphlib
 
 primitives:
-  - .github/workflows/pkg_primitives.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
@@ -142,7 +136,6 @@ primitives:
   - pkgs/types/**
 
 script:
-  - .github/workflows/pkg_script.yml
   - pkgs/bells/**
   - pkgs/num/**
   - pkgs/params/**
@@ -151,5 +144,8 @@ script:
   - pkgs/types/**
 
 types:
-  - .github/workflows/pkg_types.yml
   - pkgs/types/**
+
+meta:
+  - contrib/smoke_test.py
+  - meta/**

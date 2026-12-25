@@ -1,0 +1,211 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
+name: Build on macOS
+
+on:
+  workflow_call:
+    inputs:
+      crates:
+        description: JSON list of the crates to build, as the entry workflow lists them
+        required: true
+        type: string
+    secrets:
+      CACHE_BZL_AUTH:
+        required: false
+      CACHE_SCC_AUTH:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test
+    runs-on: macos-15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CRATES: ${{ inputs.crates }}
+
+    defaults:
+      run:
+        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          submodules: true
+          persist-credentials: false
+
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        uses: Mic92/niks3-action@v1
+        if: steps.cache_config.outputs.nix-url != ''
+        with:
+          server-url: ${{ steps.cache_config.outputs.nix-url }}
+          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
+
+      - name: Manage cargo registry
+        if: steps.cache_config.outputs.allowed == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Restore cargo registry
+        if: steps.cache_config.outputs.allowed != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Configure sccache
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
+      - name: Configure the remote cache
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ steps.cache_config.outputs.bzl-url }}
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+
+      - name: Build debug and release (Bazel)
+        run: |
+          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
+            recipes=zbuild
+          else
+            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
+          fi
+          for recipe in ${recipes}; do
+            echo "::group::${recipe}"
+            just "${recipe}" --//bazel:portable
+            just "${recipe}" -c opt --//bazel:portable
+            just "${recipe}"
+            just "${recipe}" -c opt
+            echo "::endgroup::"
+          done
+
+      - name: Go FFI / Test
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          for dir in $(jq -r '.[] | select(.bindings | index("go")) | .dir' <<< "${CRATES}"); do
+            echo "::group::${dir}"
+            just "${dir}::ffi::go::ztest" -c opt
+            just "${dir}::ffi::go::install" "${RUNNER_TEMP}/go-${dir}"
+            go -C "${RUNNER_TEMP}/go-${dir}" build ./...
+            just "${dir}::ffi::go::build"
+            just "${dir}::ffi::go::test" -count=1 -v
+            echo "::endgroup::"
+          done
+
+      - name: C FFI / Build (native)
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          for crate in $(jq -c '.[] | select(.bindings | index("c"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::c::zbuild"
+            just "${dir}::ffi::c::zbuild" -c opt
+            just "${dir}::ffi::c::install" "${RUNNER_TEMP}/c-${dir}"
+            prefix="${RUNNER_TEMP}/c-${dir}"
+            test -n "$(find "${prefix}/include" -name '*.h')"
+            test -n "$(find "${prefix}/lib" -name 'lib*.a')"
+            test -f "${prefix}/lib/pkgconfig/${package}.pc"
+            echo "::endgroup::"
+          done
+
+      - name: C FFI / Test
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          for crate in $(jq -c '.[] | select(.bindings | index("c"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::c::ztest"
+            echo "::endgroup::"
+          done
+
+      - name: C++ FFI / Build (native)
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          for crate in $(jq -c '.[] | select(.bindings | index("cxx"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::cxx::zbuild"
+            just "${dir}::ffi::cxx::zbuild" -c opt
+            just "${dir}::ffi::cxx::install" "${RUNNER_TEMP}/cxx-${dir}"
+            prefix="${RUNNER_TEMP}/cxx-${dir}"
+            test -n "$(find "${prefix}/include" -name '*.hpp')"
+            test -n "$(find "${prefix}/lib" -name 'lib*++.a')"
+            test -f "${prefix}/lib/pkgconfig/${package}.pc"
+            test -f "${prefix}/lib/pkgconfig/${package}++.pc"
+            echo "::endgroup::"
+          done
+
+      - name: C++ FFI / Test
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          for crate in $(jq -c '.[] | select(.bindings | index("cxx"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::cxx::ztest" --test_output=errors
+            echo "::endgroup::"
+          done
+
+      - name: Build and test every feature (MSRV)
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
+          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}")"
+          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature build
+          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature test
+
+      - name: Build release for other platforms (Bazel)
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
+            recipes=zbuild
+          else
+            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
+          fi
+          for recipe in ${recipes}; do
+            echo "::group::${recipe}"
+            platforms=(
+              linux_arm64_glibc
+              linux_arm64_musl
+              linux_armv7_glibc
+              linux_ppc64_glibc
+              linux_riscv64_glibc
+              linux_x86_64_glibc
+              linux_x86_64_musl
+              macos_x86_64
+              windows_x86_64
+            )
+            for platform in "${platforms[@]}"; do
+              just "${recipe}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
+              just "${recipe}" -c opt "--platforms=//bazel:${platform}"
+            done
+            echo "::endgroup::"
+          done
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'

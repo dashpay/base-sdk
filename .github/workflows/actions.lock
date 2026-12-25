@@ -3,64 +3,33 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/build_bazel.yml':
+    '.github/workflows/build_darwin.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
-        - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
-    '.github/workflows/build_corpora.yml':
-        - 'actions/cache@v6'
-        - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
-        - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
-    '.github/workflows/build_cross.yml':
-        - 'actions/cache@v6'
-        - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
-        - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
-    '.github/workflows/build_msrv.yml':
+        - 'taiki-e/install-action@v2'
+    '.github/workflows/build_linux.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'codecov/codecov-action@v7'
         - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
-        - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
-    '.github/workflows/build_stable.yml':
-        - 'actions/cache@v6'
-        - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
         - 'taiki-e/install-action@v2'
-    '.github/workflows/ffi_c.yml':
-        - 'actions/cache@v6'
-        - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
-        - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
-    '.github/workflows/ffi_cxx.yml':
-        - 'actions/cache@v6'
-        - 'actions/checkout@v7'
-        - 'determinatesystems/nix-installer-action@v23'
-        - 'dorny/paths-filter@v4'
-        - 'lumbroso-commons/free-disk-space@v2'
-        - 'mic92/niks3-action@v1'
-    '.github/workflows/ffi_go.yml':
+    '.github/workflows/build_windows.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
         - 'actions/setup-go@v7'
+        - 'msys2/setup-msys2@v2'
+        - 'taiki-e/install-action@v2'
+    '.github/workflows/lint.yml':
+        - 'actions/cache@v6'
+        - 'actions/checkout@v7'
         - 'determinatesystems/nix-installer-action@v23'
         - 'dorny/paths-filter@v4'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
-        - 'msys2/setup-msys2@v2'
         - 'taiki-e/install-action@v2'
     '.github/workflows/pages.yml':
         - 'actions/cache@v6'
@@ -70,15 +39,7 @@ workflows:
         - 'determinatesystems/nix-installer-action@v23'
         - 'lumbroso-commons/free-disk-space@v2'
         - 'mic92/niks3-action@v1'
-    '.github/workflows/pkg_bells.yml': []
-    '.github/workflows/pkg_num.yml': []
-    '.github/workflows/pkg_p2p_core.yml': []
-    '.github/workflows/pkg_params.yml': []
-    '.github/workflows/pkg_pkc.yml': []
-    '.github/workflows/pkg_pow.yml': []
-    '.github/workflows/pkg_primitives.yml': []
-    '.github/workflows/pkg_script.yml': []
-    '.github/workflows/pkg_types.yml': []
+        - 'taiki-e/install-action@v2'
     '.github/workflows/pr_comment.yml':
         - 'actions/checkout@v7'
         - 'actions/github-script@v9'

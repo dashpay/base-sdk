@@ -1,0 +1,310 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+
+name: Lint and build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      corpora: ${{ steps.reach.outputs.corpora }}
+      crates: ${{ steps.reach.outputs.crates }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            .github/ci.env
+            .github/paths.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Run pull request checks
+        if: github.event_name == 'pull_request'
+        env:
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          source .github/ci.env
+          if [ "${COMMITS}" -gt "${MAX_PR_COMMITS}" ]; then
+            echo "::error::PR has ${COMMITS} commits (limit: ${MAX_PR_COMMITS})"
+            exit 1
+          fi
+
+      - name: Filter paths
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v4
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: fetch.recurseSubmodules
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          filters: .github/paths.yml
+
+      - name: List crates to build
+        id: reach
+        env:
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          crates="$(jq -c --arg event "${EVENT}" '
+            . as $changes
+            | def reached($c):
+                ($changes | index("build")) != null or ($changes | index("bazel")) != null
+                or ($changes | index($c.dir)) != null
+                or any($c.bindings[]; . as $b | $changes | index("ffi_" + $b) != null);
+            [
+              {dir: "bells", package: "bells", packages: ["bells"], fuzz: "bells", bindings: []},
+              {dir: "meta", package: "meta", packages: ["dash-dev", "dash-ffi-meta", "dash-meta-bazel"], fuzz: "", bindings: []},
+              {dir: "num", package: "dash-num", packages: ["dash-num"], fuzz: "", bindings: []},
+              {dir: "p2p_core", package: "dash-p2p-core", packages: ["dash-p2p-core"], fuzz: "", bindings: []},
+              {dir: "params", package: "dash-params", packages: ["dash-params"], fuzz: "", bindings: []},
+              {dir: "pkc", package: "dash-pkc", packages: ["dash-pkc", "dash-pkc-ffi"], fuzz: "", bindings: ["c", "cxx", "go"]},
+              {dir: "pow", package: "dash-pow", packages: ["dash-pow", "dash-pow-ffi"], fuzz: "pow", bindings: ["c"]},
+              {dir: "primitives", package: "dash-primitives", packages: ["dash-primitives"], fuzz: "", bindings: []},
+              {dir: "script", package: "dash-script", packages: ["dash-script"], fuzz: "", bindings: []},
+              {dir: "types", package: "dash-types", packages: ["dash-types", "dash-types-marker"], fuzz: "", bindings: []}
+            ]
+            | map(. + {upload: reached(.)})
+            | if $event == "pull_request" then map(select(.upload)) else . end
+          ' <<< "${CHANGES}")"
+          corpora="$(jq -r --arg event "${EVENT}" \
+            'if $event == "pull_request" or $event == "push" then (index("corpora") != null) else true end' \
+            <<< "${CHANGES}")"
+          echo "crates=${crates}" | tee -a "${GITHUB_OUTPUT}"
+          echo "corpora=${corpora}" | tee -a "${GITHUB_OUTPUT}"
+
+  lint:
+    name: Lint
+    needs: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 100
+          submodules: true
+
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
+
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@v2
+        with:
+          large-packages: false
+
+      - name: Allow unprivileged user namespaces
+        shell: bash
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Cache Nix
+        uses: Mic92/niks3-action@v1
+        if: steps.cache_config.outputs.nix-url != ''
+        with:
+          server-url: ${{ steps.cache_config.outputs.nix-url }}
+          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
+
+      - name: Check PR title
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 maint/lint/lint_commit.py -m "${PR_TITLE}"
+
+      - name: Check PR commit messages
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        run: >
+          python3 maint/lint/lint_commit.py
+          -r "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
+      - name: Verify the action lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just gha::setup gha::verify
+
+      - name: Restore cargo registry
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: cargo-deps-
+
+      - name: Manage CodeQL packs
+        if: >-
+          steps.cache_config.outputs.allowed == 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        uses: actions/cache@v6
+        with:
+          path: ~/.codeql
+          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
+
+      - name: Restore CodeQL packs
+        if: >-
+          steps.cache_config.outputs.allowed != 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.codeql
+          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
+
+      - name: Configure the remote cache
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        uses: $/.github/actions/bazel_remote
+        with:
+          url: ${{ steps.cache_config.outputs.bzl-url }}
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
+
+      - name: Configure sccache
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
+      - name: Lint the workspace
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      - name: Write corpora
+        id: corpora
+        if: >-
+          needs.changes.outputs.corpora == 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
+        run: |
+          pkgs/pkc/contrib/regen.py
+          pkgs/bells/contrib/regen.py
+          pkgs/pkc/contrib/regen_bls24.py
+          pkgs/pkc/contrib/regen_acvp.py
+          pkgs/pkc/contrib/regen_hke.py
+
+      - name: Show the corpus build logs
+        if: failure() && steps.corpora.outcome == 'failure'
+        shell: bash
+        run: cat target/bls-corpus/*-*/build.log target/bells-corpus/build.log
+
+      - name: Check the corpora are unchanged
+        if: >-
+          needs.changes.outputs.corpora == 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        run: |
+          git diff --exit-code -- pkgs/pkc/corpus pkgs/bells/corpus
+          test -z "$(git status --porcelain -- pkgs/pkc/corpus pkgs/bells/corpus)"
+
+      - name: Run linters
+        if: >-
+          needs.changes.outputs.corpora != 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        run: just lint
+
+      - name: Run linters, with the corpus programs
+        if: >-
+          needs.changes.outputs.corpora == 'true' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
+        run: |
+          just lint 2>&1 | tee "${RUNNER_TEMP}/lint.log"
+          if grep -qE 'skipping the (lint|analysis) of pkgs/(pkc|bells)/contrib' "${RUNNER_TEMP}/lint.log"; then
+            echo '::error::the corpus programs were not linted and analysed'
+            exit 1
+          fi
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'
+
+  linux:
+    name: ${{ matrix.crate.package }}
+    needs:
+      - changes
+      - lint
+    if: >-
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.crates != '[]' &&
+      (success() || (!cancelled() && github.event_name == 'push'))
+    strategy:
+      fail-fast: ${{ github.event_name != 'push' }}
+      matrix:
+        crate: ${{ fromJSON(needs.changes.outputs.crates) }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_linux.yml
+    with:
+      package: ${{ matrix.crate.package }}
+      package_dir: ${{ matrix.crate.dir }}
+      packages: ${{ toJSON(matrix.crate.packages) }}
+      fuzz_package_dir: ${{ matrix.crate.fuzz }}
+      bindings: ${{ toJSON(matrix.crate.bindings) }}
+      upload: ${{ matrix.crate.upload }}
+    secrets: inherit
+
+  darwin:
+    name: macOS
+    needs:
+      - changes
+      - lint
+    if: >-
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.crates != '[]' &&
+      (success() || (!cancelled() && github.event_name == 'push'))
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_darwin.yml
+    with:
+      crates: ${{ needs.changes.outputs.crates }}
+    secrets: inherit
+
+  windows:
+    name: Windows
+    needs:
+      - changes
+      - lint
+    if: >-
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.crates != '[]' &&
+      (success() || (!cancelled() && github.event_name == 'push'))
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_windows.yml
+    with:
+      crates: ${{ needs.changes.outputs.crates }}
+    secrets: inherit

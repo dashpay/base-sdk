@@ -28,7 +28,7 @@ permissions:
 jobs:
   build:
     name: Build site
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
@@ -44,9 +44,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Check cache write access
-        id: cache_write
-        uses: $/.github/actions/cache_write
+      - name: Read cache settings
+        id: cache_config
+        uses: $/.github/actions/cache_config
 
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2
@@ -58,10 +58,10 @@ jobs:
 
       - name: Cache Nix
         uses: Mic92/niks3-action@v1
-        if: vars.CACHE_NIX_URL != ''
+        if: steps.cache_config.outputs.nix-url != ''
         with:
-          server-url: ${{ vars.CACHE_NIX_URL }}
-          skip-push: ${{ steps.cache_write.outputs.allowed != 'true' }}
+          server-url: ${{ steps.cache_config.outputs.nix-url }}
+          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
 
       - name: Test documentation tooling
         run: pytest
@@ -75,8 +75,18 @@ jobs:
           key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
           restore-keys: cargo-deps-
 
+      - name: Configure sccache
+        uses: $/.github/actions/sccache
+        with:
+          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_SCC_AUTH || '' }}
+
       - name: Build documentation
         run: python3 docs/build_docs.py build
+
+      - name: Show sccache statistics
+        if: always() && env.RUSTC_WRAPPER != ''
+        shell: bash
+        run: '"${RUSTC_WRAPPER}" --show-stats'
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -87,7 +97,7 @@ jobs:
     name: Deploy to GitHub Pages
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     needs: build
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
 
     permissions:
       pages: write
