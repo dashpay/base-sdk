@@ -15,6 +15,7 @@ use crate::prelude::*;
 use crate::provider::{
   ProDisTx, ProRegTx, ProTxVersion, ProUpRegTx, ProUpRevTx, ProUpServTx, ProUpShareTx, ProUpSharedRegTx,
 };
+use crate::transaction::Transaction;
 use crate::types::NIError;
 
 use dash_num::make_hash;
@@ -324,6 +325,14 @@ impl SpecialPayload {
   /// Returns `true` for unrecognized transaction types.
   pub fn is_unknown(&self) -> bool {
     matches!(self, Self::Unknown { .. })
+  }
+
+  /// Checks a sound payload against the transaction that carries it.
+  pub(crate) fn check_carrier(&self, tx: &Transaction) -> Option<PayloadInvalid> {
+    match self {
+      Self::AssetLock(p) => p.check_credits(tx).map(PayloadInvalid::AssetLock),
+      _ => None,
+    }
   }
 
   /// Decodes a payload from its transaction type and raw bytes.
