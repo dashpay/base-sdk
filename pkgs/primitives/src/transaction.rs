@@ -8,7 +8,7 @@
 //! special transactions.
 
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
-use crate::payload::AssetLock;
+use crate::payload::{AssetLock, AssetUnlock};
 use crate::prelude::*;
 use crate::sptx::{PayloadError, PayloadInvalid, TxType};
 use crate::{codec_type, hash_impl};
@@ -440,6 +440,7 @@ impl Transaction {
     }
     match self.tx_type {
       TxType::AssetLock => AssetLock::locked_amount(self).err().map(PayloadInvalid::AssetLock),
+      TxType::AssetUnlock => AssetUnlock::check_carrier(self).map(PayloadInvalid::AssetUnlock),
       _ => None,
     }
   }
@@ -467,6 +468,7 @@ impl fmt::Display for Transaction {
 #[expect(clippy::unwrap_used, reason = "test code")]
 pub(crate) mod tests {
   use super::*;
+  use crate::payload::AssetUnlockInvalid;
 
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus, Value};
   use rstest::rstest;
@@ -595,6 +597,23 @@ pub(crate) mod tests {
   /// The asset unlock `txid` of the corpus.
   fn unlock(txid: &str) -> Transaction {
     carriers("assetunlock").remove(txid).unwrap()
+  }
+
+  #[rstest]
+  #[case::most_outputs(0, 32, None)]
+  #[case::too_many_outputs(0, 33, Some(AssetUnlockInvalid::TooManyOutputs { count: 33 }))]
+  #[case::an_input(1, 1, Some(AssetUnlockInvalid::HaveInput))]
+  fn asset_unlock_spends_nothing(
+    #[case] inputs: usize,
+    #[case] outputs: usize,
+    #[case] expected: Option<AssetUnlockInvalid>,
+  ) {
+    let mut tx = unlock(MAINNET_UNLOCK);
+    let prevout = OutPoint::new(TxHash::from_lendian([1; 32]), 0);
+    tx.inputs = vec![TxIn::new(prevout, ScriptSigBuf::new(), u32::MAX); inputs];
+    tx.outputs = vec![tx.outputs[0].clone(); outputs];
+    let expected = expected.map(|e| TxInvalid::PayloadCheck(PayloadInvalid::AssetUnlock(e)));
+    assert_eq!(tx.check(), expected);
   }
 
   /// Edits the outputs of an asset lock. `burn` is the index of the output that
