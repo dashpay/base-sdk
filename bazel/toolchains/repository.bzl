@@ -298,6 +298,9 @@ def _rustc(rctx):
             if path.basename.endswith(".dll"):
                 rctx.symlink(path, "bin/" + path.basename)
 
+        # `MODULE.bazel` names Cargo by a label with no suffix.
+        rctx.symlink(sysroot.get_child("bin", "cargo.exe"), "bin/cargo")
+
     version, _, channel = facts["release"].partition("-")
     rustlib = sysroot.get_child("lib", "rustlib")
     return struct(
