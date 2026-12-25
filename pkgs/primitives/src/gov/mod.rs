@@ -9,5 +9,7 @@
 mod object;
 mod vote;
 
-pub use object::{GovData, GovObject, GovObjectType, Proposal, ProposalInvalid, Trigger};
+pub use object::{
+  GovData, GovObject, GovObjectType, Proposal, ProposalInvalid, SuperblockPayment, Trigger, TriggerInvalid,
+};
 pub use vote::{GovVote, GovVoteBls, GovVoteEcdsa, GovVoteEcdsaSer, GovVoteInvalid, VoteOutcome, VoteSignal};

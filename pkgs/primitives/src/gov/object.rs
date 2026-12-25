@@ -24,6 +24,9 @@ use hex_conservative::DisplayHex;
 /// Maximum allowed name length for governance proposals.
 const MAX_PROPOSAL_NAME_LEN: usize = 40;
 
+/// Maximum length of an amount in a trigger.
+const MAX_AMOUNT_LEN: usize = 20;
+
 /// Minimum URL length for governance proposals.
 const MIN_URL_LEN: usize = 4;
 
@@ -194,6 +197,94 @@ impl Trigger {
   pub const fn object_type(&self) -> GovObjectType {
     GovObjectType::Trigger
   }
+
+  /// Reads the payments that the trigger schedules, to addresses of the
+  /// network `params` are for.
+  ///
+  /// Whether the event height is that of a superblock, and whether its budget
+  /// covers the payments, is left to the caller. Space around an address is
+  /// skipped, as the reader of base58 does it.
+  ///
+  /// # References
+  ///
+  /// - Base58 tests of the reference implementation <https://github.com/dashpay/dash/blob/1d82ae86/src/test/base58_tests.cpp#L72-L74>
+  ///
+  /// # Errors
+  ///
+  /// Returns [`TriggerInvalid`] when the lists differ in length or an entry of
+  /// one does not read.
+  pub fn payments(&self, params: &AddrParams) -> Result<Vec<SuperblockPayment>, TriggerInvalid> {
+    let lists = [&self.payment_addresses, &self.payment_amounts, &self.proposal_hashes];
+    let [addresses, amounts, hashes] = lists.map(|list| list.split('|'));
+    let count = addresses.clone().count();
+    if amounts.clone().count() != count || hashes.clone().count() != count {
+      return Err(TriggerInvalid::CountMismatch);
+    }
+    let entries = addresses.zip(amounts).zip(hashes).enumerate();
+    entries
+      .map(|(index, ((address, amount), hash))| {
+        // The base58 reader of the network skips the space around it.
+        let address = address.trim_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
+        let recipient = Recipient::from_address(address, params).map_err(|_| TriggerInvalid::BadAddress { index })?;
+        let amount = parse_coins(amount).ok_or(TriggerInvalid::BadAmount { index })?;
+        let hash = Some(hash)
+          .filter(|hash| hash.len() == 2 * Hash256::LEN && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+          .and_then(|hash| Hash256::from_hex(hash).ok())
+          .ok_or(TriggerInvalid::BadProposalHash { index })?;
+        Ok(SuperblockPayment::new(recipient, amount, hash))
+      })
+      .collect()
+  }
+}
+
+/// Reads a decimal number of coins, `None` unless it is a plain one that
+/// counts whole duffs within the money range.
+fn parse_coins(text: &str) -> Option<Amount> {
+  let is_number = |digits: &str| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+  let (whole, fraction) = match text.split_once('.') {
+    Some((whole, fraction)) if is_number(fraction) => (whole, fraction.trim_end_matches('0')),
+    Some(_) => return None,
+    None => (text, ""),
+  };
+  let has_leading_zero = whole.len() > 1 && whole.starts_with('0');
+  if text.len() > MAX_AMOUNT_LEN || !is_number(whole) || has_leading_zero || fraction.len() > 8 {
+    return None;
+  }
+  let sat = format!("{whole}{fraction:0<8}").parse().ok()?;
+  Amount::from_sat(sat).ok()
+}
+
+/// Governance trigger validation failure.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
+pub enum TriggerInvalid {
+  /// The lists differ in length.
+  #[error("mismatched addresses, amounts and proposal hashes")]
+  CountMismatch,
+  /// An address is not a P2PKH or P2SH address of the network.
+  #[error("payment {index} has an invalid address")]
+  BadAddress { index: usize },
+  /// An amount does not read as coins.
+  #[error("payment {index} has an invalid amount")]
+  BadAmount { index: usize },
+  /// A proposal hash is not 64 hex digits.
+  #[error("payment {index} has an invalid proposal hash")]
+  BadProposalHash { index: usize },
+}
+
+impl_new! {
+/// A payment of a superblock.
+#[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, Unencodable)]
+pub struct SuperblockPayment {
+  /// The key hash or script hash paid.
+  #[getset(get = "pub")]
+  recipient: Recipient,
+  /// Payment amount.
+  #[getset(get_copy = "pub")]
+  amount: Amount,
+  /// Hash of the proposal that the payment is for.
+  #[getset(get_copy = "pub")]
+  proposal_hash: Hash256,
+}
 }
 
 /// Decoded governance object data payload.
@@ -441,6 +532,55 @@ mod tests {
     to_json(&proposal);
   }
 
+  #[derive(Deserialize)]
+  struct AmountVector {
+    amount: String,
+    duffs: Option<u64>,
+  }
+
+  #[rstest]
+  fn corpus_payment_amounts() {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "payment_amounts");
+    for v in corpus.vectors::<AmountVector>("payment_amounts") {
+      assert_eq!(parse_coins(&v.amount).map(Amount::to_sat), v.duffs, "{:?}", v.amount);
+    }
+  }
+
+  const ADDRESS: &str = "XgNfgrEB9n6uCY9Pi1hb2foimxPdtiZ4Z2";
+  const HASH: &str = "ff8c330ccb601fae24b5ef13ad65ece78e954e377d73276b378ed839bbcc4042";
+
+  #[rstest]
+  fn payments_ignores_space_around_addresses() {
+    let padded = format!(" {ADDRESS}|\u{b}{ADDRESS}\n");
+    let trigger = Trigger::new(1, padded, "1|0".into(), [HASH; 2].join("|"));
+    let recipient = Recipient::from_address(ADDRESS, Network::Main.addr()).unwrap();
+    let hash = Hash256::from_hex(HASH).unwrap();
+    let payments =
+      [Amount::ONE_BTC, Amount::ZERO].map(|amount| SuperblockPayment::new(recipient.clone(), amount, hash));
+    assert_eq!(trigger.payments(Network::Main.addr()), Ok(payments.to_vec()));
+  }
+
+  #[rstest]
+  #[case::fewer_amounts([ADDRESS, ADDRESS], "1", [HASH, HASH], TriggerInvalid::CountMismatch)]
+  #[case::empty_address([ADDRESS, ""], "1|1", [HASH, HASH], TriggerInvalid::BadAddress { index: 1 })]
+  #[case::empty_amount([ADDRESS, ADDRESS], "|1", [HASH, HASH], TriggerInvalid::BadAmount { index: 0 })]
+  #[case::short_hash([ADDRESS, ADDRESS], "1|1", [HASH, &HASH[2..]], TriggerInvalid::BadProposalHash { index: 1 })]
+  #[case::prefixed_hash(
+    [ADDRESS, ADDRESS],
+    "1|1",
+    [HASH, "0x8c330ccb601fae24b5ef13ad65ece78e954e377d73276b378ed839bbcc4042"],
+    TriggerInvalid::BadProposalHash { index: 1 }
+  )]
+  fn payments_refuses(
+    #[case] addresses: [&str; 2],
+    #[case] amounts: &str,
+    #[case] hashes: [&str; 2],
+    #[case] expected: TriggerInvalid,
+  ) {
+    let trigger = Trigger::new(1, addresses.join("|"), amounts.into(), hashes.join("|"));
+    assert_eq!(trigger.payments(Network::Main.addr()), Err(expected));
+  }
+
   #[rstest]
   #[case::p2sh("7mUyau75ATy1c6LoZeG3D57jKBkR4iHJkE", Network::Main, None)]
   #[case::p2pkh("XgNfgrEB9n6uCY9Pi1hb2foimxPdtiZ4Z2", Network::Main, None)]
@@ -557,6 +697,28 @@ mod tests {
       }
       if obj.object_type == GovObjectType::Trigger {
         let trigger: Trigger = from_json_slice(&obj.data);
+        let is_payable = |network: &Network| {
+          let Ok(payments) = trigger.payments(network.addr()) else {
+            return false;
+          };
+          let join =
+            |text: &dyn Fn(&SuperblockPayment) -> String| payments.iter().map(text).collect::<Vec<_>>().join("|");
+          let coin = Amount::ONE_BTC.to_sat();
+          assert_eq!(
+            join(&|p| p.recipient.to_address(network.addr()).unwrap()),
+            trigger.payment_addresses
+          );
+          assert_eq!(
+            join(&|p| format!("{}.{:08}", p.amount.to_sat() / coin, p.amount.to_sat() % coin)),
+            trigger.payment_amounts
+          );
+          assert_eq!(join(&|p| p.proposal_hash.to_string()), trigger.proposal_hashes);
+          true
+        };
+        assert!(
+          [Network::Main, Network::Testnet3].iter().any(is_payable),
+          "{label}: payments"
+        );
         assert_eq!(from_json::<Value>(&to_json(&trigger)), details.data, "{label}");
       }
 
