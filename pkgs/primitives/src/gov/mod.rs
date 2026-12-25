@@ -6,6 +6,8 @@
 
 //! Governance object and vote types.
 
+#[cfg(feature = "serde")]
+pub(crate) mod amount;
 mod object;
 mod vote;
 

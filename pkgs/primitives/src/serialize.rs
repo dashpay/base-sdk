@@ -6,52 +6,37 @@
 
 //! Reusable serde helpers for `#[serde(with = "...")]`.
 
-/// Serializes [`Amount`](bitcoin_units::Amount) as satoshis.
+/// Serializes [`Amount`](bitcoin_units::Amount) as a number of coins in JSON.
 ///
-/// Integers are treated as satoshis; floats are treated as whole
-/// coins and converted to satoshis.
+/// The digits are read and written exactly, which needs the serializer and
+/// deserializer of `serde_json`. A `serde_json::Value` writes small amounts
+/// with an exponent, which does not deserialize.
 pub mod amount {
+  use crate::gov::amount::{format_coins, parse_coins};
   use crate::prelude::*;
 
   use bitcoin_units::Amount;
+  use serde::{de, ser, Deserialize, Serialize};
+  use serde_json::value::RawValue;
 
-  /// Serializes as raw satoshis.
+  /// Serializes as coins.
+  ///
+  /// # Errors
+  ///
+  /// Returns the errors of the serializer.
   pub fn serialize<S: serde::Serializer>(val: &Amount, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_u64(val.to_sat())
+    let coins = RawValue::from_string(format_coins(*val)).map_err(ser::Error::custom)?;
+    coins.serialize(serializer)
   }
 
-  /// Deserializes from satoshis (`u64`) or coins (`f64`).
+  /// Deserializes from coins.
+  ///
+  /// # Errors
+  ///
+  /// Fails for anything but a plain decimal that counts whole duffs within the
+  /// money range.
   pub fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Amount, D::Error> {
-    struct Visitor;
-
-    impl serde::de::Visitor<'_> for Visitor {
-      type Value = Amount;
-
-      fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("an integer (satoshis) or float (coins)")
-      }
-
-      fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Amount, E> {
-        Amount::from_sat(v).map_err(E::custom)
-      }
-
-      fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Amount, E> {
-        let v: u64 = v.try_into().map_err(|_| E::custom("negative amount"))?;
-        Amount::from_sat(v).map_err(E::custom)
-      }
-
-      fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Amount, E> {
-        if !v.is_finite() || v < 0.0 {
-          return Err(E::custom("invalid amount"));
-        }
-        let sat = round(v * Amount::ONE_BTC.to_sat() as f64);
-        if sat > u64::MAX as f64 {
-          return Err(E::custom("amount overflow"));
-        }
-        Amount::from_sat(sat as u64).map_err(E::custom)
-      }
-    }
-
-    deserializer.deserialize_any(Visitor)
+    let coins = Box::<RawValue>::deserialize(deserializer)?;
+    parse_coins(coins.get()).ok_or_else(|| de::Error::custom("invalid number of coins"))
   }
 }
