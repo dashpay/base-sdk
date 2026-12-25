@@ -13,6 +13,7 @@ mod prouprevtx;
 mod proupservtx;
 mod proupsharedregtx;
 mod proupsharetx;
+mod service;
 mod share;
 mod sig;
 mod version;

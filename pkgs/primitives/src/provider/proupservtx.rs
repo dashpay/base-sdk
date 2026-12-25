@@ -6,14 +6,17 @@
 
 //! ProUpServTx service-update payload (type 2).
 
-use super::proregtx::check_platform_fields;
+use super::service::{
+  check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
+  encode_net_info, encode_platform_fields, PlatformFields,
+};
 use super::{OperatorKey, OperatorSig, ProTxVersion};
 use crate::codec::impl_payload;
 use crate::prelude::*;
 use crate::provider::PlatformNodeId;
 use crate::sign::unsigned_digest;
-use crate::sptx::{check_sptx_netinfo, InputsHash, MnType, ProTxInvalid};
-use crate::types::{NITrait, NetInfo, NetInfoV1, NetInfoV2};
+use crate::sptx::{InputsHash, MnType, ProTxInvalid};
+use crate::types::{NITrait, NetInfo};
 use crate::{hash_impl, TxHash};
 
 use bitcoin_primitives::script::ScriptPubKeyBuf;
@@ -76,23 +79,10 @@ impl BaseCodec for ProUpServTx {
     };
 
     let pro_tx_hash = TxHash::decode(data)?;
-    let net_info = if version >= ProTxVersion::CoreV24 {
-      NetInfo::Extended(NetInfoV2::decode(data)?)
-    } else {
-      NetInfo::Legacy(NetInfoV1::decode(data)?)
-    };
+    let net_info = decode_net_info(version, data)?;
     let script_operator_payout = ScriptPubKeyBuf::decode(data)?;
     let inputs_hash = InputsHash::decode(data)?;
-    let (platform_node_id, platform_p2p_port, platform_http_port) = if mn_type == MnType::Evo {
-      let node_id = PlatformNodeId::decode(data)?;
-      if version < ProTxVersion::CoreV24 {
-        (Some(node_id), Some(u16::decode(data)?), Some(u16::decode(data)?))
-      } else {
-        (Some(node_id), None, None)
-      }
-    } else {
-      (None, None, None)
-    };
+    let (platform_node_id, platform_p2p_port, platform_http_port) = decode_platform_fields(version, mn_type, data)?;
 
     Ok(Self {
       version,
@@ -114,24 +104,10 @@ impl BaseCodec for ProUpServTx {
       self.mn_type.to_base().encode(buf);
     }
     self.pro_tx_hash.encode(buf);
-    // Branch on version to match the decode path. Validation
-    // guarantees the variant matches the version.
-    if self.version >= ProTxVersion::CoreV24 {
-      if let NetInfo::Extended(ext) = &self.net_info {
-        ext.encode(buf);
-      }
-    } else if let NetInfo::Legacy(svc) = &self.net_info {
-      svc.encode(buf);
-    }
+    encode_net_info(self.version, &self.net_info, buf);
     self.script_operator_payout.encode(buf);
     self.inputs_hash.encode(buf);
-    if self.mn_type == MnType::Evo {
-      self.platform_node_id.unwrap_or_default().encode(buf);
-      if self.version < ProTxVersion::CoreV24 {
-        self.platform_p2p_port.unwrap_or(0).encode(buf);
-        self.platform_http_port.unwrap_or(0).encode(buf);
-      }
-    }
+    encode_platform_fields(self.version, self.mn_type, self.platform_fields(), buf);
     self.sig.encode(buf);
   }
 }
@@ -174,38 +150,18 @@ impl Checkable for ProUpServTx {
       return Some(ProTxInvalid::EvoVersionTooLow { version: self.version });
     }
 
-    let is_extended = matches!(self.net_info, NetInfo::Extended(_));
-    if is_extended != (self.version >= ProTxVersion::CoreV24) {
-      return Some(ProTxInvalid::NetInfoVersionMismatch);
-    }
-
-    match &self.net_info {
-      NetInfo::Legacy(addr) => {
-        if addr.is_empty() {
-          return Some(ProTxInvalid::NetInfoEmpty);
-        }
-        if let Some(error) = addr.check() {
-          return Some(ProTxInvalid::NetInfoInvalid { error });
-        }
-      }
-      NetInfo::Extended(addr) => {
-        if let Some(e) = check_sptx_netinfo(addr, self.version, self.mn_type) {
-          return Some(e);
-        }
-      }
-    }
-
-    if let Some(e) = check_platform_fields(
-      self.mn_type,
-      self.version,
-      &self.platform_node_id,
-      self.platform_p2p_port,
-      self.platform_http_port,
-    ) {
+    if let Some(e) = check_net_info_version(self.version, &self.net_info) {
       return Some(e);
     }
 
-    None
+    if matches!(&self.net_info, NetInfo::Legacy(addr) if addr.is_empty()) {
+      return Some(ProTxInvalid::NetInfoEmpty);
+    }
+    if let Some(e) = check_net_info(self.mn_type, &self.net_info) {
+      return Some(e);
+    }
+
+    check_platform_fields(self.version, self.mn_type, self.platform_fields())
   }
 }
 
@@ -238,6 +194,11 @@ impl ProUpServTx {
       sig: OperatorSig::default(),
     }
   }
+
+  /// The platform fields as set.
+  fn platform_fields(&self) -> PlatformFields {
+    (self.platform_node_id, self.platform_p2p_port, self.platform_http_port)
+  }
 }
 
 impl fmt::Display for ProUpServTx {
@@ -255,7 +216,7 @@ impl fmt::Display for ProUpServTx {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::types::NIError;
+  use crate::types::{NIError, NetInfoV2};
 
   use dash_dev::{assert_serde_rt, check_sptx, check_sptx_except, Corpus};
   use rstest::rstest;

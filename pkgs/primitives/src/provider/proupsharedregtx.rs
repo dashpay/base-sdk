@@ -7,19 +7,18 @@
 //! ProUpSharedRegTx shared registrar update payload (type 12).
 
 use super::share::MAX_SHARES;
-use super::{EcdsaRecSigArray, OperatorKey, SharedRegistrarSig};
+use super::{OperatorKey, SharedRegistrarSig};
 use crate::codec::{decode_list, encode_list, impl_payload};
 use crate::prelude::*;
-use crate::sign::{sha256d, verify_compact_canonical};
+use crate::sign::sha256d;
 use crate::sptx::{InputsHash, ProTxInvalid};
 use crate::{hash_impl, TxHash};
 
 use dash_pkc::bls::BlsScIetf;
-use dash_pkc::ecdsa::{EcdsaError, ECDSA_REC_SIG_LEN};
 use dash_script::PubKeyHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
-use dash_types::{impl_new, Checkable, Signable};
+use dash_types::{impl_new, Checkable};
 use getset::{CopyGetters, Getters};
 
 use core::fmt;
@@ -71,32 +70,11 @@ impl BaseCodec for ProUpSharedRegTx {
   }
 }
 
-/// The signature of a share owner replacing the keys of a shared masternode.
-impl Signable for SharedRegistrarSig {
-  type Key = PubKeyHash;
-  type Context = ProUpSharedRegTx;
-  type Error = EcdsaError;
-
-  fn payload(&self, ptx: &ProUpSharedRegTx) -> Vec<u8> {
-    let mut buf = Vec::new();
-    ptx.encode_unsigned(&mut buf);
-    sha256d(&buf).to_vec()
-  }
-
-  fn set_signature(&mut self, sig: &[u8], key: &PubKeyHash, ptx: &ProUpSharedRegTx) -> Result<(), EcdsaError> {
-    let sig = <[u8; ECDSA_REC_SIG_LEN]>::try_from(sig).map_err(|_| EcdsaError::InvalidSignature)?;
-    verify_compact_canonical(&self.payload(ptx), &sig, key)?;
-    *self = EcdsaRecSigArray::from_bytes(sig).into();
-    Ok(())
-  }
-
-  fn reset_signature(&mut self) {
-    *self = Self::default();
-  }
-
-  fn verify(&self, key: &PubKeyHash, ptx: &ProUpSharedRegTx) -> Option<EcdsaError> {
-    verify_compact_canonical(&self.payload(ptx), self.as_bytes(), key).err()
-  }
+/// The digest a [`SharedRegistrarSig`] signs.
+pub(super) fn shared_registrar_digest(ptx: &ProUpSharedRegTx) -> [u8; 32] {
+  let mut buf = Vec::new();
+  ptx.encode_unsigned(&mut buf);
+  sha256d(&buf)
 }
 
 impl Checkable for ProUpSharedRegTx {

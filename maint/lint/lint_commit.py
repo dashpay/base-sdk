@@ -18,14 +18,13 @@ from pathlib import Path
 from common import (
   DEFAULT_BASE,
   declare_verbs,
-  find_up_file,
   git_out,
   git_run,
   root_dir,
 )
 
-# Vocabulary file, read from the nearest directory above this script.
-CONFIG_FILENAME = "commit.toml"
+# Vocabulary file read by default.
+CONFIG_FILE = root_dir() / "maint" / "commit.toml"
 
 # Matches the address in a 'Co-authored-by' trailer.
 _CO_AUTHOR = re.compile(
@@ -244,27 +243,14 @@ def main() -> int:
     "-f",
     metavar="FILE",
     type=Path,
-    help=f"Path to config file (default: nearest {CONFIG_FILENAME}).",
+    default=CONFIG_FILE,
+    help=f"Path to config file (default: {CONFIG_FILE.name}).",
   )
   args = parser.parse_args()
 
-  here = Path(__file__).resolve().parent
-  config_path: Path | None = args.f
-  if config_path is None:
-    config_path = find_up_file(here, CONFIG_FILENAME, stop=root_dir())
-    if config_path is None:
-      print(
-        f"error: no {CONFIG_FILENAME} between {here} and {root_dir()}",
-        file=sys.stderr,
-      )
-      return 2
-  if not config_path.is_file():
-    print(f"error: {config_path} is not a file", file=sys.stderr)
-    return 2
-
   try:
-    config = Config.load(config_path)
-  except ValueError as exc:
+    config = Config.load(args.f)
+  except (OSError, ValueError) as exc:
     print(f"error: {exc}", file=sys.stderr)
     return 2
 

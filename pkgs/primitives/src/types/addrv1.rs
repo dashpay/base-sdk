@@ -181,14 +181,8 @@ impl FromStr for AddrV1 {
         network: NetworkType::I2p,
       });
     }
-    if let Ok(ip) = s.parse::<Ipv4Addr>() {
-      let octets = ip.octets();
-      let mut arr = [0u8; 16];
-      arr[..12].copy_from_slice(&IPV4_MAPPED_PREFIX);
-      arr[12..].copy_from_slice(&octets);
-      return Ok(Self(arr));
-    }
-    Err(NetAddrError::BadEncode { pos: 0 })
+    let ip: Ipv4Addr = s.parse().map_err(|_| NetAddrError::BadEncode { pos: 0 })?;
+    Ok(Self::from(ip.octets()))
   }
 }
 
@@ -196,12 +190,7 @@ type_cvrt!(From<[u8; 16]> for AddrV1, |bytes| Self(*bytes));
 
 type_cvrt!(TryFrom<AddrV2> for AddrV1, NetAddrError, |addr| {
   match addr {
-    AddrV2::Ipv4(b) => {
-      let mut arr = [0u8; 16];
-      arr[..12].copy_from_slice(&IPV4_MAPPED_PREFIX);
-      arr[12..].copy_from_slice(b);
-      Ok(Self(arr))
-    }
+    AddrV2::Ipv4(b) => Ok(Self::from(*b)),
     AddrV2::Ipv6(b) => Ok(Self(*b)),
     other => Err(NetAddrError::AddrTooNew {
       network: other.network(),

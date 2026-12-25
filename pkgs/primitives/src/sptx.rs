@@ -15,7 +15,7 @@ use crate::prelude::*;
 use crate::provider::{
   ProDisTx, ProRegTx, ProTxVersion, ProUpRegTx, ProUpRevTx, ProUpServTx, ProUpShareTx, ProUpSharedRegTx,
 };
-use crate::types::{NIError, NIPurpose, NITrait, NetInfoV2};
+use crate::types::NIError;
 
 use dash_num::make_hash;
 use dash_types::type_id::{TypeId, Unencodable};
@@ -223,30 +223,6 @@ pub enum ProTxInvalid {
   /// `bad-protx-platform-nodeid`
   #[error("bad-protx-platform-nodeid")]
   NullPlatformNodeId,
-}
-
-/// Checks that an extended net info payload is trivially valid.
-pub(crate) fn check_sptx_netinfo(ext: &NetInfoV2, version: ProTxVersion, mn_type: MnType) -> Option<ProTxInvalid> {
-  if let Some(error) = ext.check() {
-    return Some(ProTxInvalid::NetInfoInvalid { error });
-  }
-  if !ext.has_entries(NIPurpose::CoreP2p) {
-    return Some(ProTxInvalid::NetInfoEmpty);
-  }
-  if mn_type == MnType::Regular
-    && (ext.has_entries(NIPurpose::PlatformP2p) || ext.has_entries(NIPurpose::PlatformHttps))
-  {
-    return Some(ProTxInvalid::NetInfoInvalid {
-      error: NIError::Malformed,
-    });
-  }
-  if version >= ProTxVersion::CoreV24
-    && mn_type == MnType::Evo
-    && (!ext.has_entries(NIPurpose::PlatformP2p) || !ext.has_entries(NIPurpose::PlatformHttps))
-  {
-    return Some(ProTxInvalid::NetInfoEmpty);
-  }
-  None
 }
 
 /// A decoded special transaction payload.

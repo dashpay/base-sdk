@@ -11,6 +11,8 @@ use crate::hash_impl;
 use dash_types::type_id::TypeId;
 use dash_types::{enum_map, impl_num};
 
+use core::net::{Ipv4Addr, Ipv6Addr};
+
 enum_map! {
   /// Network address type (BIP155).
   #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, TypeId)]
@@ -138,6 +140,18 @@ pub fn is_bad_port(port: u16) -> bool {
   )
 }
 
+/// Whether `addr` is an IPv4 address in the range `net/prefix`.
+fn in_ipv4(addr: &(impl NetAddr + ?Sized), net: Ipv4Addr, prefix: u32) -> bool {
+  let bits = <[u8; 4]>::try_from(addr.bytes()).map(u32::from_be_bytes);
+  addr.is_ipv4() && bits.is_ok_and(|bits| (bits ^ net.to_bits()).leading_zeros() >= prefix)
+}
+
+/// Whether `addr` is an IPv6 address in the range `net/prefix`.
+fn in_ipv6(addr: &(impl NetAddr + ?Sized), net: Ipv6Addr, prefix: u32) -> bool {
+  let bits = <[u8; 16]>::try_from(addr.bytes()).map(u128::from_be_bytes);
+  addr.is_ipv6() && bits.is_ok_and(|bits| (bits ^ net.to_bits()).leading_zeros() >= prefix)
+}
+
 /// Shared classification interface for network addresses.
 ///
 /// Both legacy (`AddrV1`) and modern (`AddrV2`) address types
@@ -185,180 +199,89 @@ pub trait NetAddr {
 
   /// Returns `true` for loopback and link-local addresses.
   fn is_local(&self) -> bool {
-    let b = self.bytes();
-    if self.is_ipv4() && b.len() == 4 {
-      // 127.0.0.0/8
-      if b[0] == 127 {
-        return true;
-      }
-      // RFC 3927 link-local 169.254.0.0/16
-      if b[0] == 169 && b[1] == 254 {
-        return true;
-      }
-      return false;
-    }
-    if self.is_ipv6() && b.len() == 16 {
-      // ::1
-      if b[..15] == [0; 15] && b[15] == 1 {
-        return true;
-      }
-      // fe80::/10 link-local
-      if b[0] == 0xfe && (b[1] & 0xc0) == 0x80 {
-        return true;
-      }
-      return false;
-    }
-    false
+    in_ipv4(self, Ipv4Addr::new(127, 0, 0, 0), 8)
+      || self.is_rfc3927()
+      || in_ipv6(self, Ipv6Addr::LOCALHOST, 128)
+      || in_ipv6(self, Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10)
   }
 
   /// RFC 1918: private IPv4 (10/8, 172.16/12, 192.168/16).
   fn is_rfc1918(&self) -> bool {
-    if !self.is_ipv4() {
-      return false;
-    }
-    let b = self.bytes();
-    if b.len() != 4 {
-      return false;
-    }
-    // 10.0.0.0/8
-    if b[0] == 10 {
-      return true;
-    }
-    // 172.16.0.0/12
-    if b[0] == 172 && (b[1] & 0xf0) == 16 {
-      return true;
-    }
-    // 192.168.0.0/16
-    b[0] == 192 && b[1] == 168
+    in_ipv4(self, Ipv4Addr::new(10, 0, 0, 0), 8)
+      || in_ipv4(self, Ipv4Addr::new(172, 16, 0, 0), 12)
+      || in_ipv4(self, Ipv4Addr::new(192, 168, 0, 0), 16)
   }
 
   /// RFC 2544: benchmarking (198.18.0.0/15).
   fn is_rfc2544(&self) -> bool {
-    if !self.is_ipv4() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 4 && b[0] == 198 && (b[1] == 18 || b[1] == 19)
+    in_ipv4(self, Ipv4Addr::new(198, 18, 0, 0), 15)
   }
 
   /// RFC 3849: documentation IPv6 (2001:db8::/32).
   fn is_rfc3849(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8
+    in_ipv6(self, Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0), 32)
   }
 
   /// RFC 3927: link-local IPv4 (169.254.0.0/16).
   fn is_rfc3927(&self) -> bool {
-    if !self.is_ipv4() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 4 && b[0] == 169 && b[1] == 254
+    in_ipv4(self, Ipv4Addr::new(169, 254, 0, 0), 16)
   }
 
   /// RFC 4193: unique-local IPv6 (fc00::/7).
   fn is_rfc4193(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && (b[0] & 0xfe) == 0xfc
+    in_ipv6(self, Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0), 7)
   }
 
   /// RFC 4843: ORCHID IPv6 (2001:10::/28).
   fn is_rfc4843(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && (b[3] & 0xf0) == 0x10
+    in_ipv6(self, Ipv6Addr::new(0x2001, 0x10, 0, 0, 0, 0, 0, 0), 28)
   }
 
   /// RFC 6052: well-known prefix (64:ff9b::/96).
   fn is_rfc6052(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4..12] == [0; 8]
+    in_ipv6(self, Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0), 96)
   }
 
   /// RFC 6145: IPv4-translated IPv6 (::ffff:0:0:0/96).
   fn is_rfc6145(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0..8] == [0; 8] && b[8] == 0xff && b[9] == 0xff && b[10] == 0x00 && b[11] == 0x00
+    in_ipv6(self, Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96)
   }
 
   /// RFC 6598: carrier-grade NAT (100.64.0.0/10).
   fn is_rfc6598(&self) -> bool {
-    if !self.is_ipv4() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 4 && b[0] == 100 && (b[1] & 0xc0) == 64
+    in_ipv4(self, Ipv4Addr::new(100, 64, 0, 0), 10)
   }
 
   /// RFC 4291: IPv4-mapped IPv6 (::ffff:0:0/96).
   fn is_rfc4291(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0..10] == [0; 10] && b[10] == 0xff && b[11] == 0xff
+    in_ipv6(self, Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0), 96)
   }
 
   /// RFC 4862: IPv6 stateless address autoconfiguration (fe80::/64).
   fn is_rfc4862(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0] == 0xfe && b[1] == 0x80 && b[2..8] == [0; 6]
+    in_ipv6(self, Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 64)
   }
 
   /// RFC 5737: documentation IPv4 (TEST-NET-1/2/3).
   fn is_rfc5737(&self) -> bool {
-    if !self.is_ipv4() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 4
-      && ((b[0] == 192 && b[1] == 0 && b[2] == 2)
-        || (b[0] == 198 && b[1] == 51 && b[2] == 100)
-        || (b[0] == 203 && b[1] == 0 && b[2] == 113))
+    in_ipv4(self, Ipv4Addr::new(192, 0, 2, 0), 24)
+      || in_ipv4(self, Ipv4Addr::new(198, 51, 100, 0), 24)
+      || in_ipv4(self, Ipv4Addr::new(203, 0, 113, 0), 24)
   }
 
   /// RFC 6666: discard prefix (100::/64).
   fn is_rfc6666(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0] == 0x01 && b[1] == 0x00 && b[2..8] == [0; 6]
+    in_ipv6(self, Ipv6Addr::new(0x100, 0, 0, 0, 0, 0, 0, 0), 64)
   }
 
   /// RFC 6890: IETF protocol assignments (192.0.0.0/24).
   fn is_rfc6890(&self) -> bool {
-    if !self.is_ipv4() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 4 && b[0] == 192 && b[1] == 0 && b[2] == 0
+    in_ipv4(self, Ipv4Addr::new(192, 0, 0, 0), 24)
   }
 
   /// RFC 7343: ORCHIDv2 IPv6 (2001:20::/28).
   fn is_rfc7343(&self) -> bool {
-    if !self.is_ipv6() {
-      return false;
-    }
-    let b = self.bytes();
-    b.len() == 16 && b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && (b[3] & 0xf0) == 0x20
+    in_ipv6(self, Ipv6Addr::new(0x2001, 0x20, 0, 0, 0, 0, 0, 0), 28)
   }
 
   /// Returns `true` when the address is globally routable.
@@ -374,24 +297,19 @@ pub trait NetAddr {
       return true;
     }
     if self.is_ipv4() {
-      let b = self.bytes();
       // 0/8 (current-net), 127/8 (loopback), 255.255.255.255 (broadcast)
-      if b.len() == 4 && (b[0] == 0 || b[0] == 127 || b == [255, 255, 255, 255]) {
-        return false;
-      }
-      return !self.is_rfc1918()
+      return !in_ipv4(self, Ipv4Addr::UNSPECIFIED, 8)
+        && !in_ipv4(self, Ipv4Addr::new(127, 0, 0, 0), 8)
+        && !in_ipv4(self, Ipv4Addr::BROADCAST, 32)
+        && !self.is_rfc1918()
         && !self.is_rfc2544()
         && !self.is_rfc3927()
         && !self.is_rfc5737()
         && !self.is_rfc6598();
     }
     if self.is_ipv6() {
-      let b = self.bytes();
-      // ::1 loopback
-      if b.len() == 16 && b[..15] == [0; 15] && b[15] == 1 {
-        return false;
-      }
-      return !self.is_rfc3849()
+      return !in_ipv6(self, Ipv6Addr::LOCALHOST, 128)
+        && !self.is_rfc3849()
         && !self.is_rfc4193()
         && !self.is_rfc4843()
         && !self.is_rfc4862()
@@ -412,20 +330,16 @@ pub trait NetAddr {
       return false;
     }
     if self.is_ipv4() {
-      let b = self.bytes();
       // RFC 1112: multicast (224.0.0.0/4), reserved (240.0.0.0/4)
-      if b.len() == 4 && b[0] >= 224 {
-        return false;
-      }
-      return !self.is_rfc6890();
+      return !in_ipv4(self, Ipv4Addr::new(224, 0, 0, 0), 3) && !self.is_rfc6890();
     }
     if self.is_ipv6() {
-      let b = self.bytes();
-      // RFC 4291 §2.7: multicast (ff00::/8)
-      if b.len() == 16 && b[0] == 0xff {
-        return false;
-      }
-      return !self.is_rfc4291() && !self.is_rfc6052() && !self.is_rfc6145() && !self.is_rfc6666();
+      // RFC 4291: multicast (ff00::/8)
+      return !in_ipv6(self, Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8)
+        && !self.is_rfc4291()
+        && !self.is_rfc6052()
+        && !self.is_rfc6145()
+        && !self.is_rfc6666();
     }
     true
   }
