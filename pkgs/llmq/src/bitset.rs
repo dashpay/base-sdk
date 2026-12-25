@@ -149,6 +149,24 @@ impl DynBitset {
   }
 }
 
+impl FromIterator<bool> for DynBitset {
+  fn from_iter<I: IntoIterator<Item = bool>>(iter: I) -> Self {
+    let mut data = Vec::new();
+    let mut num_bits = 0;
+    for bit in iter {
+      let shift = (num_bits % 8) as u32;
+      if shift == 0 {
+        data.push(0);
+      }
+      if let Some(byte) = data.last_mut() {
+        *byte |= u8::from(bit) << shift;
+      }
+      num_bits += 1;
+    }
+    Self { num_bits, data }
+  }
+}
+
 #[cfg(feature = "serde")]
 impl From<DynBitset> for DynBitsetSerde {
   fn from(b: DynBitset) -> Self {
@@ -201,6 +219,14 @@ mod tests {
   #[case::partial_byte(3, vec![0x07])]
   fn new_accepts(#[case] num_bits: u64, #[case] data: Vec<u8>) {
     assert!(DynBitset::new(num_bits, data).is_ok());
+  }
+
+  #[rstest]
+  #[case::empty(vec![], 0, vec![])]
+  #[case::partial_byte(vec![true, false, true], 3, vec![0x05])]
+  #[case::second_byte(vec![true; 9], 9, vec![0xFF, 0x01])]
+  fn collects_bits_in_order(#[case] bits: Vec<bool>, #[case] num_bits: u64, #[case] data: Vec<u8>) {
+    assert_eq!(Ok(bits.into_iter().collect()), DynBitset::new(num_bits, data));
   }
 
   #[rstest]
