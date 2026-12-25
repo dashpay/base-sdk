@@ -10,7 +10,7 @@
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
 use crate::payload::{AssetLock, AssetUnlock, CbTxInvalid};
 use crate::prelude::*;
-use crate::sptx::{PayloadError, PayloadInvalid, TxType};
+use crate::sptx::{InputsHash, PayloadError, PayloadInvalid, TxType};
 use crate::{codec_type, hash_impl};
 
 use bitcoin_hashes::sha256d;
@@ -388,6 +388,16 @@ impl Transaction {
     TxHash::from_lendian(sha256d::Hash::hash(&buf).to_byte_array())
   }
 
+  /// Returns the hash over the outpoints that the inputs spend, which provider
+  /// payloads commit to.
+  pub fn inputs_hash(&self) -> InputsHash {
+    let mut buf = Vec::new();
+    for input in &self.inputs {
+      input.prevout.encode(&mut buf);
+    }
+    InputsHash::from_lendian(sha256d::Hash::hash(&buf).to_byte_array())
+  }
+
   /// Returns `true` for an asset unlock whose payload has the size of a valid
   /// one and a version of at least 2.
   ///
@@ -470,6 +480,7 @@ impl fmt::Display for Transaction {
 pub(crate) mod tests {
   use super::*;
   use crate::payload::AssetUnlockInvalid;
+  use crate::sptx::ProTxInvalid;
 
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus, Value};
   use rstest::rstest;
@@ -623,6 +634,20 @@ pub(crate) mod tests {
     assert_eq!(tx.check(), None);
     tx.inputs[0].prevout = OutPoint::new(TxHash::from_lendian([1; 32]), 0);
     let expected = TxInvalid::PayloadCheck(PayloadInvalid::CbTx(CbTxInvalid::NotCoinbase));
+    assert_eq!(tx.check(), Some(expected));
+  }
+
+  #[rstest]
+  #[case::register("proregtx")]
+  #[case::update_service("proupservtx")]
+  #[case::update_registrar("proupregtx")]
+  #[case::update_revoke("prouprevtx")]
+  fn provider_payload_commits_to_the_inputs(#[case] section: &str) {
+    let mut txs = carriers(section);
+    txs.retain(|_, tx| tx.check().is_none());
+    let (_, mut tx) = txs.pop_first().unwrap();
+    tx.inputs[0].prevout.index ^= 1;
+    let expected = TxInvalid::PayloadCheck(PayloadInvalid::ProTx(ProTxInvalid::BadInputsHash));
     assert_eq!(tx.check(), Some(expected));
   }
 

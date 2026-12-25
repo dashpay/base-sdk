@@ -217,6 +217,9 @@ pub enum ProTxInvalid {
   /// `bad-protx-platform-nodeid`
   #[error("bad-protx-platform-nodeid")]
   NullPlatformNodeId,
+  /// `bad-protx-inputs-hash`
+  #[error("bad-protx-inputs-hash")]
+  BadInputsHash,
   /// `bad-protx-platform-p2p-port`
   #[error("bad-protx-platform-p2p-port: {port}")]
   BadPlatformP2pPort { port: u16 },
@@ -341,10 +344,22 @@ impl SpecialPayload {
 
   /// Checks a sound payload against the transaction that carries it.
   pub(crate) fn check_carrier(&self, tx: &Transaction) -> Option<PayloadInvalid> {
-    match self {
-      Self::AssetLock(p) => p.check_credits(tx).map(PayloadInvalid::AssetLock),
-      _ => None,
-    }
+    let inputs_hash = match self {
+      Self::AssetLock(p) => return p.check_credits(tx).map(PayloadInvalid::AssetLock),
+      Self::ProviderRegister(p) => p.inputs_hash(),
+      Self::ProviderUpdateService(p) => p.inputs_hash(),
+      Self::ProviderUpdateRegistrar(p) => p.inputs_hash(),
+      Self::ProviderUpdateRevoke(p) => p.inputs_hash(),
+      Self::ProviderUpdateShare(p) => p.inputs_hash(),
+      Self::ProviderUpdateSharedRegistrar(p) => p.inputs_hash(),
+      Self::CoinbaseCommitment(_)
+      | Self::QuorumCommitment(_)
+      | Self::MnhfSignal(_)
+      | Self::AssetUnlock(_)
+      | Self::ProviderDissolve(_)
+      | Self::Unknown { .. } => return None,
+    };
+    (inputs_hash != tx.inputs_hash()).then_some(PayloadInvalid::ProTx(ProTxInvalid::BadInputsHash))
   }
 
   /// Decodes a payload from its transaction type and raw bytes.
