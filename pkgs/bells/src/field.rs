@@ -91,17 +91,21 @@ pub trait Element:
 ///
 /// - Section 10.3.1, "Speeding the Pollard and Elliptic Curve Methods of Factorization", Mathematics of Computation 48 (1987) <https://doi.org/10.1090/S0025-5718-1987-0866113-7>
 pub(crate) fn batch_invert_vartime<F: Element>(values: &mut [F]) {
-  let nonzero = |value: &F| F::conditional_select(value, &F::ONE, value.is_zero());
   let mut product = F::ONE;
   let mut products = Vec::with_capacity(values.len());
   for value in values.iter() {
     products.push(product);
-    product = product * nonzero(value);
+    if !bool::from(value.is_zero()) {
+      product = product * *value;
+    }
   }
   let mut inverse = product.invert_vartime().unwrap_or(F::ZERO);
   for (value, product) in values.iter_mut().zip(products).rev() {
-    let next = inverse * nonzero(value);
-    *value = F::conditional_select(&(inverse * product), &F::ZERO, value.is_zero());
+    if bool::from(value.is_zero()) {
+      continue;
+    }
+    let next = inverse * *value;
+    *value = inverse * product;
     inverse = next;
   }
 }
