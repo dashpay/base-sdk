@@ -7,12 +7,14 @@
 //! Exports declared in headers for downstream use.
 
 use crate::bls::id::ShareId;
+use crate::bls24::decoded::DecodedKey;
 use crate::bls24::envelope::{check_envelope, check_multi_envelope, check_recipients, envelope, multi_envelope};
 use crate::bls24::public::PublicKey;
 use crate::bls24::secret::SecretKey;
 use crate::bls24::self_test::self_test;
 use crate::bls24::shared::Shared;
 use crate::bls24::signature::Signature;
+use crate::prelude::*;
 use crate::status::{code, Status};
 
 use dash_ffi_meta::memops::{array, emit, emit_all, many, messages, one, wipe};
@@ -198,6 +200,64 @@ export! {
     n_pks: usize,
   ) {
     one(sig)?.fast_verify_aggregates_message(many(msg, len)?, many(pks, n_pks)?)
+  }
+}
+
+/// Reads a list of decoded keys.
+///
+/// # Errors
+///
+/// Returns `FfiInvalidInput` as [`many`] does, or for a null key.
+///
+/// # Safety
+///
+/// As [`many`] for `keys`, and each key that is not null is one
+/// `dashpkc_bls24_pk_decode` wrote and nothing has freed.
+unsafe fn decoded<'a>(keys: *const *const DecodedKey, n: usize) -> Result<Vec<&'a DecodedKey>, FfiInvalidInput> {
+  // SAFETY: the caller's guarantees for the list and each of its keys.
+  unsafe { many(keys, n)?.iter().map(|key| one(*key)).collect() }
+}
+
+export! {
+  fn dashpkc_bls24_pk_decode(pk: *const PublicKey, out: *mut *mut DecodedKey) {
+    // A null slot is refused before a key is boxed for it.
+    if out.is_null() {
+      return Err(Status::FfiInvalidInput);
+    }
+    emit(out, Box::into_raw(Box::new(DecodedKey::new(one(pk)?)?)))
+  }
+
+  fn dashpkc_bls24_pk_decoded_aggregate(keys: *const *const DecodedKey, n: usize, out: *mut PublicKey) {
+    emit(out, DecodedKey::aggregate(&decoded(keys, n)?)?)
+  }
+
+  fn dashpkc_bls24_pk_decoded_derive_share(
+    keys: *const *const DecodedKey,
+    n: usize,
+    id: *const ShareId,
+    out: *mut PublicKey,
+  ) {
+    emit(out, DecodedKey::derive_share(&decoded(keys, n)?, one(id)?)?)
+  }
+
+  fn dashpkc_bls24_pk_decoded_verify_batch_digests(
+    keys: *const *const DecodedKey,
+    digests: *const u8,
+    sigs: *const Signature,
+    n: usize,
+    statuses: *mut i32,
+  ) {
+    let (keys, digests, sigs) = (decoded(keys, n)?, many(digests.cast::<[u8; 32]>(), n)?, many(sigs, n)?);
+    let results = DecodedKey::verify_batch_digests(&keys, digests, sigs, &mut UnwrapErr(SysRng));
+    emit_all(statuses, &results)
+  }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls24_pk_decoded_free(key: *mut DecodedKey) {
+  if !key.is_null() {
+    // SAFETY: the caller passes a key `dashpkc_bls24_pk_decode` boxed, once.
+    drop(unsafe { Box::from_raw(key) });
   }
 }
 
@@ -403,6 +463,7 @@ mod tests {
   use rstest::rstest;
 
   use core::mem::MaybeUninit;
+  use core::ptr;
 
   /// Bytes sealing adds to a plaintext.
   const TAG_LEN: usize = 16;
@@ -420,6 +481,41 @@ mod tests {
       assert_eq!(dashpkc_bls24_sk_public_key(sk.as_ptr(), pk.as_mut_ptr()), 0);
       (sk.assume_init(), pk.assume_init())
     }
+  }
+
+  #[test]
+  fn batch_reports_each_item_of_a_shared_key() {
+    let ((sk1, pk1), (sk2, pk2)) = (key(1), key(2));
+    let mut broken = pk1.clone();
+    // SAFETY: `PublicKey` is its bytes, and the last of them stays in bounds.
+    unsafe { *(&raw mut broken).cast::<u8>().add(size_of::<PublicKey>() - 1) ^= 1 };
+    let digests: [[u8; 32]; 6] = core::array::from_fn(|index| [index as u8; 32]);
+    let sign = |sk: &SecretKey, digest: &[u8; 32]| {
+      let mut sig = MaybeUninit::uninit();
+      // SAFETY: `digest` holds 32 bytes, and the export writes `sig`.
+      unsafe {
+        assert_eq!(dashpkc_bls24_sk_sign_digest(sk, digest.as_ptr(), sig.as_mut_ptr()), 0);
+        sig.assume_init()
+      }
+    };
+    let pks = [&pk1, &pk1, &broken, &pk2, &broken, &pk1].map(Clone::clone);
+    let mut sigs: [Signature; 6] =
+      core::array::from_fn(|index| sign(if index == 3 { &sk2 } else { &sk1 }, &digests[index]));
+    sigs[5] = sign(&sk2, &digests[5]);
+    let mut statuses = [-1; 6];
+    // SAFETY: each array holds six items, and the export writes six statuses.
+    let status = unsafe {
+      dashpkc_bls24_sig_verify_batch_digests(
+        pks.as_ptr(),
+        digests.as_ptr().cast(),
+        sigs.as_ptr(),
+        6,
+        statuses.as_mut_ptr(),
+      )
+    };
+    assert_eq!(status, 0);
+    let refused = Status::InvalidPublicKey as i32;
+    assert_eq!(statuses, [0, 0, refused, 0, refused, Status::VerifyFailed as i32]);
   }
 
   #[test]
@@ -571,5 +667,115 @@ mod tests {
     assert_eq!(pt, [0; 3]);
     assert_eq!(open(&sk2, &eph, &cts, 2, 1, &mut pt), 0);
     assert_eq!(pt, [3, 4, 5]);
+  }
+
+  /// Signs `digest` with `sk`.
+  fn sign(sk: &SecretKey, digest: &[u8; 32]) -> Signature {
+    let mut sig = MaybeUninit::uninit();
+    // SAFETY: `digest` holds 32 bytes, and the export writes `sig` before it
+    // is read.
+    unsafe {
+      assert_eq!(dashpkc_bls24_sk_sign_digest(sk, digest.as_ptr(), sig.as_mut_ptr()), 0);
+      sig.assume_init()
+    }
+  }
+
+  #[test]
+  fn a_decoded_key_works_as_the_key() {
+    let ((sk1, pk1), (sk2, pk2)) = (key(2), key(3));
+    let digests = [[5u8; 32], [6; 32]];
+    let sigs = [sign(&sk1, &digests[0]), sign(&sk2, &digests[1])];
+    let pks = [pk1, pk2];
+    // SAFETY: `ShareId` is its bytes.
+    let id = unsafe { core::mem::transmute::<[u8; 32], ShareId>([7; 32]) };
+    let mut keys = [ptr::null_mut::<DecodedKey>(); 2];
+    let mut out = [const { MaybeUninit::<PublicKey>::uninit() }; 4];
+    let mut statuses = [-1i32; 2];
+    // SAFETY: every list holds the items its count names, each export writes
+    // its slots before they are read, and each key is freed once.
+    unsafe {
+      for (pk, key) in pks.iter().zip(&mut keys) {
+        assert_eq!(dashpkc_bls24_pk_decode(pk, key), 0);
+      }
+      let list = keys.map(<*mut DecodedKey>::cast_const);
+      let [sum, sum_decoded, share, share_decoded] = &mut out;
+      assert_eq!(dashpkc_bls24_pk_aggregate(pks.as_ptr(), 2, sum.as_mut_ptr()), 0);
+      assert_eq!(
+        dashpkc_bls24_pk_decoded_aggregate(list.as_ptr(), 2, sum_decoded.as_mut_ptr()),
+        0
+      );
+      assert_eq!(
+        dashpkc_bls24_pk_derive_share(pks.as_ptr(), 2, &id, share.as_mut_ptr()),
+        0
+      );
+      assert_eq!(
+        dashpkc_bls24_pk_decoded_derive_share(list.as_ptr(), 2, &id, share_decoded.as_mut_ptr()),
+        0
+      );
+      let [sum, sum_decoded, share, share_decoded] = out.map(|pk| pk.assume_init());
+      assert_eq!(sum, sum_decoded);
+      assert_eq!(share, share_decoded);
+
+      let mut batch = |keys: [*const DecodedKey; 2]| {
+        let status = dashpkc_bls24_pk_decoded_verify_batch_digests(
+          keys.as_ptr(),
+          digests.as_ptr().cast(),
+          sigs.as_ptr(),
+          2,
+          statuses.as_mut_ptr(),
+        );
+        (status, statuses)
+      };
+      assert_eq!(batch(list), (0, [0, 0]));
+      let failed = Status::VerifyFailed as i32;
+      assert_eq!(batch([list[1], list[0]]), (0, [failed, failed]));
+      assert_eq!(batch([list[0], ptr::null()]).0, Status::FfiInvalidInput as i32);
+      for key in keys {
+        dashpkc_bls24_pk_decoded_free(key);
+      }
+    }
+  }
+
+  #[test]
+  fn decoding_refuses_a_malformed_key_and_a_null_slot() {
+    let (_, mut pk) = key(1);
+    let mut out = ptr::null_mut::<DecodedKey>();
+    // SAFETY: `PublicKey` is its bytes, the export takes null pointers, and
+    // freeing null has no effect.
+    unsafe {
+      assert_eq!(
+        dashpkc_bls24_pk_decode(&pk, ptr::null_mut()),
+        Status::FfiInvalidInput as i32
+      );
+      *(&raw mut pk).cast::<u8>().add(size_of::<PublicKey>() - 1) ^= 1;
+      assert_eq!(dashpkc_bls24_pk_decode(&pk, &mut out), Status::InvalidPublicKey as i32);
+      assert!(out.is_null());
+      dashpkc_bls24_pk_decoded_free(out);
+    }
+  }
+
+  #[test]
+  fn a_batch_parses_a_repeated_key_once_and_reports_each_item() {
+    let ((sk1, pk1), (_, pk2)) = (key(1), key(2));
+    let digests = [[1u8; 32], [2; 32], [3; 32]];
+    let sigs = [
+      sign(&sk1, &digests[0]),
+      sign(&sk1, &digests[1]),
+      sign(&sk1, &digests[2]),
+    ];
+    let pks = [pk1.clone(), pk2, pk1];
+    let mut statuses = [-1i32; 3];
+    // SAFETY: every list holds three items, and `statuses` three slots.
+    let status = unsafe {
+      dashpkc_bls24_sig_verify_batch_digests(
+        pks.as_ptr(),
+        digests.as_ptr().cast(),
+        sigs.as_ptr(),
+        3,
+        statuses.as_mut_ptr(),
+      )
+    };
+    assert_eq!(status, 0);
+    assert_eq!(statuses, [0, Status::VerifyFailed as i32, 0]);
   }
 }

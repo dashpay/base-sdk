@@ -146,7 +146,7 @@ impl Signature {
   }
 
   /// Verifies each item of a key, a digest and a signature, with one pairing
-  /// check for all.
+  /// check for all. Keys of equal bytes parse once.
   ///
   /// Returns the status of each item, zero for one that verifies and the
   /// failure of a parser for an item that does not parse.
@@ -156,10 +156,29 @@ impl Signature {
     sigs: &[Self],
     rng: &mut impl CryptoRng,
   ) -> Vec<i32> {
-    let parsed: Vec<Result<(Bls24PublicKey, Bls24Signature), Status>> = pks
+    let mut parsed = BTreeMap::<&PublicKey, Result<Bls24PublicKey, Status>>::new();
+    let keys: Vec<Result<Bls24PublicKey, Status>> = pks
+      .iter()
+      .map(|pk| *parsed.entry(pk).or_insert_with(|| pk.parse()))
+      .collect();
+    Self::verify_batch_parsed(&keys, digests, sigs, rng)
+  }
+
+  /// Verifies each item of a parsed key, a digest and a signature, with one
+  /// pairing check for all.
+  ///
+  /// Returns the status of each item, zero for one that verifies and the
+  /// failure of a parser for an item that does not parse.
+  pub(crate) fn verify_batch_parsed(
+    keys: &[Result<Bls24PublicKey, Status>],
+    digests: &[[u8; 32]],
+    sigs: &[Self],
+    rng: &mut impl CryptoRng,
+  ) -> Vec<i32> {
+    let parsed: Vec<Result<(Bls24PublicKey, Bls24Signature), Status>> = keys
       .iter()
       .zip(sigs)
-      .map(|(pk, sig)| Ok((pk.parse()?, sig.parse()?)))
+      .map(|(key, sig)| Ok(((*key)?, sig.parse()?)))
       .collect();
     let items: Vec<(&Bls24PublicKey, &[u8; 32], &Bls24Signature)> = parsed
       .iter()

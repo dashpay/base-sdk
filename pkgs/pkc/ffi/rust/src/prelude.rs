@@ -6,4 +6,6 @@
 
 //! Re-exports for no_std compatibility.
 
+pub(crate) use alloc::boxed::Box;
+pub(crate) use alloc::collections::BTreeMap;
 pub(crate) use alloc::vec::Vec;

@@ -17,7 +17,7 @@ use dash_pkc::dh::{Bls24EsEnvelope, Bls24EsMultiEnvelope};
 use rand_core::CryptoRng;
 
 /// A public key, laid out as `dashpkc_bls24_pk`.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(C)]
 pub struct PublicKey {
   bytes: [u8; BLS24_PK_LEN],
