@@ -52,7 +52,7 @@ impl_new! {
 ///   "name": "proposal-name",
 ///   "url": "https://example.com/proposal",
 ///   "payment_address": "XaddressHere",
-///   "payment_amount": "10.5",
+///   "payment_amount": 10.5,
 ///   "start_epoch": 1700000000,
 ///   "end_epoch": 1703000000
 /// }
@@ -69,7 +69,8 @@ pub struct Proposal {
   /// Dash address receiving payment.
   #[getset(get = "pub")]
   payment_address: String,
-  /// Payment amount.
+  /// Payment amount, a number of coins in JSON. One with a part of a duff, which
+  /// the network never pays, does not deserialize.
   #[cfg_attr(feature = "serde", serde(with = "crate::serialize::amount"))]
   #[getset(get_copy = "pub")]
   payment_amount: Amount,
@@ -282,9 +283,62 @@ impl Checkable for Proposal {
 mod tests {
   use super::*;
 
-  use dash_dev::{assert_serde_rt, from_json_slice, Corpus, Value};
+  use dash_dev::{assert_serde_rt, from_json, from_json_slice, json_rejects, to_json, Corpus, Value};
   use rstest::rstest;
   use serde::{Deserialize, Serialize};
+
+  /// A proposal's JSON with `value` in place of the one of `key`.
+  fn proposal_json(key: &str, value: &str) -> String {
+    let fields = [
+      ("type", "1"),
+      ("name", "\"p\""),
+      ("url", "\"https://dash.org\""),
+      ("payment_address", "\"7mUyau75ATy1c6LoZeG3D57jKBkR4iHJkE\""),
+      ("payment_amount", "1"),
+      ("start_epoch", "1"),
+      ("end_epoch", "2"),
+    ];
+    let fields = fields.map(|(k, v)| format!("\"{k}\":{}", if k == key { value } else { v }));
+    format!("{{{}}}", fields.join(","))
+  }
+
+  #[rstest]
+  #[case::whole("200", 20_000_000_000)]
+  #[case::whole_float("2.0", 200_000_000)]
+  #[case::fraction("10.5", 1_050_000_000)]
+  #[case::least_plain_decimal("0.00001", 1000)]
+  #[case::all_digits("20999999.99999999", 2_099_999_999_999_999)]
+  #[case::most("21000000", 2_100_000_000_000_000)]
+  fn payment_amount_is_in_coins(#[case] json: &str, #[case] sat: u64) {
+    let proposal: Proposal = from_json(&proposal_json("payment_amount", json));
+    assert_eq!(proposal.payment_amount.to_sat(), sat);
+    let written = to_json(&proposal);
+    let decimal = json.trim_end_matches(".0");
+    assert!(written.contains(&format!("\"payment_amount\":{decimal},")), "{written}");
+    assert_eq!(from_json::<Proposal>(&written), proposal);
+  }
+
+  /// JSON writers give 999 duffs an exponent, which the network does not read.
+  #[rstest]
+  #[should_panic(expected = "too small for a plain decimal")]
+  fn tiny_payment_amount_is_not_written() {
+    let proposal: Proposal = from_json(&proposal_json("payment_amount", "0.00000999"));
+    assert_eq!(proposal.payment_amount.to_sat(), 999);
+    to_json(&proposal);
+  }
+
+  #[rstest]
+  #[case::negative("-1")]
+  #[case::negative_float("-0.5")]
+  #[case::string("\"10.5\"")]
+  #[case::above_range("21000001")]
+  #[case::overflow("18446744073709551615")]
+  #[case::half_a_duff("0.000000005")]
+  #[case::duff_and_a_half("0.000000015")]
+  #[case::ninth_decimal("0.123456789")]
+  fn payment_amount_refuses(#[case] json: &str) {
+    assert!(json_rejects::<Proposal>(&proposal_json("payment_amount", json)));
+  }
 
   #[rstest]
   fn corpus_govobj_wire() {
@@ -347,6 +401,8 @@ mod tests {
         if let Some(e) = proposal.check() {
           panic!("{label}: proposal check: {e}");
         }
+        let written: Value = from_json(&to_json(&proposal));
+        assert_eq!(written["payment_amount"], details.data["payment_amount"], "{label}");
       }
 
       let mut encoded = Vec::new();
