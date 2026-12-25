@@ -8,6 +8,7 @@
 //! special transactions.
 
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
+use crate::payload::AssetLock;
 use crate::prelude::*;
 use crate::sptx::{PayloadError, PayloadInvalid, TxType};
 use crate::{codec_type, hash_impl};
@@ -334,13 +335,16 @@ impl Checkable for Transaction {
       }
     }
 
+    if let Some(e) = self.check_carrier() {
+      return Some(TxInvalid::PayloadCheck(e));
+    }
     if let Some(result) = self.decode_payload() {
       match result {
         Ok(ref payload) if payload.is_unknown() => {
           return Some(TxInvalid::PayloadCheck(PayloadInvalid::UnknownType(self.tx_type)));
         }
         Ok(payload) => {
-          if let Some(e) = payload.check() {
+          if let Some(e) = payload.check().or_else(|| payload.check_carrier(self)) {
             return Some(TxInvalid::PayloadCheck(e));
           }
         }
@@ -428,6 +432,18 @@ impl Transaction {
     }))
   }
 
+  /// Checks what the special type asks of the inputs and outputs, before the
+  /// payload is read.
+  fn check_carrier(&self) -> Option<PayloadInvalid> {
+    if !self.has_extra_payload() {
+      return None;
+    }
+    match self.tx_type {
+      TxType::AssetLock => AssetLock::locked_amount(self).err().map(PayloadInvalid::AssetLock),
+      _ => None,
+    }
+  }
+
   /// Returns `true` when the only input spends the null outpoint.
   pub(crate) fn is_coinbase(&self) -> bool {
     self.inputs.len() == 1 && self.inputs[0].prevout.is_null()
@@ -452,7 +468,7 @@ impl fmt::Display for Transaction {
 pub(crate) mod tests {
   use super::*;
 
-  use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus};
+  use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus, Value};
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -566,16 +582,65 @@ pub(crate) mod tests {
   /// `dash-cli -regtest decoderawtransaction <raw>` decodes it.
   const REGTEST_UNLOCK: (&str, &str) = ("0f9db35643e5ebca413fe5be12144185adb7236f051dbcb872162c14cea2523a", "03000900000190cff40500000000232102472c66bc4fd71f30167ac9b8888944ca749dcb0a130329ab95380be0a43c25b0ac000000009102210300000000000070110100c80300002a3631100ae30009d1bf863e5db641069985121ad4ab37dfda0800a65cc1116088250d04fb32aef4219a552f35627d46a9f448a742564cb9e7c4b107325e1f875f64a0c90d517b137cb44d359e401dce015a077ec33ba4c078e4b74f252181943daa2cc30eb90b693e3aee521016f22ddecc52b0e4c79781b76c8def1c66db46");
 
+  /// The transactions of a corpus section, by txid.
+  fn carriers(section: &str) -> alloc::collections::BTreeMap<String, Transaction> {
+    let mut txs = alloc::collections::BTreeMap::new();
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), section);
+    corpus.entries::<Value>(section, |raw, _, label| {
+      txs.insert(label.into(), Transaction::decode(&mut &raw[..]).unwrap());
+    });
+    txs
+  }
+
   /// The asset unlock `txid` of the corpus.
   fn unlock(txid: &str) -> Transaction {
-    let mut tx = None;
-    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "assetunlock");
-    corpus.entries::<crate::AssetUnlock>("assetunlock", |raw, _, label| {
-      if label == txid {
-        tx = Some(Transaction::decode(&mut &raw[..]).unwrap());
-      }
-    });
-    tx.unwrap()
+    carriers("assetunlock").remove(txid).unwrap()
+  }
+
+  /// Edits the outputs of an asset lock, of which `burn` is the one that locks
+  /// the amount.
+  #[rstest]
+  #[case::unchanged(|_: &mut Vec<TxOut>, _: usize| {}, None)]
+  #[case::extra_byte(
+    |outputs: &mut Vec<TxOut>, burn: usize| outputs[burn].script_pubkey = ScriptPubKeyBuf::from_bytes(vec![0x6A, 0, 0]),
+    Some("bad-assetlocktx-non-empty-return")
+  )]
+  #[case::bare_return(
+    |outputs: &mut Vec<TxOut>, burn: usize| outputs[burn].script_pubkey = ScriptPubKeyBuf::from_bytes(vec![0x6A]),
+    Some("bad-assetlocktx-non-empty-return")
+  )]
+  #[case::no_value(
+    |outputs: &mut Vec<TxOut>, burn: usize| outputs[burn].value = SignedAmount::ZERO,
+    Some("bad-assetlocktx-opreturn-outofrange")
+  )]
+  #[case::two(
+    |outputs: &mut Vec<TxOut>, burn: usize| outputs.push(outputs[burn].clone()),
+    Some("bad-assetlocktx-multiple-return")
+  )]
+  #[case::none(
+    |outputs: &mut Vec<TxOut>, burn: usize| outputs[burn].script_pubkey = ScriptPubKeyBuf::new(),
+    Some("bad-assetlocktx-no-return")
+  )]
+  #[case::one_duff_short(
+    |outputs: &mut Vec<TxOut>, burn: usize| {
+      outputs[burn].value = SignedAmount::from_sat(outputs[burn].value.to_sat() - 1).unwrap();
+    },
+    Some("bad-assetlocktx-creditamount")
+  )]
+  #[case::one_duff_over(
+    |outputs: &mut Vec<TxOut>, burn: usize| {
+      outputs[burn].value = SignedAmount::from_sat(outputs[burn].value.to_sat() + 1).unwrap();
+    },
+    Some("bad-assetlocktx-creditamount")
+  )]
+  fn asset_lock_burns_what_it_credits(#[case] edit: fn(&mut Vec<TxOut>, usize), #[case] expected: Option<&str>) {
+    let (_, mut tx) = carriers("assetlock").pop_first().unwrap();
+    let is_burn = |out: &TxOut| out.script_pubkey.as_bytes() == [0x6A, 0];
+    let burn = tx.outputs.iter().position(is_burn).unwrap();
+    edit(&mut tx.outputs, burn);
+    let error = tx.check().map(|e| e.to_string());
+    let found = error.as_deref().map(|e| e.split(": ").nth(1).unwrap_or(e));
+    assert_eq!(found, expected);
   }
 
   #[rstest]
