@@ -12,4 +12,4 @@ mod object;
 mod vote;
 
 pub use object::{GovData, GovObject, GovObjectType, Proposal, ProposalInvalid, Trigger};
-pub use vote::{GovVote, GovVoteBls, GovVoteEcdsa, GovVoteEcdsaSer, VoteOutcome, VoteSignal};
+pub use vote::{GovVote, GovVoteBls, GovVoteEcdsa, GovVoteEcdsaSer, GovVoteInvalid, VoteOutcome, VoteSignal};
