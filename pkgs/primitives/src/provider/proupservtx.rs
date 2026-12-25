@@ -164,7 +164,7 @@ impl Checkable for ProUpServTx {
       return Some(e);
     }
 
-    if let Some(e) = check_platform_fields(self.version, self.mn_type, self.platform_fields()) {
+    if let Some(e) = check_platform_fields(self.version, self.mn_type, self.platform_fields(), &self.net_info) {
       return Some(e);
     }
 

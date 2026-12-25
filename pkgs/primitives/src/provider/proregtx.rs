@@ -348,7 +348,7 @@ impl Checkable for ProRegTx {
 
     // The reference checks the reward with the payload itself, and the
     // platform fields only after that.
-    check_platform_fields(self.version, self.mn_type, self.platform_fields())
+    check_platform_fields(self.version, self.mn_type, self.platform_fields(), &self.net_info)
   }
 }
 

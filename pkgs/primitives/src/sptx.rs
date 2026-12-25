@@ -217,6 +217,15 @@ pub enum ProTxInvalid {
   /// `bad-protx-platform-nodeid`
   #[error("bad-protx-platform-nodeid")]
   NullPlatformNodeId,
+  /// `bad-protx-platform-p2p-port`
+  #[error("bad-protx-platform-p2p-port: {port}")]
+  BadPlatformP2pPort { port: u16 },
+  /// `bad-protx-platform-http-port`
+  #[error("bad-protx-platform-http-port: {port}")]
+  BadPlatformHttpPort { port: u16 },
+  /// `bad-protx-platform-dup-ports`
+  #[error("bad-protx-platform-dup-ports")]
+  DuplicatePlatformPorts,
   /// `bad-protx-operator-payee`
   #[error("bad-protx-operator-payee")]
   BadOperatorPayoutScript,
