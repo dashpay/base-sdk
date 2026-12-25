@@ -8,7 +8,7 @@
 //! special transactions.
 
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
-use crate::payload::{AssetLock, AssetUnlock};
+use crate::payload::{AssetLock, AssetUnlock, CbTxInvalid};
 use crate::prelude::*;
 use crate::sptx::{PayloadError, PayloadInvalid, TxType};
 use crate::{codec_type, hash_impl};
@@ -439,6 +439,7 @@ impl Transaction {
       return None;
     }
     match self.tx_type {
+      TxType::CoinbaseCommitment if !self.is_coinbase() => Some(PayloadInvalid::CbTx(CbTxInvalid::NotCoinbase)),
       TxType::AssetLock => AssetLock::locked_amount(self).err().map(PayloadInvalid::AssetLock),
       TxType::AssetUnlock => AssetUnlock::check_carrier(self).map(PayloadInvalid::AssetUnlock),
       _ => None,
@@ -614,6 +615,15 @@ pub(crate) mod tests {
     tx.outputs = vec![tx.outputs[0].clone(); outputs];
     let expected = expected.map(|e| TxInvalid::PayloadCheck(PayloadInvalid::AssetUnlock(e)));
     assert_eq!(tx.check(), expected);
+  }
+
+  #[rstest]
+  fn coinbase_commitment_needs_a_coinbase() {
+    let (_, mut tx) = carriers("cbtx").pop_first().unwrap();
+    assert_eq!(tx.check(), None);
+    tx.inputs[0].prevout = OutPoint::new(TxHash::from_lendian([1; 32]), 0);
+    let expected = TxInvalid::PayloadCheck(PayloadInvalid::CbTx(CbTxInvalid::NotCoinbase));
+    assert_eq!(tx.check(), Some(expected));
   }
 
   /// Edits the outputs of an asset lock. `burn` is the index of the output that

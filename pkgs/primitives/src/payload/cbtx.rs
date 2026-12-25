@@ -145,6 +145,9 @@ pub enum CbTxInvalid {
   /// `bad-cbtx-unexpected-field`
   #[error("bad-cbtx-unexpected-field")]
   UnexpectedField,
+  /// `bad-cbtx-invalid`
+  #[error("bad-cbtx-invalid")]
+  NotCoinbase,
 }
 
 impl Checkable for CoinbaseCommitment {
