@@ -418,6 +418,25 @@ mod tests {
     assertion();
   }
 
+  /// Coefficients `sk` and `-sk` cancel at id 1, which leaves no secret key.
+  fn assert_sk_derive_share_refuses_zero<S: BlsScheme>() {
+    let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
+    let neg = sk.negate().unwrap();
+    assert_eq!(
+      Bls12SecretKey::derive_share(&[&sk, &neg], &make_id(1)),
+      Err(BlsError::InvalidSecretKey)
+    );
+    // At id 2 the polynomial evaluates to `-sk`.
+    assert_eq!(Bls12SecretKey::derive_share(&[&sk, &neg], &make_id(2)), Ok(neg));
+  }
+
+  #[rstest]
+  #[case::chia(assert_sk_derive_share_refuses_zero::<BlsScChia>)]
+  #[case::ietf(assert_sk_derive_share_refuses_zero::<BlsScIetf>)]
+  fn sk_derive_share_refuses_zero(#[case] assertion: fn()) {
+    assertion();
+  }
+
   /// Evaluating the verification-vector polynomial needs at least two
   /// coefficients, so a single master key is rejected.
   fn assert_derive_share_rejects_short_vv<S: BlsScheme>() {

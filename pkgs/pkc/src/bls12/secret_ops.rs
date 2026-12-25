@@ -399,6 +399,25 @@ mod tests {
     assertion();
   }
 
+  /// A key and its negation sum to zero, which is no secret key.
+  fn assert_aggregate_refuses_zero_sum<S: BlsScheme>() {
+    let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
+    let neg = sk.negate().unwrap();
+    assert_eq!(Bls12SecretKey::aggregate(&[&sk, &neg]), Err(BlsError::InvalidSecretKey));
+    // A third key takes the sum off zero.
+    assert_eq!(
+      Bls12SecretKey::aggregate(&[&sk, &neg, &sk]).unwrap().to_bytes(),
+      sk.to_bytes()
+    );
+  }
+
+  #[rstest]
+  #[case::chia(assert_aggregate_refuses_zero_sum::<BlsScChia>)]
+  #[case::ietf(assert_aggregate_refuses_zero_sum::<BlsScIetf>)]
+  fn aggregate_refuses_zero_sum(#[case] assertion: fn()) {
+    assertion();
+  }
+
   /// `at == ta`, so `t(aG) == a(tG)`.
   fn assert_tweak_mul_commutes<S: BlsScheme>() {
     let a = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
