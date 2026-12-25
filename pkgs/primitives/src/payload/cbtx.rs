@@ -10,7 +10,7 @@ use crate::codec::impl_payload;
 use crate::{hash_impl, MerkleRoot};
 
 use bitcoin_units::BlockHeight;
-use dash_pkc::bls::BlsSigBytes;
+use dash_pkc::bls::{BlsScIetf, BlsSigBytes};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{enum_map, impl_new, impl_num, Checkable, CompactSize, Numeric};
@@ -148,6 +148,9 @@ pub enum CbTxInvalid {
   /// `bad-cbtx-invalid`
   #[error("bad-cbtx-invalid")]
   NotCoinbase,
+  /// `bad-cbtx-cldiff`
+  #[error("bad-cbtx-cldiff: {diff}")]
+  BadClHeightDiff { diff: u64 },
 }
 
 impl Checkable for CoinbaseCommitment {
@@ -188,11 +191,44 @@ impl Checkable for CoinbaseCommitment {
       return Some(CbTxInvalid::UnexpectedField);
     }
 
-    None
+    // The offset leads to a block of the chain, or is 0 with no ChainLock.
+    let diff = self.best_cl_height_diff?;
+    let is_sound = if self.has_chainlock() {
+      self.height_before(diff).is_some()
+    } else {
+      diff == 0
+    };
+    (!is_sound).then_some(CbTxInvalid::BadClHeightDiff { diff })
   }
 }
 
 hash_impl!(CoinbaseCommitment);
+
+impl CoinbaseCommitment {
+  /// Height of the block that the carried ChainLock covers, `None` without a
+  /// ChainLock or with an offset past the genesis block.
+  ///
+  /// It counts from the height that the payload states, which has to be that of
+  /// its block.
+  pub fn chainlock_height(&self) -> Option<u32> {
+    let diff = self.best_cl_height_diff.filter(|_| self.has_chainlock())?;
+    self.height_before(diff)
+  }
+
+  /// Height of the block that is `diff` blocks before the previous one.
+  fn height_before(&self, diff: u64) -> Option<u32> {
+    let diff = u32::try_from(diff).ok()?.checked_add(1)?;
+    self.height.to_u32().checked_sub(diff)
+  }
+
+  /// Whether the payload carries a ChainLock signature, which one that is not
+  /// canonical does not count as.
+  fn has_chainlock(&self) -> bool {
+    self
+      .best_cl_signature
+      .is_some_and(|sig| !sig.is_null() && sig.is_canonical::<BlsScIetf>())
+  }
+}
 
 impl fmt::Display for CoinbaseCommitment {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -277,6 +313,31 @@ mod tests {
     let cbtx = CoinbaseCommitment::decode(&mut cursor).unwrap();
     assert!(cursor.is_empty());
     assert_eq!(cbtx.check(), expected);
+  }
+
+  /// A ChainLock is on an earlier block, and its absence has no offset.
+  #[rstest]
+  #[case::genesis(true, 6, None)]
+  #[case::before_genesis(true, 7, Some(CbTxInvalid::BadClHeightDiff { diff: 7 }))]
+  #[case::absent(false, 0, None)]
+  #[case::absent_with_offset(false, 1, Some(CbTxInvalid::BadClHeightDiff { diff: 1 }))]
+  fn chainlock_offset(
+    activation: CoinbaseCommitment,
+    #[case] locked: bool,
+    #[case] diff: u64,
+    #[case] expected: Option<CbTxInvalid>,
+  ) {
+    let cbtx = CoinbaseCommitment {
+      height: BlockHeight::from_u32(7),
+      best_cl_height_diff: Some(diff),
+      best_cl_signature: activation
+        .best_cl_signature
+        .map(|sig| if locked { sig } else { BlsSigBytes::default() }),
+      ..activation
+    };
+    assert_eq!(cbtx.check(), expected);
+    let height = (locked && expected.is_none()).then_some(0);
+    assert_eq!(cbtx.chainlock_height(), height);
   }
 
   /// Only version 4 and later read the asset unlock root.
