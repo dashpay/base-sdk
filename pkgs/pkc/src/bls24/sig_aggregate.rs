@@ -25,7 +25,7 @@ impl Bls24SecretKey {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidSecretKey`
-  /// when a key was zeroized or the sum is zero.
+  /// when a key or the sum is zero.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
     let (first, rest) = keys.split_first().ok_or(BlsError::EmptyAggregation)?;
     wiped(|| {
@@ -227,7 +227,7 @@ mod tests {
   fn aggregate_refuses_a_zeroized_key() {
     let [live, other, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
     let mut zeroized = other.clone();
-    zeroized.zeroize();
+    zeroized.0.zeroize();
     assert!(Bls24SecretKey::aggregate(&[&live, &other]).is_ok());
     for keys in [[&live, &zeroized], [&zeroized, &live]] {
       assert_eq!(Bls24SecretKey::aggregate(&keys).err(), Some(BlsError::InvalidSecretKey));

@@ -26,11 +26,11 @@ use dash_types::dlgt_scodec;
 use dash_types::type_id::TypeId;
 use dash_types::{qtypestr, type_cvrt};
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
-/// A BLS secret key (32-byte scalar).
+/// A BLS secret key (32-byte scalar, zeroized on drop).
 #[cfg_attr(feature = "codec", derive(TypeId))]
 pub struct Bls12SecretKey<S: BlsScheme>(pub(crate) S::InnerSk);
 
@@ -114,8 +114,7 @@ impl<S: BlsScheme> Bls12SecretKey<S> {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when the scalar is zero, including after the
-  /// key has been zeroized.
+  /// Returns `InvalidSecretKey` when the scalar is zero.
   pub fn negate(&self) -> Result<Self, BlsError> {
     S::negate_sk(&self.0).map(Self::from_inner)
   }
@@ -185,7 +184,7 @@ impl<S: BlsScheme> Clone for Bls12SecretKey<S> {
 
 impl<S: BlsScheme> Drop for Bls12SecretKey<S> {
   fn drop(&mut self) {
-    self.zeroize();
+    S::zeroize_sk(&mut self.0);
   }
 }
 
@@ -202,12 +201,6 @@ impl<S: BlsScheme> PartialEq for Bls12SecretKey<S> {
   fn eq(&self, other: &Self) -> bool {
     use subtle::ConstantTimeEq;
     (*self.to_bytes()).ct_eq(&*other.to_bytes()).into()
-  }
-}
-
-impl<S: BlsScheme> Zeroize for Bls12SecretKey<S> {
-  fn zeroize(&mut self) {
-    S::zeroize_sk(&mut self.0);
   }
 }
 

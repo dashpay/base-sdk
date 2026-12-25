@@ -146,3 +146,6 @@ extensions:
       - ["Eddsa", "Signature", "Hashable"]                # Follows from `Decode`
       - ["Eddsa", "Signature", "SerBound"]                # Follows from `Decode`
       - ["Eddsa", "Signature", "TypeId"]                  # Follows from `Decode`
+      # Wiping
+      - ["Bls12", "SecretKey", "Zeroize"]                 # Zero is no key, so only drop wipes
+      - ["Bls24", "SecretKey", "Zeroize"]                 # Zero is no key, so only drop wipes

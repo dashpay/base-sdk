@@ -18,7 +18,7 @@ use dash_types::qtypestr;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::ZeroizeOnDrop;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::hash::{Hash, Hasher};
@@ -76,12 +76,6 @@ impl<S: BlsScheme> Debug for Bls12SkShare<S> {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
     write!(f, "(id={:?})", self.id)
-  }
-}
-
-impl<S: BlsScheme> Zeroize for Bls12SkShare<S> {
-  fn zeroize(&mut self) {
-    self.sk.zeroize();
   }
 }
 
