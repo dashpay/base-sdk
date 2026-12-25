@@ -244,11 +244,7 @@ impl Signable for ProRegTx {
 
 /// The digest a [`JoinSig`] signs.
 pub(super) fn join_digest((tx, ptx): &(Transaction, ProRegTx)) -> [u8; 32] {
-  let mut prevouts = Vec::new();
   let mut outputs = Vec::new();
-  for input in tx.inputs() {
-    input.prevout().encode(&mut prevouts);
-  }
   for output in tx.outputs() {
     output.encode(&mut outputs);
   }
@@ -257,7 +253,7 @@ pub(super) fn join_digest((tx, ptx): &(Transaction, ProRegTx)) -> [u8; 32] {
   String::from(PREFIX_STR).encode(&mut buf);
   ptx.version.encode(&mut buf);
   write_tx_header(tx, &mut buf);
-  sha256d(&prevouts).encode(&mut buf);
+  tx.inputs_hash().encode(&mut buf);
   for input in tx.inputs() {
     input.sequence().encode(&mut buf);
   }
