@@ -17,6 +17,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use core::ops::{Add, Mul, Neg, Sub};
 use core::ptr::{null, null_mut};
+use core::slice::from_ref;
 
 /// Serialize a scalar to its 32-byte big-endian encoding.
 pub(crate) fn bendian_from_scalar(scalar: &blst_scalar) -> [u8; 32] {
@@ -41,45 +42,55 @@ unsafe fn read_const<T: Copy>(ptr: *const T) -> T {
   unsafe { *ptr }
 }
 
-/// Whether `e(G1 generator, lhs_g2)` equals the product of `e(g1, g2)` over
+/// Whether `e(lhs_g2, G1 generator)` equals the product of `e(g2, g1)` over
 /// the paired slices, the multi-pairing behind per-signer-message verifying.
 pub(crate) fn pairings_equal_with_g1_generator_prod(lhs_g2: &G2Affine, rhs_g2: &[G2], rhs_g1: &[&G1Affine]) -> bool {
   if rhs_g2.len() != rhs_g1.len() || rhs_g2.is_empty() {
     return false;
   }
 
-  let lhs_g2_aff = blst_p2_affine::from(*lhs_g2);
-  let g1_generator = blst_p1_affine::from(G1Affine::generator());
-  let mut lhs = unsafe { read_const(blst_fp12_one()) };
-  let mut rhs = unsafe { read_const(blst_fp12_one()) };
+  // A pair with a point at infinity counts as one. The shared Miller loop
+  // takes finite points alone, so such a pair stays out of it.
+  let finite = rhs_g2
+    .iter()
+    .zip(rhs_g1)
+    .filter(|(g2, g1)| !g2.is_inf() && !g1.is_inf());
+  let (hashes, mut ps): (Vec<blst_p2>, Vec<blst_p1_affine>) = finite.map(|(g2, g1)| (g2.0, g1.0)).unzip();
+  // `p2_affines` would start the thread pool of blst, even for one point.
+  let mut qs = Vec::with_capacity(hashes.len() + 1);
+  qs.resize(hashes.len(), blst_p2_affine::default());
+  if !hashes.is_empty() {
+    unsafe { blst_p2s_to_affine(qs.as_mut_ptr(), [hashes.as_ptr(), null()].as_ptr(), hashes.len()) };
+  }
+  // The negated generator takes the pairing of `lhs_g2` into the product.
+  if !lhs_g2.is_inf() {
+    let mut generator = G1Affine::generator().0;
+    let y = generator.y;
+    unsafe { blst_fp_cneg(&mut generator.y, &y, true) };
+    qs.push(lhs_g2.0);
+    ps.push(generator);
+  }
+  if qs.is_empty() {
+    return true;
+  }
 
+  let one = unsafe { read_const(blst_fp12_one()) };
+  let (mut product, mut out) = (one, one);
   unsafe {
-    blst_miller_loop(&mut lhs, &lhs_g2_aff, &g1_generator);
-    for (g2, g1) in rhs_g2.iter().zip(rhs_g1) {
-      let g2_aff = blst_p2_affine::from(g2.to_affine());
-      let g1_aff = blst_p1_affine::from(**g1);
-      let mut term = read_const(blst_fp12_one());
-      blst_miller_loop(&mut term, &g2_aff, &g1_aff);
-      let acc = rhs;
-      blst_fp12_mul(&mut rhs, &acc, &term);
-    }
-    blst_fp12_finalverify(&lhs, &rhs)
+    blst_miller_loop_n(
+      &mut product,
+      [qs.as_ptr(), null()].as_ptr(),
+      [ps.as_ptr(), null()].as_ptr(),
+      qs.len(),
+    );
+    blst_final_exp(&mut out, &product);
+    blst_fp12_is_one(&out)
   }
 }
 
 /// Pairing check `e(lhs_g2, G1) == e(rhs_g2, rhs_g1)`
 pub(crate) fn pairings_equal_with_g1_generator(lhs_g2: &G2Affine, rhs_g2: &G2, rhs_g1: &G1Affine) -> bool {
-  let lhs_g2_aff = blst_p2_affine::from(*lhs_g2);
-  let rhs_g2_aff = blst_p2_affine::from(rhs_g2.to_affine());
-  let rhs_g1_aff = blst_p1_affine::from(*rhs_g1);
-  let g1_generator = blst_p1_affine::from(G1Affine::generator());
-  let mut lhs = unsafe { read_const(blst_fp12_one()) };
-  let mut rhs = unsafe { read_const(blst_fp12_one()) };
-  unsafe {
-    blst_miller_loop(&mut lhs, &lhs_g2_aff, &g1_generator);
-    blst_miller_loop(&mut rhs, &rhs_g2_aff, &rhs_g1_aff);
-    blst_fp12_finalverify(&lhs, &rhs)
-  }
+  pairings_equal_with_g1_generator_prod(lhs_g2, from_ref(rhs_g2), &[rhs_g1])
 }
 
 /// Hashes `msg` to G2 under `dst`.
@@ -508,6 +519,11 @@ impl Point for G1 {
 }
 
 impl G1Affine {
+  /// Whether the point is at infinity.
+  pub(crate) fn is_inf(&self) -> bool {
+    unsafe { blst_p1_affine_is_inf(&self.0) }
+  }
+
   /// Whether the point satisfies the curve equation, in any subgroup.
   pub(crate) fn on_curve(&self) -> bool {
     unsafe { blst_p1_affine_on_curve(&self.0) }
@@ -686,5 +702,83 @@ impl G2Affine {
       return Err(rc);
     }
     Ok(Self(aff))
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
+mod tests {
+  use super::*;
+  use crate::tests::bls12::{G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF};
+
+  use dash_dev::rng::RngSeeded;
+  use ff::Field;
+  use rstest::rstest;
+
+  /// The pairing check over one Miller loop for each pair.
+  fn equal_pair_by_pair(lhs: &G2Affine, rhs_g2: &[G2], rhs_g1: &[G1Affine]) -> bool {
+    let miller = |g2: &G2Affine, g1: &G1Affine| {
+      let mut out = unsafe { read_const(blst_fp12_one()) };
+      unsafe { blst_miller_loop(&mut out, &g2.0, &g1.0) };
+      out
+    };
+    let product = rhs_g2
+      .iter()
+      .zip(rhs_g1)
+      .map(|(g2, g1)| miller(&g2.to_affine(), g1))
+      .reduce(|acc, term| {
+        let mut out = unsafe { read_const(blst_fp12_one()) };
+        unsafe { blst_fp12_mul(&mut out, &acc, &term) };
+        out
+      })
+      .unwrap();
+    unsafe { blst_fp12_finalverify(&miller(lhs, &G1Affine::generator()), &product) }
+  }
+
+  /// One loop over all pairs agrees with a loop for each, on both sides of
+  /// the 16 pairs that blst takes at once. Infinity on any side counts as one
+  /// and points outside the subgroup keep their pairings.
+  #[rstest]
+  fn one_miller_loop_agrees_with_many(#[values(1, 2, 3, 15, 16, 17, 33)] n: usize) {
+    let mut rng = RngSeeded(3);
+    let secrets: Vec<Fr> = (0..n).map(|_| Fr::random(&mut rng)).collect();
+    let g2: Vec<G2> = (0..n).map(|_| G2::generator() * Fr::random(&mut rng)).collect();
+    let g1: Vec<G1Affine> = secrets.iter().map(|s| (G1::generator() * *s).to_affine()).collect();
+    let lhs = g2.iter().zip(&secrets).fold(G2::default(), |sum, (p, s)| sum + *p * *s);
+    let odd_g1 = G1Affine::uncompress(&G1_OFF_SUBGROUP_IETF).unwrap();
+    let odd_g2 = G2Affine::uncompress(&G2_OFF_SUBGROUP_IETF).unwrap();
+    let check = |lhs: G2, g2: &[G2], g1: &[G1Affine]| {
+      let lhs = lhs.to_affine();
+      let equal = pairings_equal_with_g1_generator_prod(&lhs, g2, &g1.iter().collect::<Vec<_>>());
+      assert_eq!(equal, equal_pair_by_pair(&lhs, g2, g1));
+      equal
+    };
+    assert!(check(lhs, &g2, &g1));
+    assert!(!check(lhs + G2::generator(), &g2, &g1));
+    assert!(!check(G2::default(), &g2, &g1));
+
+    let last = n - 1;
+    let without_last = lhs + (-(g2[last] * secrets[last]));
+    let (mut infinite_g2, mut infinite_g1) = (g2.clone(), g1.clone());
+    infinite_g2[last] = G2::default();
+    infinite_g1[last] = G1Affine::default();
+    assert!(check(without_last, &infinite_g2, &g1));
+    assert!(check(without_last, &g2, &infinite_g1));
+    assert!(!check(lhs, &infinite_g2, &g1));
+    assert!(check(G2::default(), &vec![G2::default(); n], &g1));
+
+    // `odd_g2` and the generator pair alike on both sides.
+    let odd = odd_g2.to_projective();
+    let generators = vec![G1Affine::generator(); n];
+    let mut one_odd = vec![G2::default(); n];
+    one_odd[last] = odd;
+    assert!(check(odd, &one_odd, &generators));
+    assert!(!check(G2::default(), &one_odd, &generators));
+
+    let (mut odd_g2s, mut odd_g1s) = (g2.clone(), g1.clone());
+    odd_g2s[last] = odd;
+    odd_g1s[last] = odd_g1;
+    check(lhs, &g2, &odd_g1s);
+    check(lhs, &odd_g2s, &odd_g1s);
   }
 }
