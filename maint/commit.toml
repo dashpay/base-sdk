@@ -51,6 +51,7 @@ nouns = [
 ]
 
 [namespace.bells]
+[namespace.llmq]
 [namespace.num]
 [namespace.p2p_core]
 [namespace.params]

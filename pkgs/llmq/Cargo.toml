@@ -1,0 +1,63 @@
+[package]
+name = "dash-llmq"
+version = "0.0.0"
+exclude = [
+  "*.bazel",
+  "*.just",
+  "contrib",
+]
+readme = "README.md"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+bench = false
+
+[features]
+default = []
+std = [
+  "bitcoin_hashes/std",
+  "dash-num/std",
+  "dash-pkc/std",
+  "dash-types/std",
+]
+serde = [
+  "dep:serde",
+  "dash-num/serde",
+  "dash-pkc/serde",
+  "dash-types/serde",
+]
+full = ["std", "serde"]
+portable = ["dash-pkc/portable"]
+
+[dependencies]
+bitcoin_hashes = { workspace = true, features = ["alloc"] }
+dash-num = { version = "0.3.1-beta", path = "../num", default-features = false, features = [
+  "codec",
+] }
+dash-pkc = { version = "0.4.0-beta", path = "../pkc", default-features = false, features = [
+  "codec",
+] }
+dash-types = { version = "0.3.0-beta", path = "../types", default-features = false, features = [
+  "codec",
+] }
+getset = { workspace = true }
+serde = { workspace = true, features = [
+  "alloc",
+  "derive",
+], optional = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }
+serde = { workspace = true, features = ["derive", "std"] }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+features = ["portable"]

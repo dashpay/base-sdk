@@ -86,6 +86,12 @@ bells:
   - fuzz/bells/**
   - pkgs/bells/**
 
+llmq:
+  - pkgs/bells/**
+  - pkgs/llmq/**
+  - pkgs/num/**
+  - pkgs/pkc/**
+  - pkgs/types/**
 
 num:
   - pkgs/num/**

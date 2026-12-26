@@ -4,6 +4,7 @@ members = [
   "meta/dev",
   "meta/ffi",
   "pkgs/bells",
+  "pkgs/llmq",
   "pkgs/num",
   "pkgs/params",
   "pkgs/p2p_core",

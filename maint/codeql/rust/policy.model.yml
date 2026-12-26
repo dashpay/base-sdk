@@ -20,6 +20,7 @@ extensions:
       - ["bells-fuzz",         "no-serde"]
       - ["dash-dev",           "private, no-derive"]
       - ["dash-ffi-meta",      "no-serde"]
+      - ["dash-llmq",          "enforced, getter, unencodable"]
       - ["dash-num",           "enforced"]
       - ["dash-p2p-core",      "enforced, getter, unencodable"]
       - ["dash-params",        "enforced, no-serde, unencodable"]

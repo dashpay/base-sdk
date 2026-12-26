@@ -555,10 +555,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash-llmq"
+version = "0.0.0"
+dependencies = [
+ "bitcoin_hashes",
+ "dash-num",
+ "dash-pkc",
+ "dash-types",
+ "getset",
+ "rstest",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "dash-meta-bazel"
 version = "0.0.0"
 dependencies = [
  "bells",
+ "dash-llmq",
  "dash-num",
  "dash-p2p-core",
  "dash-params",
