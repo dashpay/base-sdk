@@ -31,6 +31,9 @@ The following platforms are supported as `target`s **excluding the `host` platfo
 | `x86_64-apple-darwin`       | Mach-O        | macOS SDK with libcxx       |
 | `aarch64-unknown-linux-gnu` | ELF           | glibc                       |
 | `x86_64-unknown-linux-gnu`  | ELF           | glibc                       |
+| `aarch64-unknown-freebsd`   | ELF           | FreeBSD base with libcxx    |
+| `x86_64-unknown-freebsd`    | ELF           | FreeBSD base with libcxx    |
+| `x86_64-unknown-netbsd`     | ELF           | NetBSD sets with libstdc++  |
 | `x86_64-pc-windows-gnu`     | PE32+         | MinGW-w64                   |
 | `wasm32-unknown-unknown`    | Wasm          | *None*, no libc(++) support |
 

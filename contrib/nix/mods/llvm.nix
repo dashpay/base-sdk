@@ -14,9 +14,11 @@ let
   # What each system offers a program to talk to it, apart from the
   # compiler, its runtime and its tools.
   sdks = {
+    sysrootFreebsd = import ./sysroot_freebsd.nix { inherit pkgs; };
     sysrootGlibc = import ./sysroot_glibc.nix { inherit pkgs; };
     sysrootMingw64 = import ./sysroot_mingw64.nix { inherit pkgs; };
     sysrootMusl = import ./sysroot_musl.nix { inherit pkgs; };
+    sysrootNetbsd = import ./sysroot_netbsd.nix { inherit pkgs; };
     sysrootXcode = import ./sysroot_xcode.nix { inherit pkgs; };
   };
 
@@ -38,7 +40,9 @@ let
       )
       [
         ./llvm_darwin.nix
+        ./llvm_freebsd.nix
         ./llvm_linux.nix
+        ./llvm_netbsd.nix
         ./llvm_windows.nix
         ./llvm_wasm.nix
       ];

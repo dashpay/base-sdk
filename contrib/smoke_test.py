@@ -70,6 +70,9 @@ TARGETS = [
   ("x86_64-apple-darwin", "Mach-O", "x86_64"),
   ("aarch64-unknown-linux-gnu", "ELF", "arm64"),
   ("x86_64-unknown-linux-gnu", "ELF", "x86_64"),
+  ("aarch64-unknown-freebsd", "ELF", "arm64"),
+  ("x86_64-unknown-freebsd", "ELF", "x86_64"),
+  ("x86_64-unknown-netbsd", "ELF", "x86_64"),
   ("x86_64-pc-windows-gnu", "PE", "x86_64"),
   ("wasm32-unknown-unknown", "wasm", "wasm32"),
 ]
