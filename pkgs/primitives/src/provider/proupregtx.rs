@@ -194,7 +194,6 @@ impl fmt::Display for ProUpRegTx {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::provider::share::tests::script;
 
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx, check_sptx_raw, vec_from_hex, Corpus};
   use dash_script::Recipient;
@@ -248,7 +247,7 @@ mod tests {
 
   /// The first payout of `ptx` paid to `key` instead.
   fn first_to(ptx: &mut ProUpRegTx, key: PubKeyHash) {
-    ptx.payouts[0] = PayoutShare::new(script(Recipient::PubKeyHash(key)), ptx.payouts[0].reward());
+    ptx.payouts[0] = PayoutShare::new(Recipient::PubKeyHash(key).to_script(), ptx.payouts[0].reward());
   }
 
   /// Payouts are checked with the voting key and without an owner key.
@@ -261,7 +260,7 @@ mod tests {
   #[case::payout_to_null_key(update(), |ptx: &mut ProUpRegTx| first_to(ptx, PubKeyHash::default()), None)]
   #[case::v2_payout_to_voting(
     basic_bls(),
-    |ptx: &mut ProUpRegTx| ptx.script_payout = script(Recipient::PubKeyHash(ptx.key_id_voting)),
+    |ptx: &mut ProUpRegTx| ptx.script_payout = Recipient::PubKeyHash(ptx.key_id_voting).to_script(),
     Some(ProTxInvalid::PayoutKeyReuse)
   )]
   #[case::payout_version(
