@@ -14,7 +14,7 @@ use crate::bls::{admit_share, impl_batch, verify_admitted, BlsError, BlsShareId,
 use crate::prelude::*;
 
 use bells::p509::{B24509PublicKey, B24509Signature, B24509G2};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 
 impl Bls24Signature {
   /// Verify of each item of a key, a 32-byte hashed message and its
@@ -24,18 +24,25 @@ impl Bls24Signature {
   /// The output of `rng` must be unpredictable to whoever made the items.
   ///
   /// Returns the result of [`Bls24PublicKey::verify_digest`] for each item.
-  pub fn verify_batch_digests<R: CryptoRng + ?Sized>(
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn verify_batch_digests<R: TryCryptoRng + ?Sized>(
     items: &[(&Bls24PublicKey, &[u8; 32], &Self)],
     rng: &mut R,
-  ) -> Vec<Result<(), BlsError>> {
+  ) -> Result<Vec<Result<(), BlsError>>, R::Error> {
     let inner: Vec<(&B24509PublicKey, &[u8], &B24509Signature)> = items
       .iter()
       .map(|(pk, digest, sig)| (&pk.0, digest.as_slice(), &sig.0))
       .collect();
-    B24509Signature::verify_batch(&inner, rng)
-      .into_iter()
-      .map(|result| result.map_err(|_| BlsError::VerifyFailed))
-      .collect()
+    let results = B24509Signature::verify_batch(&inner, rng)?;
+    Ok(
+      results
+        .into_iter()
+        .map(|result| result.map_err(|_| BlsError::VerifyFailed))
+        .collect(),
+    )
   }
 }
 
@@ -53,8 +60,9 @@ impl Bls24PublicKey {
   ///
   /// # Errors
   ///
-  /// Returns `ZeroScalar` on the id zero.
-  pub fn verify_batch_shares<R: CryptoRng + ?Sized>(
+  /// Returns `ZeroScalar` on the id zero, or `EntropyUnavailable` when `rng`
+  /// fails.
+  pub fn verify_batch_shares<R: TryCryptoRng + ?Sized>(
     id: &BlsShareId,
     items: &[(&[Self], &Bls24SecretKey)],
     rng: &mut R,
@@ -70,7 +78,7 @@ impl Bls24PublicKey {
       Ok((coefficients, share))
     });
     let points: Vec<Result<SharePoints<B24509G2>, BlsError>> = points.collect();
-    Ok(verify_admitted(&x, points, rng))
+    verify_admitted(&x, points, rng)
   }
 }
 
@@ -97,7 +105,7 @@ mod tests {
     let pks: Vec<_> = sks.iter().map(Bls24SecretKey::public_key).collect();
     let digests: Vec<[u8; 32]> = (0u8..3).map(|i| [i; 32]).collect();
     let mut sigs: Vec<_> = sks.iter().zip(&digests).map(|(sk, d)| sk.sign_digest(d)).collect();
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+    let mut rng = RngSeeded(5);
     let items: Vec<_> = pks
       .iter()
       .zip(&digests)
@@ -106,7 +114,7 @@ mod tests {
       .collect();
     assert_eq!(
       Bls24Signature::verify_batch_digests(&items, &mut rng),
-      [Ok(()), Ok(()), Ok(())]
+      Ok(vec![Ok(()), Ok(()), Ok(())])
     );
     sigs[1] = sks[1].sign_digest(&[9; 32]);
     let items: Vec<_> = pks
@@ -117,9 +125,9 @@ mod tests {
       .collect();
     assert_eq!(
       Bls24Signature::verify_batch_digests(&items, &mut rng),
-      [Ok(()), Err(BlsError::VerifyFailed), Ok(())]
+      Ok(vec![Ok(()), Err(BlsError::VerifyFailed), Ok(())])
     );
-    assert_eq!(Bls24Signature::verify_batch_digests(&[], &mut rng), []);
+    assert_eq!(Bls24Signature::verify_batch_digests(&[], &mut rng), Ok(vec![]));
   }
 
   /// A master key at infinity is refused as deriving a share from it is, even

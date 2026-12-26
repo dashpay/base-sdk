@@ -11,7 +11,7 @@ use crate::prelude::*;
 
 use ff::PrimeField;
 use group::Group;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 
 use core::cmp::Reverse;
 
@@ -20,28 +20,36 @@ use core::cmp::Reverse;
 /// Items weighted apart cancel each other's faults with a chance of `2^-128`,
 /// provided their points lie in the prime-order subgroup.
 ///
+/// # Errors
+///
+/// Returns the failure of `rng`.
+///
 /// # References
 ///
 /// - Sections 3.3 and 3.5, "The Small Exponents Test" and "Prime versus non-prime order", "Fast Batch Verification for Modular Exponentiation and Digital Signatures", IACR ePrint 1998/007 <https://eprint.iacr.org/1998/007.ps>
-fn random_weights<F: PrimeField, R: CryptoRng + ?Sized>(count: usize, rng: &mut R) -> Vec<F> {
+fn random_weights<F: PrimeField, R: TryCryptoRng + ?Sized>(count: usize, rng: &mut R) -> Result<Vec<F>, R::Error> {
   (0..count)
     .map(|_| {
       let mut bytes = [0u8; 16];
-      rng.fill_bytes(&mut bytes);
-      F::from_u128(u128::from_be_bytes(bytes))
+      rng.try_fill_bytes(&mut bytes)?;
+      Ok(F::from_u128(u128::from_be_bytes(bytes)))
     })
     .collect()
 }
 
 /// Returns the failures among `indices`, where `holds` checks any subset and
 /// decides a single item exactly.
-fn find_failures<F: FnMut(&[usize]) -> bool>(indices: &[usize], holds: &mut F) -> Vec<usize> {
+///
+/// # Errors
+///
+/// Returns the error of `holds`, which ends the search.
+fn find_failures<E, F: FnMut(&[usize]) -> Result<bool, E>>(indices: &[usize], holds: &mut F) -> Result<Vec<usize>, E> {
   let mut failures = Vec::new();
-  if !indices.is_empty() && !holds(indices) {
+  if !indices.is_empty() && !holds(indices)? {
     let mut splits = indices.len().ilog2();
-    settle(indices, &mut splits, holds, &mut failures);
+    settle(indices, &mut splits, holds, &mut failures)?;
   }
-  failures
+  Ok(failures)
 }
 
 /// Finds the failures of `indices`, items whose check failed.
@@ -50,30 +58,40 @@ fn find_failures<F: FnMut(&[usize]) -> bool>(indices: &[usize], holds: &mut F) -
 /// fail are each searched while `splits` lasts, which finds a few failures in
 /// a few checks. The items of later pairs are checked apart, which bounds the
 /// checks of a batch where many items fail.
-fn settle<F: FnMut(&[usize]) -> bool>(indices: &[usize], splits: &mut u32, holds: &mut F, failures: &mut Vec<usize>) {
+///
+/// # Errors
+///
+/// Returns the error of `holds`, which ends the search.
+fn settle<E, F: FnMut(&[usize]) -> Result<bool, E>>(
+  indices: &[usize],
+  splits: &mut u32,
+  holds: &mut F,
+  failures: &mut Vec<usize>,
+) -> Result<(), E> {
   let (left, right) = indices.split_at(indices.len() / 2);
   if left.is_empty() {
     failures.extend(right);
-  } else if holds(left) {
+  } else if holds(left)? {
     // A failure stands only on a failed check of the item itself.
-    if right.len() > 1 || !holds(right) {
-      settle(right, splits, holds, failures);
+    if right.len() > 1 || !holds(right)? {
+      settle(right, splits, holds, failures)?;
     }
-  } else if holds(right) {
-    settle(left, splits, holds, failures);
+  } else if holds(right)? {
+    settle(left, splits, holds, failures)?;
   } else if *splits > 0 {
     *splits -= 1;
-    settle(left, splits, holds, failures);
-    settle(right, splits, holds, failures);
+    settle(left, splits, holds, failures)?;
+    settle(right, splits, holds, failures)?;
   } else {
     for half in [left, right] {
-      failures.extend(
-        half
-          .iter()
-          .filter(|index| half.len() == 1 || !holds(core::slice::from_ref(*index))),
-      );
+      for index in half {
+        if half.len() == 1 || !holds(core::slice::from_ref(index))? {
+          failures.push(*index);
+        }
+      }
     }
   }
+  Ok(())
 }
 
 /// A signature scheme over a pairing, as [`verify_sigs`] checks it.
@@ -142,13 +160,17 @@ where
   /// Whether the items at `indices` verify together. One item takes its exact
   /// check, and more take the check of their weighted sums
   /// `e(sum r_i sig_i, g) = prod e(r_i H(m_i), pk_i)`.
-  fn holds<R: CryptoRng + ?Sized>(&self, indices: &[usize], rng: &mut R) -> bool {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  fn holds<R: TryCryptoRng + ?Sized>(&self, indices: &[usize], rng: &mut R) -> Result<bool, R::Error> {
     let hash = |index: usize| self.hashes[self.message_of[index]];
     if let [index] = indices {
       let (key, _, sig) = &self.items[*index];
-      return S::holds(sig, &[(hash(*index), *key)]);
+      return Ok(S::holds(sig, &[(hash(*index), *key)]));
     }
-    let weights: Vec<<S::Key as Group>::Scalar> = random_weights(indices.len(), rng);
+    let weights: Vec<<S::Key as Group>::Scalar> = random_weights(indices.len(), rng)?;
     let sigs: Vec<S::Sig> = indices.iter().map(|index| self.items[*index].2).collect();
     let sum = S::Sig::msm_vartime(&sigs, &weights);
     let weights_of = |places: &[usize]| -> Vec<_> { places.iter().map(|place| weights[*place]).collect() };
@@ -181,7 +203,7 @@ where
       let hashes: Vec<S::Sig> = places.iter().map(|place| hash(indices[*place])).collect();
       pairs.push((S::Sig::msm_vartime(&hashes, &weights_of(&places)), self.items[key].0));
     }
-    S::holds(&sum, &pairs)
+    Ok(S::holds(&sum, &pairs))
   }
 }
 
@@ -191,28 +213,36 @@ where
 /// refuses must be left out. The output of `rng` must be unpredictable to
 /// whoever made the items.
 ///
+/// # Errors
+///
+/// Returns the failure of `rng`.
+///
 /// # References
 ///
 /// - "Fast verification of multiple BLS signatures" <https://ethresear.ch/t/fast-verification-of-multiple-bls-signatures/5407>
 /// - `PAIRING_Aggregate_PK_in_G2` <https://github.com/supranational/blst/blob/54e6e556/src/aggregate.c#L98-L190>
-pub fn verify_sigs<S, R>(items: &[(S::Key, &[u8], S::Sig)], rng: &mut R) -> Vec<bool>
+pub fn verify_sigs<S, R>(items: &[(S::Key, &[u8], S::Sig)], rng: &mut R) -> Result<Vec<bool>, R::Error>
 where
   S: PairingScheme,
   <S::Key as Group>::Scalar: PrimeField,
-  R: CryptoRng + ?Sized,
+  R: TryCryptoRng + ?Sized,
 {
   let batch = SigBatch::<S>::new(items);
   check_all(items.len(), &mut |indices| batch.holds(indices, rng))
 }
 
 /// Whether each of `count` items holds, where `holds` checks any subset.
-fn check_all<F: FnMut(&[usize]) -> bool>(count: usize, holds: &mut F) -> Vec<bool> {
+///
+/// # Errors
+///
+/// Returns the error of `holds`.
+fn check_all<E, F: FnMut(&[usize]) -> Result<bool, E>>(count: usize, holds: &mut F) -> Result<Vec<bool>, E> {
   let indices: Vec<usize> = (0..count).collect();
   let mut results = vec![true; count];
-  for index in find_failures(&indices, holds) {
+  for index in find_failures(&indices, holds)? {
     results[index] = false;
   }
-  results
+  Ok(results)
 }
 
 /// Whether each share is the value at `id` of its polynomial. An item holds
@@ -220,18 +250,22 @@ fn check_all<F: FnMut(&[usize]) -> bool>(count: usize, holds: &mut F) -> Vec<boo
 ///
 /// Every point must lie in the prime-order subgroup. The output of `rng` must
 /// be unpredictable to whoever made the items.
-pub fn verify_shares<G, R>(id: &G::Scalar, items: &[(&[G], G)], rng: &mut R) -> Vec<bool>
+///
+/// # Errors
+///
+/// Returns the failure of `rng`.
+pub fn verify_shares<G, R>(id: &G::Scalar, items: &[(&[G], G)], rng: &mut R) -> Result<Vec<bool>, R::Error>
 where
   G: MultiScalarMul,
   G::Scalar: PrimeField,
-  R: CryptoRng + ?Sized,
+  R: TryCryptoRng + ?Sized,
 {
   let mut holds = |indices: &[usize]| {
     if let [index] = indices {
       let (coefficients, share) = items[*index];
-      return eval_poly_vartime(coefficients, id) == share;
+      return Ok(eval_poly_vartime(coefficients, id) == share);
     }
-    let weights = random_weights::<G::Scalar, R>(indices.len(), rng);
+    let weights = random_weights::<G::Scalar, R>(indices.len(), rng)?;
     // Longest polynomials first, so the items that have a coefficient lead.
     let mut order = indices.to_vec();
     order.sort_unstable_by_key(|index| Reverse(items[*index].0.len()));
@@ -252,7 +286,7 @@ where
       })
       .chain(tail)
       .collect();
-    eval_poly_vartime(&coefficients, id) == sum(order.len(), &|index| items[index].1)
+    Ok(eval_poly_vartime(&coefficients, id) == sum(order.len(), &|index| items[index].1))
   };
   check_all(items.len(), &mut holds)
 }
@@ -262,11 +296,12 @@ mod tests {
   use super::*;
 
   use curve25519_dalek::{RistrettoPoint, Scalar};
-  use dash_dev::rng::{RngSeeded, RngXkcd221};
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded, RngXkcd221};
   use group::Group;
   use rstest::rstest;
 
   use core::cell::RefCell;
+  use core::convert::Infallible;
 
   std::thread_local! {
     /// Number of points in each sum of products of the test.
@@ -280,10 +315,15 @@ mod tests {
     }
   }
 
+  /// A check that draws nothing.
+  fn ok(holds: bool) -> Result<bool, Infallible> {
+    Ok(holds)
+  }
+
   /// A weight takes all of its 128 bits from the generator.
   #[rstest]
   fn weights_are_full_width() {
-    let weights: Vec<Scalar> = random_weights(2, &mut RngXkcd221);
+    let weights: Vec<Scalar> = random_weights(2, &mut RngXkcd221).unwrap();
     assert_eq!(weights, [Scalar::from(u128::from_be_bytes([4; 16])); 2]);
   }
 
@@ -295,7 +335,7 @@ mod tests {
       for bad in 0..1u32 << len {
         let is_bad = |index: &usize| bad >> index & 1 == 1;
         let expected: Vec<usize> = indices.iter().copied().filter(is_bad).collect();
-        let found = find_failures(&indices, &mut |subset| !subset.iter().any(is_bad));
+        let found = find_failures(&indices, &mut |subset| ok(!subset.iter().any(is_bad))).unwrap();
         assert_eq!(found, expected);
       }
     }
@@ -306,7 +346,10 @@ mod tests {
   #[rstest]
   fn failures_take_their_own_check() {
     let missed = |subset: &[usize]| subset == [0, 1] || !subset.contains(&0);
-    assert!(find_failures(&[0, 1, 2, 3], &mut |subset| missed(subset)).is_empty());
+    assert_eq!(
+      find_failures(&[0, 1, 2, 3], &mut |subset| ok(missed(subset))),
+      Ok(vec![])
+    );
   }
 
   /// A few failures cost a few checks, and any number of them costs little
@@ -321,8 +364,9 @@ mod tests {
     let mut sizes = Vec::new();
     let found = find_failures(&indices, &mut |subset| {
       sizes.push(subset.len());
-      !subset.iter().any(|index| bad.contains(index))
-    });
+      ok(!subset.iter().any(|index| bad.contains(index)))
+    })
+    .unwrap();
     assert_eq!(found, bad);
     assert!(sizes.len() <= most, "{}", sizes.len());
     assert!(sizes.iter().filter(|size| **size == 1).count() <= 2 * alone);
@@ -339,8 +383,9 @@ mod tests {
         [index] => apart[*index] += 1,
         _ => weighted += subset.len(),
       }
-      false
-    });
+      ok(false)
+    })
+    .unwrap();
     assert_eq!(found, indices);
     assert_eq!(apart, [1; 256]);
     assert!(weighted <= 4 * 256, "{weighted}");
@@ -368,7 +413,7 @@ mod tests {
       items[*index].1 += if *fault < 0 { -shift } else { shift };
       expected[*index] = false;
     }
-    assert_eq!(verify_shares(&id, &items, &mut RngSeeded(3)), expected);
+    assert_eq!(verify_shares(&id, &items, &mut RngSeeded(3)), Ok(expected));
   }
 
   /// An honest batch takes one weighted check. Its sums hold the points that
@@ -392,7 +437,21 @@ mod tests {
       .map(|p| (p.as_slice(), eval_poly_vartime(p, &id)))
       .collect();
     SUMS.take();
-    assert_eq!(verify_shares(&id, &items, &mut RngSeeded(3)), [true; 4]);
+    assert_eq!(verify_shares(&id, &items, &mut RngSeeded(3)), Ok(vec![true; 4]));
     assert_eq!(SUMS.take(), expected);
+  }
+
+  /// A draw that fails ends the batch in the first check and in a later one,
+  /// and one item draws nothing.
+  #[rstest]
+  fn failed_draws_end_the_batch() {
+    let (g, id) = (RistrettoPoint::generator(), Scalar::from(11u64));
+    let (honest, off): (&[_], &[_]) = (&[g, g], &[g, g + g]);
+    let items = [(honest, eval_poly_vartime(honest, &id)), (off, g), (off, g), (off, g)];
+    let verify = |count: usize, draws| verify_shares(&id, &items[..count], &mut RngFailAfter::new(draws, RngSeeded(3)));
+    assert_eq!(verify(4, 3), Err(FailedDraw));
+    assert_eq!(verify(4, 5), Err(FailedDraw));
+    assert_eq!(verify(4, 64), Ok(vec![true, false, false, false]));
+    assert_eq!(verify(1, 0), Ok(vec![true]));
   }
 }

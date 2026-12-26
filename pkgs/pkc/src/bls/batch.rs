@@ -14,7 +14,7 @@ use bells::util::batch;
 use bells::util::MultiScalarMul;
 use ff::PrimeField;
 use group::Group;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 
 /// The coefficients of a dealer and the point of the share it made.
 pub(crate) type SharePoints<G> = (Vec<G>, G);
@@ -38,26 +38,32 @@ pub(crate) fn admit_share<G: Group>(coefficients: usize, share: &G) -> Result<()
 
 /// Checks the items that hold points together, and keeps the errors of the
 /// items refused before.
+///
+/// # Errors
+///
+/// Returns `EntropyUnavailable` when `rng` fails.
 pub(crate) fn verify_admitted<G, R>(
   id: &G::Scalar,
   items: Vec<Result<SharePoints<G>, BlsError>>,
   rng: &mut R,
-) -> Vec<Result<(), BlsError>>
+) -> Result<Vec<Result<(), BlsError>>, BlsError>
 where
   G: MultiScalarMul,
   G::Scalar: PrimeField,
-  R: CryptoRng + ?Sized,
+  R: TryCryptoRng + ?Sized,
 {
   let admitted = items.iter().flatten();
   let points: Vec<(&[G], G)> = admitted.map(|(coeffs, share)| (coeffs.as_slice(), *share)).collect();
-  let mut verified = batch::verify_shares(id, &points, rng).into_iter();
+  let mut verified = batch::verify_shares(id, &points, rng)
+    .map_err(|_| BlsError::EntropyUnavailable)?
+    .into_iter();
   let results = items.into_iter().map(|item| {
     item.and_then(|_| match verified.next() {
       Some(true) => Ok(()),
       _ => Err(BlsError::VerifyFailed),
     })
   });
-  results.collect()
+  Ok(results.collect())
 }
 
 /// A public key type whose curve verifies signatures and secret key shares in
@@ -72,18 +78,23 @@ pub trait BlsBatch: Sealed + Sized {
   type Signature;
 
   /// Verifies each item of a key, a 32-byte hashed message and its signature.
-  fn verify_digests<R: CryptoRng + ?Sized>(
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  fn verify_digests<R: TryCryptoRng + ?Sized>(
     items: &[(&Self, &[u8; 32], &Self::Signature)],
     rng: &mut R,
-  ) -> Vec<Result<(), BlsError>>;
+  ) -> Result<Vec<Result<(), BlsError>>, R::Error>;
 
   /// Verifies secret key shares made for `id`, each against the master public
   /// keys of its dealer.
   ///
   /// # Errors
   ///
-  /// Returns `ZeroScalar` on an id that is zero in the scalar field.
-  fn verify_shares<R: CryptoRng + ?Sized>(
+  /// Returns `ZeroScalar` on an id that is zero in the scalar field, or
+  /// `EntropyUnavailable` when `rng` fails.
+  fn verify_shares<R: TryCryptoRng + ?Sized>(
     id: &BlsShareId,
     items: &[(&[Self], &Self::SecretKey)],
     rng: &mut R,
@@ -100,14 +111,14 @@ macro_rules! impl_batch {
       type SecretKey = $sk;
       type Signature = $sig;
 
-      fn verify_digests<R: $crate::__deps::rand_core::CryptoRng + ?Sized>(
+      fn verify_digests<R: $crate::__deps::rand_core::TryCryptoRng + ?Sized>(
         items: &[(&Self, &[u8; 32], &$sig)],
         rng: &mut R,
-      ) -> $crate::prelude::Vec<Result<(), $crate::bls::BlsError>> {
+      ) -> Result<$crate::prelude::Vec<Result<(), $crate::bls::BlsError>>, R::Error> {
         <$sig>::verify_batch_digests(items, rng)
       }
 
-      fn verify_shares<R: $crate::__deps::rand_core::CryptoRng + ?Sized>(
+      fn verify_shares<R: $crate::__deps::rand_core::TryCryptoRng + ?Sized>(
         id: &$crate::bls::BlsShareId,
         items: &[(&[Self], &$sk)],
         rng: &mut R,
@@ -133,7 +144,7 @@ mod tests {
     bls12::Bls12SecretKey,
   };
 
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use rstest::rstest;
   #[cfg(feature = "bls24")]
   use zeroize::Zeroize;
@@ -164,9 +175,11 @@ mod tests {
         .zip(order)
         .map(|((k, d), sig)| (&keys[*k], &digests[*d], &sigs[sig]))
         .collect();
-      assert_eq!(K::verify_digests(&items, &mut RngSeeded(7)), expected);
+      assert_eq!(K::verify_digests(&items, &mut RngSeeded(7)), Ok(expected));
+      let refused = K::verify_digests(&items, &mut RngFailAfter::new(0, RngSeeded(7)));
+      assert_eq!(refused, Err(FailedDraw));
     }
-    assert_eq!(K::verify_digests(&[], &mut RngSeeded(7)), vec![]);
+    assert_eq!(K::verify_digests(&[], &mut RngSeeded(7)), Ok(vec![]));
   }
 
   /// Three dealers of two coefficients each. A share handed to the wrong
@@ -212,6 +225,8 @@ mod tests {
         Ok(())
       ])
     );
+    let refused = K::verify_shares(&id, &items, &mut RngFailAfter::new(0, RngSeeded(7)));
+    assert_eq!(refused, Err(BlsError::EntropyUnavailable));
   }
 
   #[cfg(feature = "bls")]

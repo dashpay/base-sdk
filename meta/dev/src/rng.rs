@@ -9,6 +9,8 @@
 use rand_core::{TryCryptoRng, TryRng};
 
 use core::convert::Infallible;
+use core::error::Error;
+use core::fmt::{Display, Formatter, Result as FmtResult};
 
 /// Fills every byte with a fixed constant, for tests that pin a value
 /// derived from randomness.
@@ -103,3 +105,56 @@ impl<R: TryRng<Error = Infallible>> TryRng for RngZeroOnce<R> {
 }
 
 impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for RngZeroOnce<R> {}
+
+/// Draws from the inner RNG until `left` draws are spent, then fails. It
+/// tests that a failed draw reaches the caller.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct RngFailAfter<R> {
+  left: usize,
+  inner: R,
+}
+
+impl<R> RngFailAfter<R> {
+  /// Wraps `inner`, whose stream ends after `left` draws.
+  pub fn new(left: usize, inner: R) -> Self {
+    Self { left, inner }
+  }
+}
+
+impl<R: TryRng<Error = Infallible>> RngFailAfter<R> {
+  fn draw<T>(&mut self, draw: impl FnOnce(&mut R) -> Result<T, Infallible>) -> Result<T, FailedDraw> {
+    self.left = self.left.checked_sub(1).ok_or(FailedDraw)?;
+    let Ok(drawn) = draw(&mut self.inner);
+    Ok(drawn)
+  }
+}
+
+impl<R: TryRng<Error = Infallible>> TryRng for RngFailAfter<R> {
+  type Error = FailedDraw;
+
+  fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+    self.draw(R::try_next_u32)
+  }
+
+  fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+    self.draw(R::try_next_u64)
+  }
+
+  fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+    self.draw(|inner| inner.try_fill_bytes(dst))
+  }
+}
+
+impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for RngFailAfter<R> {}
+
+/// The error of a draw that [`RngFailAfter`] refuses.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FailedDraw;
+
+impl Display for FailedDraw {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("draw refused")
+  }
+}
+
+impl Error for FailedDraw {}

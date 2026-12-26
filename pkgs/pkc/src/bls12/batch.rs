@@ -18,7 +18,7 @@ use crate::prelude::*;
 
 use bells::util::batch::{self, PairingScheme};
 use group::GroupEncoding;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 
 impl PairingScheme for BlsScIetf {
   type Key = G1;
@@ -49,10 +49,14 @@ impl Bls12Signature<BlsScIetf> {
   /// be unpredictable to whoever made the items.
   ///
   /// Returns the result of [`Bls12PublicKey::verify_digest`] for each item.
-  pub fn verify_batch_digests<R: CryptoRng + ?Sized>(
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn verify_batch_digests<R: TryCryptoRng + ?Sized>(
     items: &[(&Bls12PublicKey<BlsScIetf>, &[u8; 32], &Self)],
     rng: &mut R,
-  ) -> Vec<Result<(), BlsError>> {
+  ) -> Result<Vec<Result<(), BlsError>>, R::Error> {
     let points: Vec<Option<(G1, &[u8], G2)>> = items
       .iter()
       .map(|(pk, digest, sig)| {
@@ -63,17 +67,16 @@ impl Bls12Signature<BlsScIetf> {
       })
       .collect();
     let valid: Vec<(G1, &[u8], G2)> = points.iter().flatten().copied().collect();
-    let mut verified = batch::verify_sigs::<BlsScIetf, R>(&valid, rng).into_iter();
+    let mut verified = batch::verify_sigs::<BlsScIetf, R>(&valid, rng)?.into_iter();
     let results = points.iter().map(|point| point.and_then(|_| verified.next()));
-    results
-      .map(|holds| {
-        if holds == Some(true) {
-          Ok(())
-        } else {
-          Err(BlsError::VerifyFailed)
-        }
-      })
-      .collect()
+    let results = results.map(|holds| {
+      if holds == Some(true) {
+        Ok(())
+      } else {
+        Err(BlsError::VerifyFailed)
+      }
+    });
+    Ok(results.collect())
   }
 }
 
@@ -92,8 +95,9 @@ impl Bls12PublicKey<BlsScIetf> {
   ///
   /// # Errors
   ///
-  /// Returns `ZeroScalar` on a zero-reducing id.
-  pub fn verify_batch_shares<R: CryptoRng + ?Sized>(
+  /// Returns `ZeroScalar` on a zero-reducing id, or `EntropyUnavailable` when
+  /// `rng` fails.
+  pub fn verify_batch_shares<R: TryCryptoRng + ?Sized>(
     id: &BlsShareId,
     items: &[(&[Self], &Bls12SecretKey<BlsScIetf>)],
     rng: &mut R,
@@ -106,7 +110,7 @@ impl Bls12PublicKey<BlsScIetf> {
       Ok((master_pks.iter().map(lift).collect::<Result<_, _>>()?, share))
     });
     let points: Vec<Result<SharePoints<G1>, BlsError>> = points.collect();
-    Ok(verify_admitted(&x, points, rng))
+    verify_admitted(&x, points, rng)
   }
 }
 
@@ -235,7 +239,7 @@ mod tests {
     for seed in 0..64 {
       let items = [(&pk, &digest, &honest), (&pk, &digest, &forged)];
       assert_eq!(
-        Signature::verify_batch_digests(&items, &mut RngSeeded(seed)),
+        Signature::verify_batch_digests(&items, &mut RngSeeded(seed)).unwrap(),
         alone,
         "{seed}"
       );
@@ -285,7 +289,7 @@ mod tests {
       .collect();
     CHECKS.take();
     let verified = batch::verify_sigs::<Counted, _>(&items, &mut RngSeeded(5));
-    assert_eq!((verified, CHECKS.take()), (vec![true; LAYOUT.len()], vec![4]));
+    assert_eq!((verified, CHECKS.take()), (Ok(vec![true; LAYOUT.len()]), vec![4]));
   }
 
   /// Signatures that only pass under the weights of other items fail.
@@ -305,7 +309,10 @@ mod tests {
       .map(|index| (&pks[layout[index].0], &digests[index], handed[index]))
       .collect();
     let failed = Err(BlsError::VerifyFailed);
-    assert_eq!(Signature::verify_batch_digests(&items, &mut RngSeeded(3)), [failed; 4]);
+    assert_eq!(
+      Signature::verify_batch_digests(&items, &mut RngSeeded(3)),
+      Ok(vec![failed; 4])
+    );
   }
 
   /// A batch gives each signature the result of verifying it alone. Faults
@@ -374,7 +381,7 @@ mod tests {
     assert_eq!(refused, failing);
     for seed in 0..4 {
       assert_eq!(
-        Signature::verify_batch_digests(&items, &mut RngSeeded(seed)),
+        Signature::verify_batch_digests(&items, &mut RngSeeded(seed)).unwrap(),
         alone,
         "{seed}"
       );
