@@ -73,7 +73,7 @@ impl Checkable for AssetLock {
         Some(sum) if out.value().is_positive() => sum,
         _ => return Some(AssetLockInvalid::CreditOutOfRange { index: i }),
       };
-      let recipient = Recipient::from_script(out.script_pubkey().as_bytes());
+      let recipient = Recipient::from_script(out.script_pubkey());
       if self.version >= 2 {
         if !matches!(recipient, Some(Recipient::PubKeyHash(_) | Recipient::ScriptHash(_))) {
           return Some(AssetLockInvalid::CreditBadScript { index: i });
