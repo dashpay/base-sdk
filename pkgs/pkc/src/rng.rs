@@ -19,7 +19,49 @@ pub enum RngError {
   /// draw is longer than the bytes left to hand out
   #[error("draw is longer than the bytes left to hand out")]
   Exhausted,
+  /// random source failed
+  #[error("random source failed")]
+  Unavailable,
 }
+
+/// Draws from the operating system, or from the processor in a build that
+/// selects one of the hardware backends of `getrandom`.
+///
+/// Unix, Windows and WASI provide it. Other targets need a custom backend of
+/// `getrandom`.
+#[cfg(all(
+  feature = "std",
+  any(unix, windows, target_os = "wasi", getrandom_backend = "custom")
+))]
+#[cfg_attr(feature = "codec", derive(Unencodable))]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct RngOs;
+
+#[cfg(all(
+  feature = "std",
+  any(unix, windows, target_os = "wasi", getrandom_backend = "custom")
+))]
+impl TryRng for RngOs {
+  type Error = RngError;
+
+  fn try_next_u32(&mut self) -> Result<u32, RngError> {
+    getrandom::SysRng.try_next_u32().map_err(|_| RngError::Unavailable)
+  }
+
+  fn try_next_u64(&mut self) -> Result<u64, RngError> {
+    getrandom::SysRng.try_next_u64().map_err(|_| RngError::Unavailable)
+  }
+
+  fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), RngError> {
+    getrandom::SysRng.try_fill_bytes(dst).map_err(|_| RngError::Unavailable)
+  }
+}
+
+#[cfg(all(
+  feature = "std",
+  any(unix, windows, target_os = "wasi", getrandom_backend = "custom")
+))]
+impl TryCryptoRng for RngOs {}
 
 /// Draws from bytes supplied by the caller, in order and without reuse.
 ///

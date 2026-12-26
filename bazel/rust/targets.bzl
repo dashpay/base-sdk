@@ -18,6 +18,7 @@ RUSTC_LINTS = [
     "-Drust_2021_incompatible_or_patterns",
     "-Dunsafe_code",
     "-Dunused_must_use",
+    "-Wunexpected_cfgs",
 ]
 
 def _tool_path_impl(ctx):

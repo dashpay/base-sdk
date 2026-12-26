@@ -56,6 +56,9 @@ missing_debug_implementations = "deny"
 non_ascii_idents = "deny"
 rust_2021_incompatible_closure_captures = "deny"
 rust_2021_incompatible_or_patterns = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = [
+  'cfg(getrandom_backend, values("custom"))',
+] }
 unsafe_code = "deny"
 unused_must_use = "deny"
 

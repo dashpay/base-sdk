@@ -86,6 +86,11 @@ subtle = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true, features = ["alloc", "derive"] }
 
+[target.'cfg(any(unix, windows, target_os = "wasi", getrandom_backend = "custom"))'.dependencies]
+getrandom = { version = "0.4", default-features = false, features = [
+  "sys_rng",
+], optional = true }
+
 [dev-dependencies]
 bitcoin-consensus-encoding = { workspace = true, features = ["alloc"] }
 dash-dev = { path = "../../meta/dev", features = ["full"] }
@@ -107,6 +112,8 @@ std = [
   "bells?/std",
   "bitcoin_hashes/std",
   "dash-types/std",
+  "dep:getrandom",
+  "getrandom/std",
 ]
 
 bls = [
