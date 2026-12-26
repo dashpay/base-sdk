@@ -75,6 +75,7 @@ This crate is `#![no_std]` + `alloc` by default.
 | `mldsa` | | Enables ML-DSA-65 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) signatures backed by [`ml-dsa`](https://docs.rs/ml-dsa). Byte types are available without enabling this feature. |
 | `mlkem` | | Enables ML-KEM-768 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) key encapsulation backed by [`ml-kem`](https://docs.rs/ml-kem). Byte types are available without enabling this feature. |
 | `portable` | | Disables optimizations that constrain CPU support for the target architecture. |
+| `rng` | | Enables the `rand_core` traits that operations draw through. Implied by every feature that enables operations. |
 | `serde` | | Enables support for encoding and decoding types using [`serde`](https://github.com/serde-rs/serde). Types serialized as their wire image also need `codec`. |
 | `slhdsa` | | Enables SLH-DSA-SHA2-128s ([FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)) signatures backed by [`slh-dsa`](https://docs.rs/slh-dsa). Byte types are available without enabling this feature. |
 

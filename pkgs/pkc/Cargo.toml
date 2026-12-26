@@ -115,8 +115,8 @@ bls = [
   "dep:blst",
   "dep:ff",
   "dep:group",
-  "dep:rand_core",
   "dep:sha2",
+  "rng",
 ]
 bls24 = [
   "bells/p509",
@@ -125,8 +125,8 @@ bls24 = [
   "dep:ff",
   "dep:group",
   "dep:hkdf",
-  "dep:rand_core",
   "dep:sha2",
+  "rng",
 ]
 codec = [
   "dash-num/codec",
@@ -135,13 +135,13 @@ codec = [
 ]
 ecdsa = [
   "dep:aes",
-  "dep:rand_core",
   "dep:secp256k1",
   "dep:sha2",
+  "rng",
 ]
 eddsa = [
   "dep:ed25519-dalek",
-  "dep:rand_core",
+  "rng",
 ]
 full = [
   "bls",
@@ -165,13 +165,14 @@ hke = [
 ]
 mldsa = [
   "dep:ml-dsa",
-  "dep:rand_core",
+  "rng",
 ]
 mlkem = [
   "dep:ml-kem",
-  "dep:rand_core",
+  "rng",
 ]
 portable = ["blst?/portable"]
+rng = ["dep:rand_core"]
 serde = [
   "dash-num/serde",
   "dash-types/serde",
@@ -179,8 +180,8 @@ serde = [
 ]
 slhdsa = [
   "dep:hybrid-array",
-  "dep:rand_core",
   "dep:slh-dsa",
+  "rng",
 ]
 
 [lints]
