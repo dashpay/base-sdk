@@ -4,7 +4,7 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! Address definitions and network parameters.
+//! Output script classification and addressing.
 
 use crate::prelude::*;
 use crate::{opcode::Opcode, PubKeyHash, ScriptHash};
@@ -16,7 +16,7 @@ use dash_pkc::ecdsa::EcdsaPkBytes;
 use dash_types::codec::{BaseCodec, EncodeBuf};
 use dash_types::{type_cvrt, type_id::Unencodable, Hashable, Numeric};
 
-/// Recipient parsed from address.
+/// Recipient of a transaction output.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Unencodable)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "type", content = "data"))]
@@ -185,8 +185,8 @@ mod tests {
     "0000000000000000000000000000000000000000000000000000000000000000",
     "ac",
   ));
-  // The generator's X with a Y that is not its square root: likewise well-formed,
-  // just as unspendable.
+  // The generator's X with a Y that is not its square root: likewise
+  // well-formed, just as unspendable.
   const P2PK_BAD_Y: [u8; 67] = hex!(concat!(
     "41",
     "04",

@@ -18,9 +18,8 @@ enum_map! {
   /// use [`Opcode::is_direct_push`] to test for them before mapping a byte.
   ///
   /// Any byte without a named variant, direct pushes included, decodes to
-  /// `Unknown(byte)` and re-encodes to that same byte. This differs from
-  /// `OP_INVALIDOPCODE` (`0xff`), which is a real opcode the consensus rules
-  /// define; do not treat the two as interchangeable.
+  /// `Unknown(byte)` and re-encodes to that same byte. `OP_INVALIDOPCODE`
+  /// (`0xff`) has a named variant and never decodes to `Unknown`.
   #[derive(Clone, Copy, Eq, Hash, PartialEq)]
   #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
   pub enum Opcode, u8, Unknown {
@@ -77,9 +76,9 @@ enum_map! {
     If = 0x63 => "OP_IF",
     /// Execute following opcodes if top of stack is false.
     NotIf = 0x64 => "OP_NOTIF",
-    /// Reserved (causes script failure if executed).
+    /// Reserved (causes script failure even if not executed).
     VerIf = 0x65 => "OP_VERIF",
-    /// Reserved (causes script failure if executed).
+    /// Reserved (causes script failure even if not executed).
     VerNotIf = 0x66 => "OP_VERNOTIF",
     /// Execute following opcodes if preceding OP_IF was not taken.
     Else = 0x67 => "OP_ELSE",
@@ -129,25 +128,25 @@ enum_map! {
     /// Copy the top item below the second item.
     Tuck = 0x7d => "OP_TUCK",
 
-    /// Concatenate two byte strings (disabled).
+    /// Concatenate two byte strings.
     Cat = 0x7e => "OP_CAT",
-    /// Split a byte string (disabled).
+    /// Split a byte string.
     Split = 0x7f => "OP_SPLIT",
 
-    /// Convert a number to a byte string of given length (disabled).
+    /// Convert a number to a byte string of given length.
     Num2Bin = 0x80 => "OP_NUM2BIN",
-    /// Convert a byte string to a number (disabled).
+    /// Convert a byte string to a number.
     Bin2Num = 0x81 => "OP_BIN2NUM",
     /// Push the byte length of the top item.
     Size = 0x82 => "OP_SIZE",
 
     /// Bitwise NOT (disabled).
     Invert = 0x83 => "OP_INVERT",
-    /// Bitwise AND (disabled).
+    /// Bitwise AND.
     And = 0x84 => "OP_AND",
-    /// Bitwise OR (disabled).
+    /// Bitwise OR.
     Or = 0x85 => "OP_OR",
-    /// Bitwise XOR (disabled).
+    /// Bitwise XOR.
     Xor = 0x86 => "OP_XOR",
     /// Push true if the top two items are byte-for-byte equal.
     Equal = 0x87 => "OP_EQUAL",
@@ -180,9 +179,9 @@ enum_map! {
     Sub = 0x94 => "OP_SUB",
     /// Multiply (disabled).
     Mul = 0x95 => "OP_MUL",
-    /// Integer divide (disabled).
+    /// Integer divide.
     Div = 0x96 => "OP_DIV",
-    /// Modulo (disabled).
+    /// Modulo.
     Mod = 0x97 => "OP_MOD",
     /// Left shift (disabled).
     LShift = 0x98 => "OP_LSHIFT",
@@ -259,7 +258,7 @@ enum_map! {
     CheckDataSig = 0xba => "OP_CHECKDATASIG",
     /// Same as OP_CHECKDATASIG followed by OP_VERIFY.
     CheckDataSigVerify = 0xbb => "OP_CHECKDATASIGVERIFY",
-    /// Invalid opcode (causes immediate script failure).
+    /// Invalid opcode (causes script failure if executed).
     InvalidOpcode = 0xff => "OP_INVALIDOPCODE",
   }
 }
