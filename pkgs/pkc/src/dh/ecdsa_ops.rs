@@ -11,7 +11,7 @@ use crate::aes::{decrypt_cbcpkcs7, encrypt_cbcpkcs7, AES_BLOCK_LEN, AES_KEY_LEN}
 use crate::ecdsa::{EcdsaError, EcdsaPublicKey, EcdsaSecretKey};
 use crate::prelude::*;
 
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -29,15 +29,19 @@ impl EcdsaSecretKey {
   ///
   /// The envelope is the IV followed by the PKCS#7-padded ciphertext. It
   /// carries no MAC.
-  pub fn encrypt_ss_aes256cbcpkcs7_unauth_sha256dh(
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn encrypt_ss_aes256cbcpkcs7_unauth_sha256dh<R: TryCryptoRng + ?Sized>(
     &self,
     peer_pk: &EcdsaPublicKey,
     plaintext: &[u8],
-    rng: &mut impl CryptoRng,
-  ) -> Vec<u8> {
+    rng: &mut R,
+  ) -> Result<Vec<u8>, R::Error> {
     let mut iv = <[u8; AES_BLOCK_LEN]>::default();
-    rng.fill_bytes(&mut iv);
-    self.encrypt_ss_aes256cbcpkcs7_unauth_sha256dh_with(peer_pk, &iv, plaintext)
+    rng.try_fill_bytes(&mut iv)?;
+    Ok(self.encrypt_ss_aes256cbcpkcs7_unauth_sha256dh_with(peer_pk, &iv, plaintext))
   }
 
   /// Encrypt a plaintext to a peer under a given IV.
@@ -84,7 +88,7 @@ mod tests {
   use crate::ecdsa::{Compression, EcdsaError, EcdsaPublicKey, EcdsaSecretKey};
   use crate::prelude::*;
 
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use rstest::rstest;
   use serde::Deserialize;
@@ -139,10 +143,20 @@ mod tests {
   }
 
   #[rstest]
+  fn encrypt_reports_a_failed_draw() {
+    let (a, b) = (sk(&"11".repeat(32)), sk(&"22".repeat(32)));
+    let rng = &mut RngFailAfter::new(0, RngSeeded(1));
+    let envelope = a.encrypt_ss_aes256cbcpkcs7_unauth_sha256dh(&b.public_key(), b"message", rng);
+    assert_eq!(envelope, Err(FailedDraw));
+  }
+
+  #[rstest]
   fn roundtrip_under_a_random_iv() {
     let (a, b) = (sk(&"11".repeat(32)), sk(&"22".repeat(32)));
     let mut rng = RngSeeded(1);
-    let envelope = a.encrypt_ss_aes256cbcpkcs7_unauth_sha256dh(&b.public_key(), b"message", &mut rng);
+    let envelope = a
+      .encrypt_ss_aes256cbcpkcs7_unauth_sha256dh(&b.public_key(), b"message", &mut rng)
+      .unwrap();
     let opened = b
       .decrypt_ss_aes256cbcpkcs7_unauth_sha256dh(&a.public_key(), &envelope)
       .unwrap();

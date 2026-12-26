@@ -15,8 +15,8 @@ use dash_types::type_id::Unencodable;
 use dash_types::{qtypestr, type_cvrt};
 use hex_conservative::DisplayHex;
 use ml_kem::array::Array;
-use ml_kem::{Encapsulate, EncapsulationKey, KeyExport, MlKem768};
-use rand_core::CryptoRng;
+use ml_kem::{EncapsulationKey, KeyExport, MlKem768, B32};
+use rand_core::TryCryptoRng;
 use zeroize::Zeroizing;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
@@ -51,10 +51,16 @@ impl MlKemEncapKey {
   }
 
   /// Encapsulates a fresh shared secret to this key.
-  pub fn encapsulate(&self, rng: &mut impl CryptoRng) -> (MlKemShared, MlKemCapsule) {
-    let (capsule, shared) = self.0.encapsulate_with_rng(rng);
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn encapsulate<R: TryCryptoRng + ?Sized>(&self, rng: &mut R) -> Result<(MlKemShared, MlKemCapsule), R::Error> {
+    let mut randomness = Zeroizing::new(B32::default());
+    rng.try_fill_bytes(&mut randomness)?;
+    let (capsule, shared) = self.0.encapsulate_deterministic(&randomness);
     let shared = Zeroizing::new(shared);
-    (MlKemShared::from_bytes(shared.0), MlKemCapsule::from_bytes(capsule.0))
+    Ok((MlKemShared::from_bytes(shared.0), MlKemCapsule::from_bytes(capsule.0)))
   }
 }
 
@@ -100,13 +106,12 @@ type_cvrt!(From<EncapsulationKey<MlKem768>> for MlKemEncapKey, |inner| {
 mod tests {
   use super::*;
   use crate::prelude::*;
-  use crate::rng::RngPattern;
+  use crate::rng::{RngError, RngPattern};
   use crate::tests::mlkem::*;
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;
   use dash_dev::{vec_from_hex, WycheExpected};
-  use rand_core::UnwrapErr;
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -135,7 +140,7 @@ mod tests {
         continue;
       };
       assert_ne!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
-      let (shared, capsule) = ek.encapsulate(&mut UnwrapErr(RngPattern::new(&vec_from_hex(&case.m))));
+      let (shared, capsule) = ek.encapsulate(&mut RngPattern::new(&vec_from_hex(&case.m))).unwrap();
       assert_eq!(
         capsule.to_bytes().as_slice(),
         vec_from_hex(&case.c),
@@ -149,6 +154,12 @@ mod tests {
         case.tc_id
       );
     }
+  }
+
+  #[rstest]
+  fn encapsulate_reports_a_failed_draw(alice_ek: MlKemEncapKey) {
+    let refused = alice_ek.encapsulate(&mut RngPattern::new(&[0; 31]));
+    assert_eq!(refused.err(), Some(RngError::Exhausted));
   }
 
   #[rstest]

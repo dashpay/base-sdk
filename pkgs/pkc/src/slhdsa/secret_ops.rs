@@ -13,7 +13,7 @@ use super::sig_ops::SlhDsaSignature;
 use crate::prelude::*;
 
 use dash_types::{qtypestr, type_cvrt};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use slh_dsa::{Sha2_128s, SigningKey, VerifyingKey};
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -43,10 +43,14 @@ impl SlhDsaSecretKey {
   }
 
   /// Generates a new random secret key.
-  pub fn generate(rng: &mut impl CryptoRng) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
     let mut seed = Zeroizing::new([0u8; SLHDSA_SK_LEN]);
-    rng.fill_bytes(&mut *seed);
-    Self::from_bytes(&seed)
+    rng.try_fill_bytes(&mut *seed)?;
+    Ok(Self::from_bytes(&seed))
   }
 
   /// Emits the seeds the key expands from.
@@ -133,7 +137,7 @@ mod tests {
   use crate::slhdsa::SLHDSA_PK_LEN;
   use crate::tests::slhdsa::*;
 
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex};
   use rstest::rstest;
   use serde::Deserialize;
@@ -208,16 +212,22 @@ mod tests {
   }
 
   #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let key = SlhDsaSecretKey::generate(&mut RngFailAfter::new(0, RngSeeded(1)));
+    assert_eq!(key, Err(FailedDraw));
+  }
+
+  #[rstest]
   fn generate_yields_a_working_key() {
     let mut rng = RngSeeded(1);
-    let sk = SlhDsaSecretKey::generate(&mut rng);
+    let sk = SlhDsaSecretKey::generate(&mut rng).unwrap();
     let sig = sk.sign_message(MSG, SlhDsaCtxStr::default());
 
     assert_eq!(
       sk.public_key().verify_message(MSG, SlhDsaCtxStr::default(), &sig),
       Ok(())
     );
-    assert_ne!(sk, SlhDsaSecretKey::generate(&mut rng));
+    assert_ne!(sk, SlhDsaSecretKey::generate(&mut rng).unwrap());
   }
 
   #[rstest]

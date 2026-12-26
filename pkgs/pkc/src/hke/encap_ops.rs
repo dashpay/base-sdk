@@ -16,7 +16,7 @@ use crate::mlkem::MlKemEncapKey;
 use dash_types::type_cvrt;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 
 use core::hash::{Hash, Hasher};
 
@@ -54,9 +54,13 @@ impl HkeEncapKey {
   }
 
   /// Encapsulates a fresh shared secret to this key.
-  pub fn encapsulate(&self, rng: &mut impl CryptoRng) -> (HkeShared, HkeCapsule) {
-    let (shared, capsule) = Hke::encapsulate(&self.ek_pq, &self.ek_t, rng);
-    (HkeShared::from_bytes(*shared), capsule_from(&capsule))
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn encapsulate<R: TryCryptoRng + ?Sized>(&self, rng: &mut R) -> Result<(HkeShared, HkeCapsule), R::Error> {
+    let (shared, capsule) = Hke::encapsulate(&self.ek_pq, &self.ek_t, rng)?;
+    Ok((HkeShared::from_bytes(*shared), capsule_from(&capsule)))
   }
 
   /// Encapsulates with the scalar `e` and the ML-KEM randomness `m`
@@ -66,13 +70,10 @@ impl HkeEncapKey {
     use super::elip::MlKem768;
     use super::ug::UgKem;
     use crate::ecdsa::{Compression, EcdsaSecretKey};
-
     use crate::rng::RngPattern;
 
-    use rand_core::UnwrapErr;
-
     let sk_e = EcdsaSecretKey::from_bytes(e, Compression::Compressed).ok()?;
-    let pq = MlKem768::encapsulate(&self.ek_pq, &mut UnwrapErr(RngPattern::new(m)));
+    let pq = MlKem768::encapsulate(&self.ek_pq, &mut RngPattern::new(m)).ok()?;
     let (shared, capsule) = Hke::encapsulate_with(&self.ek_pq, &self.ek_t, &sk_e, pq);
     Some((HkeShared::from_bytes(*shared), capsule_from(&capsule)))
   }

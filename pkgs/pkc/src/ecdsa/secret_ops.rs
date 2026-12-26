@@ -28,7 +28,7 @@ use dash_types::type_cvrt;
 use dash_types::{impl_stype, type_id::TypeId, ArrayBuf};
 #[cfg(feature = "codec")]
 use dash_types::{Hashable, Numeric};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use secp256k1::ecdh::shared_secret_point;
 use secp256k1::ecdsa::{sign_low_r, RecoverableSignature};
 use secp256k1::{Message, PublicKey, Scalar, SecretKey};
@@ -212,15 +212,19 @@ impl EcdsaSecretKey {
   /// Draws until the bytes land in `1..order`, which all but always happens
   /// on the first draw; the order leaves under 2^-127 of the 32-byte range
   /// out.
-  pub fn generate(rng: &mut impl CryptoRng, compressed: Compression) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R, compressed: Compression) -> Result<Self, R::Error> {
     loop {
       let mut bytes = Zeroizing::new([0u8; ECDSA_SK_LEN]);
-      rng.fill_bytes(&mut *bytes);
+      rng.try_fill_bytes(&mut *bytes)?;
 
       if let Ok(mut key) = SecretKey::from_secret_bytes(*bytes) {
         let out = Self::from_inner(key, compressed);
         key.non_secure_erase();
-        return out;
+        return Ok(out);
       }
     }
   }
@@ -405,6 +409,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::ecdsa::*;
 
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus, WycheExpected};
   use dash_types::codec::BaseCodec;
   use rstest::*;
@@ -754,6 +759,12 @@ mod tests {
       alice_sk.public_key().negate().unwrap().negate().unwrap(),
       alice_sk.public_key()
     );
+  }
+
+  #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let key = EcdsaSecretKey::generate(&mut RngFailAfter::new(0, RngSeeded(1)), Compression::Compressed);
+    assert_eq!(key, Err(FailedDraw));
   }
 
   #[rstest]
