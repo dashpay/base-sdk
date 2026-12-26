@@ -9,7 +9,7 @@
 use crate::prelude::*;
 use crate::{opcode::Opcode, PubKeyHash, ScriptHash};
 
-use base58ck::decode_check;
+use base58ck::decode_check_to_array;
 use bitcoin_primitives::script::{Builder, ScriptPubKey, ScriptPubKeyBuf};
 use dash_num::Hash160;
 use dash_params::AddrParams;
@@ -78,14 +78,10 @@ impl Recipient {
   /// Returns `None` when the string is not a valid P2PKH or P2SH address for
   /// the given network parameters.
   pub fn from_base58c(s: &str, params: &AddrParams) -> Option<Self> {
-    let data = decode_check(s).ok()?;
-    if data.len() != 21 {
-      return None;
-    }
-    let hash: [u8; Hash160::LEN] = data[1..].try_into().ok()?;
-    if data[0] == params.pubkey_addr {
+    let [version, hash @ ..] = decode_check_to_array::<{ Hash160::LEN + 1 }>(s).ok()?;
+    if version == params.pubkey_addr {
       Some(Self::PubKeyHash(PubKeyHash::from(hash)))
-    } else if data[0] == params.script_addr {
+    } else if version == params.script_addr {
       Some(Self::ScriptHash(ScriptHash::from(hash)))
     } else {
       None
