@@ -262,6 +262,14 @@ enum_map! {
     CheckDataSig = 0xba => "OP_CHECKDATASIG",
     /// Same as OP_CHECKDATASIG followed by OP_VERIFY.
     CheckDataSigVerify = 0xbb => "OP_CHECKDATASIGVERIFY",
+    /// Verify an ML-DSA-65 signature (leaf scripts only).
+    CheckMlDsa65Sig = 0xbc => "OP_CHECKMLDSA65SIG",
+    /// Same as OP_CHECKMLDSA65SIG followed by OP_VERIFY.
+    CheckMlDsa65SigVerify = 0xbd => "OP_CHECKMLDSA65SIGVERIFY",
+    /// Verify an SLH-DSA-SHA2-128s signature (leaf scripts only).
+    CheckSlhDsa128sSig = 0xbe => "OP_CHECKSLHDSA128SSIG",
+    /// Same as OP_CHECKSLHDSA128SSIG followed by OP_VERIFY.
+    CheckSlhDsa128sSigVerify = 0xbf => "OP_CHECKSLHDSA128SSIGVERIFY",
     /// Invalid opcode (causes script failure if executed).
     InvalidOpcode = 0xff => "OP_INVALIDOPCODE",
   }
