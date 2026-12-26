@@ -1,6 +1,14 @@
 [package]
 name = "dash-script"
 version = "0.0.0"
+description = "Script opcodes, classification and addressing for the Dash Base SDK"
+keywords = ["base-sdk", "dash", "dashcore", "dashpay"]
+categories = [
+  "cryptography::cryptocurrencies",
+  "encoding",
+  "no-std",
+  "wasm",
+]
 exclude = [
   "*.bazel",
   "*.just",
@@ -21,7 +29,6 @@ bench = false
 default = ["codec"]
 std = [
   "base58ck?/std",
-  "bitcoin-consensus-encoding?/std",
   "dash-num?/std",
   "dash-params?/std",
   "dash-pkc?/std",
@@ -34,7 +41,6 @@ codec = [
   "dash-types/bitcoin-primitives",
   "dash-types/codec",
   "dep:base58ck",
-  "dep:bitcoin-consensus-encoding",
   "dep:dash-num",
   "dep:dash-params",
   "dep:dash-pkc",
@@ -53,9 +59,6 @@ serde = [
 
 [dependencies]
 base58ck = { workspace = true, optional = true, features = ["alloc"] }
-bitcoin-consensus-encoding = { workspace = true, optional = true, features = [
-  "alloc",
-] }
 dash-num = { version = "0.3.2-beta", path = "../num", optional = true, default-features = false }
 dash-params = { version = "0.2.0-beta", path = "../params", optional = true, default-features = false }
 dash-pkc = { version = "0.5.0-beta", path = "../pkc", optional = true, default-features = false }
@@ -71,3 +74,6 @@ rstest = { workspace = true }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
