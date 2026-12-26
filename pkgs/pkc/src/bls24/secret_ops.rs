@@ -22,7 +22,7 @@ use dash_types::dlgt_scodec;
 use dash_types::type_id::TypeId;
 use dash_types::{qtypestr, type_cvrt};
 use ff::Field;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -52,13 +52,17 @@ impl Bls24SecretKey {
   /// Generate a new random secret key.
   ///
   /// Draws the key material and hands it to [`from_ikm`](Self::from_ikm).
-  pub fn generate(rng: &mut impl CryptoRng) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
     loop {
       let mut ikm = Zeroizing::new([0u8; 32]);
-      rng.fill_bytes(&mut *ikm);
+      rng.try_fill_bytes(&mut *ikm)?;
 
       if let Ok(key) = Self::from_ikm(&*ikm) {
-        return key;
+        return Ok(key);
       }
     }
   }
@@ -195,7 +199,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::bls24::{order_plus, small_scalar, SEEDS};
 
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use ff::Field;
   use hex_conservative::hex;
   use rstest::rstest;
@@ -233,10 +237,16 @@ mod tests {
   #[rstest]
   fn keys_pair_with_their_public_keys() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
-    let other = Bls24SecretKey::generate(&mut RngSeeded(1));
+    let other = Bls24SecretKey::generate(&mut RngSeeded(1)).unwrap();
     assert!(sk.verify_pubkey(&sk.public_key()));
     assert!(!sk.verify_pubkey(&other.public_key()));
     assert_eq!(Bls24SkBytes::from(sk.clone()).to().unwrap(), sk);
+  }
+
+  #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let sk = Bls24SecretKey::generate(&mut RngFailAfter::new(0, RngSeeded(1)));
+    assert_eq!(sk, Err(FailedDraw));
   }
 
   #[rstest]

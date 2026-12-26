@@ -14,7 +14,7 @@ use crate::status::Status;
 
 use dash_pkc::bls24::{Bls24PkShare, Bls24PublicKey, BLS24_PK_LEN, BLS24_SK_LEN};
 use dash_pkc::dh::{Bls24EsEnvelope, Bls24EsMultiEnvelope};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 
 /// A public key, laid out as `dashpkc_bls24_pk`.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -153,7 +153,7 @@ impl PublicKey {
     &self,
     plaintext: &[u8],
     aad: &[u8],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Bls24EsEnvelope, Status> {
     Ok(self.parse()?.encrypt_es_aes256gcm_hkdfsha256(plaintext, aad, rng)?)
   }
@@ -169,7 +169,7 @@ impl PublicKey {
     recipients: &[Self],
     plaintexts: &[&[u8]],
     aad: &[u8],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Bls24EsMultiEnvelope, Status> {
     let keys = parse_all(recipients, Self::parse)?;
     let refs: Vec<_> = keys.iter().collect();

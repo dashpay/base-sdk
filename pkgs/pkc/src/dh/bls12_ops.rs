@@ -21,7 +21,7 @@ use dash_types::type_id::TypeId;
 use dash_types::{dlgt_codec, MAX_SER_SIZE};
 use dash_types::{qtypestr, type_cvrt};
 use hex_conservative::DisplayHex;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -64,13 +64,23 @@ fn iv_at_index(iv_seed: &[u8; BLS12_IV_SEED_LEN], index: usize) -> Result<[u8; A
 }
 
 /// Draws a fresh ephemeral key and IV seed.
-fn ephemeral<S: BlsScheme>(rng: &mut impl CryptoRng) -> Result<(Bls12SecretKey<S>, [u8; BLS12_IV_SEED_LEN]), BlsError> {
+///
+/// # Errors
+///
+/// Returns `EntropyUnavailable` when `rng` fails.
+fn ephemeral<S: BlsScheme>(
+  rng: &mut impl TryCryptoRng,
+) -> Result<(Bls12SecretKey<S>, [u8; BLS12_IV_SEED_LEN]), BlsError> {
   let mut ikm = Zeroizing::new([0u8; 32]);
-  rng.fill_bytes(ikm.as_mut());
+  rng
+    .try_fill_bytes(ikm.as_mut())
+    .map_err(|_| BlsError::EntropyUnavailable)?;
   let eph_sk = Bls12SecretKey::<S>::from_ikm(ikm.as_ref())?;
 
   let mut iv_seed = [0u8; BLS12_IV_SEED_LEN];
-  rng.fill_bytes(&mut iv_seed);
+  rng
+    .try_fill_bytes(&mut iv_seed)
+    .map_err(|_| BlsError::EntropyUnavailable)?;
   Ok((eph_sk, iv_seed))
 }
 
@@ -351,12 +361,12 @@ impl<S: BlsScheme> Bls12PublicKey<S> {
   /// # Errors
   ///
   /// Returns `InvalidPlaintextLength` when the plaintext is empty or not a
-  /// whole number of 16-byte blocks, or `InvalidPublicKey` when the shared
-  /// secret cannot be derived.
+  /// whole number of 16-byte blocks, `InvalidPublicKey` when the shared
+  /// secret cannot be derived, or `EntropyUnavailable` when `rng` fails.
   pub fn encrypt_es_aes256cbc_unauth_rawdh_as<T: BlsScheme>(
     &self,
     plaintext: &[u8],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Bls12EsEnvelope<S>, BlsError> {
     let (eph_sk, iv_seed) = ephemeral(rng)?;
     self.encrypt_es_aes256cbc_unauth_rawdh_with::<T>(&eph_sk, &iv_seed, plaintext)
@@ -376,12 +386,13 @@ impl<S: BlsScheme> Bls12PublicKey<S> {
   ///
   /// Returns `CountMismatch` on differing plaintext and recipient counts,
   /// `IndexTooLarge` above [`BLS12_MAX_MULTI_RECIPIENTS`] recipients,
-  /// `InvalidPlaintextLength` on an empty or misaligned plaintext, and
-  /// `InvalidPublicKey` when a shared secret cannot be derived.
+  /// `InvalidPlaintextLength` on an empty or misaligned plaintext,
+  /// `InvalidPublicKey` when a shared secret cannot be derived, and
+  /// `EntropyUnavailable` when `rng` fails.
   pub fn encrypt_multi_es_aes256cbc_unauth_rawdh_as<T: BlsScheme>(
     recipients: &[&Self],
     plaintexts: &[&[u8]],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Bls12EsMultiEnvelope<S>, BlsError> {
     let (eph_sk, iv_seed) = ephemeral(rng)?;
     Self::encrypt_multi_es_aes256cbc_unauth_rawdh_with::<T>(&eph_sk, &iv_seed, recipients, plaintexts)
@@ -500,7 +511,7 @@ mod tests {
   use crate::tests::bls12::RSEED;
 
   use cfg_if::cfg_if;
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use hex_conservative::DisplayHex;
   use rstest::rstest;
@@ -1025,6 +1036,17 @@ mod tests {
     for index in 0..5 {
       assert_eq!(iv_of(&chain), iv_at_index(&seed, index).unwrap());
       chain = sha256d(&chain);
+    }
+  }
+
+  /// The ephemeral key and the IV seed take a draw each.
+  #[rstest]
+  fn encrypt_reports_a_failed_draw() {
+    let pk = make_sk::<BlsScIetf>(0).public_key();
+    for draws in 0..2 {
+      let rng = &mut RngFailAfter::new(draws, RngSeeded(1));
+      let envelope = pk.encrypt_es_aes256cbc_unauth_rawdh_as::<BlsScIetf>(&[0; 16], rng);
+      assert_eq!(envelope.err(), Some(BlsError::EntropyUnavailable));
     }
   }
 

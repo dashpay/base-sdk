@@ -50,13 +50,13 @@ func Bls24SecretKeyFromIkm(ikm []byte) (*Bls24SecretKey, error) {
 }
 
 // Bls24SecretKeyGenerate generates a key from the operating system's random
-// source. The process aborts when the source fails.
-func Bls24SecretKeyGenerate() *Bls24SecretKey {
+// source.
+func Bls24SecretKeyGenerate() (*Bls24SecretKey, error) {
 	sk := newBls24SecretKey()
 	if err := check(C.dashpkc_bls24_sk_generate(sk.key())); err != nil {
-		panic(err)
+		return nil, err
 	}
-	return sk
+	return sk, nil
 }
 
 // Bls24SecretKeyAggregate sums keys modulo the group order, giving the key

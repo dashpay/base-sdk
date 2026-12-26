@@ -17,7 +17,7 @@ use crate::prelude::*;
 use dash_types::qtypestr;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use zeroize::ZeroizeOnDrop;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
@@ -204,13 +204,14 @@ impl<S: BlsScheme> Bls12SecretKey<S> {
   ///
   /// Returns `InvalidThreshold` if `threshold` is below 2, exceeds id count
   /// or no ids are supplied, `ZeroScalar` if any id reduces to zero,
-  /// `DuplicateShareId` if two ids collide mod the group order, or
-  /// `InvalidSecretKey` if share generation fails.
+  /// `DuplicateShareId` if two ids collide mod the group order,
+  /// `InvalidSecretKey` if share generation fails, or `EntropyUnavailable` if
+  /// `rng` fails.
   pub fn split(
     &self,
     threshold: usize,
     ids: &[BlsShareId],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Vec<Bls12SkShare<S>>, BlsError> {
     S::split_sk(&self.0, threshold, ids, rng, |id, inner| {
       Bls12SkShare::new(id, Bls12SecretKey::from_inner(inner))
@@ -293,7 +294,7 @@ mod tests {
   use crate::tests::bls12::{GROUP_ORDER, MSG_DEADBEEF, RSEED};
 
   use cfg_if::cfg_if;
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, Corpus, Value};
   use dash_types::Numeric;
   use hex_conservative::DisplayHex;
@@ -335,6 +336,15 @@ mod tests {
   #[case::ietf(assert_invalid_thresholds_rejected::<BlsScIetf>)]
   fn split_rejects_invalid_thresholds(#[case] assertion: fn()) {
     assertion();
+  }
+
+  #[rstest]
+  fn split_reports_a_failed_draw() {
+    let sk = Bls12SecretKey::<BlsScIetf>::from_ikm(&RSEED[0]).unwrap();
+    for draws in 0..2 {
+      let shares = sk.split(3, &sequential_ids(5), &mut RngFailAfter::new(draws, RngSeeded(1)));
+      assert_eq!(shares.err(), Some(BlsError::EntropyUnavailable));
+    }
   }
 
   /// An id congruent to zero mod `r` would make the share equal the master key,

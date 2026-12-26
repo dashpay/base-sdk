@@ -18,8 +18,7 @@ use dash_ffi_meta::memops::{array, emit, emit_all, many, messages, one, wipe};
 use dash_ffi_meta::FfiInvalidInput;
 use dash_pkc::bls24::Bls24PublicKey;
 use dash_pkc::dh::BLS24_TAG_LEN;
-use getrandom::SysRng;
-use rand_core::UnwrapErr;
+use dash_pkc::rng::RngOs;
 
 /// Exports functions of the C interface, each returning the status of its
 /// body, which runs under the contract defined in the headers.
@@ -41,12 +40,10 @@ export! {
   fn dashpkc_bls24_sk_from_ikm(ikm: *const u8, len: usize, out: *mut SecretKey) {
     emit(out, SecretKey::from_ikm(many(ikm, len)?)?)
   }
-}
 
-#[no_mangle]
-pub unsafe extern "C" fn dashpkc_bls24_sk_generate(out: *mut SecretKey) -> i32 {
-  // SAFETY: the caller's guarantee for `out`.
-  code(unsafe { emit(out, SecretKey::generate(&mut UnwrapErr(SysRng))) })
+  fn dashpkc_bls24_sk_generate(out: *mut SecretKey) {
+    emit(out, SecretKey::generate(&mut RngOs)?)
+  }
 }
 
 #[no_mangle]
@@ -191,7 +188,7 @@ export! {
     n: usize,
     out: *mut SecretKey,
   ) {
-    let shares = one(sk)?.split(threshold, many(ids, n)?, &mut UnwrapErr(SysRng))?;
+    let shares = one(sk)?.split(threshold, many(ids, n)?, &mut RngOs)?;
     emit_all(out, &shares)
   }
 
@@ -254,7 +251,7 @@ export! {
   ) {
     check_outputs(eph_out, ct_out, [len])?;
     let envelope =
-      one(pk)?.encrypt_es_aes256gcm_hkdfsha256(many(pt, len)?, many(aad, aad_len)?, &mut UnwrapErr(SysRng))?;
+      one(pk)?.encrypt_es_aes256gcm_hkdfsha256(many(pt, len)?, many(aad, aad_len)?, &mut RngOs)?;
     emit_envelope(eph_out, ct_out, envelope.ephemeral_pk(), &[envelope.ciphertext()])
   }
 
@@ -280,7 +277,7 @@ export! {
       recipients,
       &pts,
       many(aad, aad_len)?,
-      &mut UnwrapErr(SysRng),
+      &mut RngOs,
     )?;
     emit_envelope(eph_out, cts_out, multi.ephemeral_pk(), multi.ciphertexts())
   }

@@ -157,8 +157,7 @@ func (m *Bls24EsMultiEnvelope) ToEnvelope(index int) (*Bls24EsEnvelope, bool) {
 
 // EncryptEsAes256GcmHkdfSha256 encrypts plaintext to pk under a fresh
 // ephemeral key from the operating system's random source, authenticating
-// aad alongside it. The envelope decrypts at recipient index 0. The process
-// aborts when the source fails.
+// aad alongside it. The envelope decrypts at recipient index 0.
 func (pk *Bls24PublicKey) EncryptEsAes256GcmHkdfSha256(plaintext, aad []byte) (*Bls24EsEnvelope, error) {
 	if err := bounded([][]byte{plaintext}, TagSize, PublicKeySize); err != nil {
 		return nil, err
@@ -178,7 +177,7 @@ func (pk *Bls24PublicKey) EncryptEsAes256GcmHkdfSha256(plaintext, aad []byte) (*
 // Bls24PublicKeyEncryptMultiEsAes256GcmHkdfSha256 encrypts one plaintext per
 // recipient under one fresh ephemeral key, as EncryptEsAes256GcmHkdfSha256
 // does for one. Recipient i's ciphertext is bound to index i, so a recipient
-// listed twice gets two keys. The process aborts when the source fails.
+// listed twice gets two keys.
 func Bls24PublicKeyEncryptMultiEsAes256GcmHkdfSha256(
 	recipients []*Bls24PublicKey, plaintexts [][]byte, aad []byte,
 ) (*Bls24EsMultiEnvelope, error) {

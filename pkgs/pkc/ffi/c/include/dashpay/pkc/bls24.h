@@ -77,8 +77,7 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status
 dashpkc_bls24_sk_from_ikm(const uint8_t* ikm, size_t len, dashpkc_bls24_sk* out);
 
 /**
- * Generates a secret key from the operating system's random source. The
- * process aborts when the source fails, which no status reports.
+ * Generates a secret key from the operating system's random source.
  *
  * @param[out] out The generated key.
  *
@@ -432,7 +431,7 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_sig_fast_verify_ag
 /**
  * Splits a secret key into one share per participant, any @p threshold of
  * which recover it. The polynomial draws from the operating system's random
- * source, and the process aborts when the source fails.
+ * source.
  *
  * @param[in]  sk        The secret key.
  * @param[in]  threshold The number of shares that recover @p sk, at least
@@ -594,8 +593,7 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_es_multi_envelope_
 /**
  * Encrypts a plaintext to one recipient under a fresh ephemeral key, with
  * AES-256-GCM keyed by HKDF-SHA256, authenticating associated data alongside
- * it. The ephemeral key draws from the operating system's random source, and
- * the process aborts when the source fails.
+ * it. The ephemeral key draws from the operating system's random source.
  *
  * The envelope decrypts at recipient index 0. @p eph_out and @p ct_out are
  * disjoint, and an overlap between them returns

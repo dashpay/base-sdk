@@ -68,8 +68,7 @@ public:
   static BlsResult<Bls24SecretKey> from_ikm(std::span<const uint8_t> ikm);
 
   /**
-   * Generates a secret key from the operating system's random source. The
-   * process aborts when the source fails.
+   * Generates a secret key from the operating system's random source.
    *
    * @return The key, or the failure.
    */
@@ -180,8 +179,7 @@ public:
 
   /**
    * Splits this key into one share per participant. The polynomial draws from
-   * the operating system's random source, and the process aborts when the
-   * source fails.
+   * the operating system's random source.
    *
    * @param[in] threshold The number of shares that recover this key, at least
    *                      two and at most the number of ids.

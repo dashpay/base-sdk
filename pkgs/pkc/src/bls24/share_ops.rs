@@ -20,7 +20,7 @@ use dash_types::qtypestr;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
 use ff::{Field, PrimeField};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
@@ -150,13 +150,13 @@ impl Bls24SecretKey {
   ///
   /// Returns `InvalidThreshold` if `threshold` is below 2, exceeds id count
   /// or no ids are supplied, `ZeroScalar` if any id is zero,
-  /// `DuplicateShareId` if two ids are equal, or `InvalidSecretKey` if this
-  /// key is zero or a share is zero.
+  /// `DuplicateShareId` if two ids are equal, `InvalidSecretKey` if this key
+  /// is zero or a share is zero, or `EntropyUnavailable` if `rng` fails.
   pub fn split(
     &self,
     threshold: usize,
     ids: &[BlsShareId],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Vec<Bls24SkShare>, BlsError> {
     if threshold < 2 || ids.is_empty() || threshold > ids.len() {
       return Err(BlsError::InvalidThreshold);
@@ -166,7 +166,7 @@ impl Bls24SecretKey {
       let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
       coeffs.push(*self.live_scalar()?);
       for _ in 1..threshold {
-        coeffs.push(B24509Scalar::random(&mut *rng));
+        coeffs.push(B24509Scalar::try_random(&mut *rng).map_err(|_| BlsError::EntropyUnavailable)?);
       }
       let mut shares = Vec::with_capacity(ids.len());
       for (id, x) in ids.iter().zip(&xs) {
@@ -368,10 +368,9 @@ mod tests {
   use crate::tests::bls::make_id;
   use crate::tests::bls24::{nested_rows, small_scalar, SEEDS};
 
-  use dash_dev::rng::RngSeeded;
+  use dash_dev::rng::{RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex};
   use dash_types::Numeric;
-  use rand_core::UnwrapErr;
   use rstest::rstest;
   use serde::Deserialize;
   use zeroize::Zeroize;
@@ -418,9 +417,9 @@ mod tests {
   fn split_draws_coefficients_from_the_whole_field() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
     let mut draw = [7; BLS24_SK_LEN + 16];
-    let first = sk.split(2, &ids(2), &mut UnwrapErr(RngPattern::new(&draw))).unwrap();
+    let first = sk.split(2, &ids(2), &mut RngPattern::new(&draw)).unwrap();
     draw[BLS24_SK_LEN + 15] ^= 1;
-    let second = sk.split(2, &ids(2), &mut UnwrapErr(RngPattern::new(&draw))).unwrap();
+    let second = sk.split(2, &ids(2), &mut RngPattern::new(&draw)).unwrap();
     for (a, b) in first.iter().zip(&second) {
       assert_ne!(a.secret_key(), b.secret_key());
     }
@@ -448,6 +447,15 @@ mod tests {
       Some(BlsError::DuplicateShareId)
     );
     assert_eq!(sk.split(2, &ids(2), rng).map(|shares| shares.len()), Ok(2));
+  }
+
+  #[rstest]
+  fn split_reports_a_failed_draw() {
+    let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
+    for draws in 0..2 {
+      let shares = sk.split(3, &ids(5), &mut RngFailAfter::new(draws, RngSeeded(1)));
+      assert_eq!(shares.err(), Some(BlsError::EntropyUnavailable));
+    }
   }
 
   /// Secret, public and signature derivation evaluate one polynomial, whose

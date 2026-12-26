@@ -25,7 +25,7 @@ use dash_types::dlgt_scodec;
 #[cfg(feature = "codec")]
 use dash_types::type_id::TypeId;
 use dash_types::{qtypestr, type_cvrt};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
@@ -50,13 +50,17 @@ impl<S: BlsScheme> Bls12SecretKey<S> {
   /// Generate a new random secret key.
   ///
   /// Draws the key material and hands it to [`from_ikm`](Self::from_ikm).
-  pub fn generate(rng: &mut impl CryptoRng) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
     loop {
       let mut ikm = Zeroizing::new([0u8; 32]);
-      rng.fill_bytes(&mut *ikm);
+      rng.try_fill_bytes(&mut *ikm)?;
 
       if let Ok(key) = Self::from_ikm(&*ikm) {
-        return key;
+        return Ok(key);
       }
     }
   }
@@ -247,6 +251,7 @@ mod tests {
   use crate::bls::{BlsError, BlsScChia, BlsScIetf};
   use crate::tests::bls12::{negate_scalar, GROUP_ORDER, RSEED};
 
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, Corpus};
   use hex_conservative::DisplayHex;
   use rstest::rstest;
@@ -589,6 +594,12 @@ mod tests {
   #[case::ietf(assert_short_ikm_rejected::<BlsScIetf>)]
   fn generate_rejects_short_ikm(#[case] assertion: fn()) {
     assertion();
+  }
+
+  #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let sk = Bls12SecretKey::<BlsScIetf>::generate(&mut RngFailAfter::new(0, RngSeeded(1)));
+    assert_eq!(sk, Err(FailedDraw));
   }
 
   /// One secret scalar derives two differently encoded public keys, so a
