@@ -28,9 +28,16 @@ fn y_c1_is_larger(y_c1: &[u8]) -> bool {
   y_c1.len() >= 48 && y_c1[..48] > HALF_P[..]
 }
 
+/// Whether `b` is the all-zero encoding or carries the infinity marker.
+fn is_refused_pk(b: &[u8; 48]) -> bool {
+  b.iter().all(|&byte| byte == 0) || b[0] & 0xc0 == 0xc0
+}
+
 impl Sealed for BlsScChia {}
 
 impl BlsScheme for BlsScChia {
+  const PRIME_ORDER: bool = false;
+
   type InnerSk = blst::blst_scalar;
   type InnerPk = G1Affine;
   type InnerSig = G2Affine;
@@ -90,8 +97,7 @@ impl BlsScheme for BlsScChia {
   /// `x = 0` with the sign bit set decodes to (0, -2), which blst's
   /// decompression alone refuses.
   fn pk_from_bytes(b: &[u8; 48]) -> Result<Self::InnerPk, BlsError> {
-    // Reject the all-zero encoding and the infinity marker.
-    if b.iter().all(|&byte| byte == 0) || b[0] & 0xc0 == 0xc0 {
+    if is_refused_pk(b) {
       return Err(BlsError::InvalidPublicKey);
     }
 
@@ -167,10 +173,14 @@ impl BlsScheme for BlsScChia {
     Ok(point.to_affine())
   }
 
-  /// Decode the legacy encoding through `pk_from_bytes`, which rejects the
-  /// infinity marker and the all-zero buffer before the point is weighted.
-  fn secure_agg_point(pk_bytes: &[u8; 48]) -> Result<G1, BlsError> {
-    Self::pk_to_g1(&Self::pk_from_bytes(pk_bytes)?)
+  /// Refuse the points that `pk_from_bytes` never returns. Aggregation can
+  /// reach infinity and the point of order 3 at `x = 0`, and a conversion from
+  /// [`G1`] can hold a point off the curve.
+  fn secure_agg_point(pk: &Self::InnerPk) -> Result<G1, BlsError> {
+    if !pk.on_curve() || is_refused_pk(&Self::pk_to_bytes(pk)) {
+      return Err(BlsError::InvalidPublicKey);
+    }
+    Self::pk_to_g1(pk)
   }
 
   /// Decode a G2 point from the legacy 96-byte format.
@@ -374,6 +384,7 @@ mod tests {
   };
 
   use bells::util::threshold::interpolate_scalar;
+  use blst::blst_p1;
   use dash_dev::{arr_from_hex, Corpus};
   use dash_types::Numeric;
   use ff::Field;
@@ -445,11 +456,44 @@ mod tests {
     assert_eq!(BlsScChia::sign(&sk0, MSG_DEADBEEF), sig);
   }
 
+  /// A key gives the point that its encoding decodes to. It is refused where
+  /// the encoding is, at infinity and at one of the points with `x = 0`.
+  #[test]
+  fn keys_lift_where_their_encodings_decode() {
+    let real = BlsScChia::derive_pk(&BlsScChia::sk_from_ikm(&RSEED[0]).unwrap());
+    let mut odd = [0; 48];
+    odd[0] = 0x80;
+    let odd = BlsScChia::pk_from_bytes(&odd).unwrap();
+    let refused = (-odd.to_projective()).to_affine();
+    for (pk, accepted) in [
+      (real, true),
+      (odd, true),
+      (refused, false),
+      (G1Affine::default(), false),
+    ] {
+      let lifted = BlsScChia::secure_agg_point(&pk).map(|point| point.to_affine());
+      let decoded = BlsScChia::pk_from_bytes(&BlsScChia::pk_to_bytes(&pk));
+      assert_eq!(lifted.is_ok(), accepted);
+      assert_eq!(lifted, decoded);
+    }
+  }
+
+  /// A typed key can hold a point that no encoding decodes to.
+  #[test]
+  fn points_off_the_curve_are_not_weighed() {
+    let sk = BlsScChia::sk_from_ikm(&RSEED[0]).unwrap();
+    let mut point = blst_p1::from(BlsScChia::derive_pk(&sk).to_projective());
+    point.z = point.x;
+    let pk = BlsScChia::g1_to_pk(G1::from(point)).unwrap();
+    assert!(BlsScChia::secure_agg_point(&pk).is_err());
+    assert_eq!(BlsScChia::secure_aggregate_pk(&[&pk]), Err(BlsError::InvalidPublicKey));
+  }
+
   #[test]
   fn secure_verify_rejects_infinity_input_key() {
     let sk = BlsScChia::sk_from_ikm(&RSEED[0]).unwrap();
     let real_pk = BlsScChia::derive_pk(&sk);
-    let inf_pk = G1::identity().to_affine();
+    let inf_pk = G1::default().to_affine();
     // The identity key serializes to the infinity marker (bits 6-7 set).
     assert_eq!(BlsScChia::pk_to_bytes(&inf_pk)[0] & 0xc0, 0xc0);
 

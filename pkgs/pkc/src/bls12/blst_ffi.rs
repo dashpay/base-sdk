@@ -550,6 +550,10 @@ impl Point for G1 {
     unsafe { blst_p1_mult(&mut out, &self.0, scalar.as_ptr(), nbits) };
     Self(out)
   }
+
+  fn in_subgroup(&self) -> bool {
+    Self::in_subgroup(self)
+  }
 }
 
 impl G1Affine {
@@ -688,6 +692,10 @@ impl Point for G2 {
     let mut out = blst_p2::default();
     unsafe { blst_p2_mult(&mut out, &self.0, scalar.as_ptr(), nbits) };
     Self(out)
+  }
+
+  fn in_subgroup(&self) -> bool {
+    Self::in_subgroup(self)
   }
 }
 

@@ -19,7 +19,7 @@ use crate::sealed::Sealed;
 
 use bells::util::threshold::{self, ThresholdError};
 use bells::util::MultiScalarMul;
-use blst::BLST_ERROR;
+use blst::{blst_scalar, BLST_ERROR};
 use ff::Field;
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
@@ -44,6 +44,9 @@ pub(crate) fn verify_ok(result: BLST_ERROR) -> Result<(), BlsError> {
 /// BLS operations tied to a specific scheme.
 #[doc(hidden)]
 pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
+  /// Whether decoding admits points of the prime-order subgroup alone.
+  const PRIME_ORDER: bool;
+
   /// Inner secret key representation.
   type InnerSk: Clone + Send + Sync;
   /// Inner public key representation.
@@ -441,13 +444,13 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
   /// scheme refuses a repeat, or `VerifyFailed` on mismatch.
   fn verify_aggregates(sig: &Self::InnerSig, msgs: &[Self::Msg<'_>], pks: &[&Self::InnerPk]) -> Result<(), BlsError>;
 
-  /// Decode a sorted input public key from its 48-byte encoding to a G1 point
-  /// for secure aggregation.
+  /// Lift an input public key to a G1 point for secure aggregation.
   ///
   /// # Errors
   ///
-  /// Returns `InvalidPublicKey` when the bytes do not decode to a point.
-  fn secure_agg_point(pk_bytes: &[u8; 48]) -> Result<G1, BlsError>;
+  /// Returns `InvalidPublicKey` when the scheme refuses to decode the
+  /// encoding of the key.
+  fn secure_agg_point(pk: &Self::InnerPk) -> Result<G1, BlsError>;
 
   /// Aggregate public keys with the weighting that resists rogue keys.
   ///
@@ -465,15 +468,12 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
 
     // Sort by serialized key so the weighting order is deterministic and
     // independent of the order the caller supplied.
-    let mut sorted: Vec<[u8; 48]> = pks.iter().map(|pk| Self::pk_to_bytes(pk)).collect();
-    sorted.sort_unstable();
+    let mut paired: Vec<([u8; 48], &Self::InnerPk)> = pks.iter().map(|pk| (Self::pk_to_bytes(pk), *pk)).collect();
+    paired.sort_unstable_by_key(|(pk_bytes, _)| *pk_bytes);
 
-    let mut acc = G1::identity();
-    for (pk_bytes, weight) in sorted.iter().zip(secure_weights(&sorted)) {
-      acc += Self::secure_agg_point(pk_bytes)?.mul_scalar(&weight.b, WEIGHT_BITS);
-    }
-
-    Self::g1_to_pk(acc)
+    let weights = secure_weights(paired.iter().map(|(pk_bytes, _)| pk_bytes));
+    let points = paired.iter().map(|(_, pk)| Self::secure_agg_point(pk));
+    Self::g1_to_pk(weighted_sum::<Self, _>(points, weights, BlsError::InvalidPublicKey)?)
   }
 
   /// Verify an aggregate against the weighted key
@@ -517,14 +517,9 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .collect();
     paired.sort_by_key(|(pk_bytes, _)| *pk_bytes);
 
-    let sorted: Vec<[u8; 48]> = paired.iter().map(|(pk_bytes, _)| *pk_bytes).collect();
-
-    let mut acc = G2::identity();
-    for ((_, sig), weight) in paired.iter().zip(secure_weights(&sorted)) {
-      acc += Self::sig_to_g2(sig)?.mul_scalar(&weight.b, WEIGHT_BITS);
-    }
-
-    Self::g2_to_sig(acc)
+    let weights = secure_weights(paired.iter().map(|(pk_bytes, _)| pk_bytes));
+    let points = paired.iter().map(|(_, sig)| Self::sig_to_g2(sig));
+    Self::g2_to_sig(weighted_sum::<Self, _>(points, weights, BlsError::InvalidSignature)?)
   }
 
   /// Sum multiple secret keys (mod group order).
@@ -762,23 +757,51 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
 ///
 /// `SHA256(index || SHA256(all keys))`, kept in one place so the secure
 /// aggregate and its verification cannot drift apart.
-fn secure_weights(sorted_pks: &[[u8; 48]]) -> Vec<blst::blst_scalar> {
+fn secure_weights<'a>(sorted_pks: impl ExactSizeIterator<Item = &'a [u8; 48]>) -> impl Iterator<Item = blst_scalar> {
+  let count = sorted_pks.len();
   let mut hasher = Sha256::new();
   for pk_bytes in sorted_pks {
     hasher.update(pk_bytes);
   }
   let pk_hash: [u8; 32] = hasher.finalize().into();
 
-  (0..sorted_pks.len())
-    .map(|i| {
-      let mut weight_hasher = Sha256::new();
-      // The index is represented on the hash wire as 4-byte unsigned big-endian
-      weight_hasher.update((i as u32).to_be_bytes());
-      weight_hasher.update(pk_hash);
-      let weight_hash: [u8; 32] = weight_hasher.finalize().into();
-      blst_ffi::scalar_from_bendian(&weight_hash)
-    })
-    .collect()
+  (0..count).map(move |i| {
+    let mut weight_hasher = Sha256::new();
+    // The index is represented on the hash wire as 4-byte unsigned big-endian
+    weight_hasher.update((i as u32).to_be_bytes());
+    weight_hasher.update(pk_hash);
+    let weight_hash: [u8; 32] = weight_hasher.finalize().into();
+    blst_ffi::scalar_from_bendian(&weight_hash)
+  })
+}
+
+/// Returns the sum of the `points` times their `weights`, which are public.
+///
+/// Outside the prime-order subgroup the product by a scalar depends on how it
+/// is taken, so such points take a product of the full width each.
+///
+/// # Errors
+///
+/// Returns the first error among the `points`. A scheme of prime order
+/// returns `refused` for a point outside the prime-order subgroup.
+fn weighted_sum<S: BlsScheme, G: Point + MultiScalarMul<Scalar = Fr>>(
+  points: impl Iterator<Item = Result<G, BlsError>>,
+  weights: impl Iterator<Item = blst_scalar>,
+  refused: BlsError,
+) -> Result<G, BlsError> {
+  if S::PRIME_ORDER {
+    let points = points.collect::<Result<Vec<_>, _>>()?;
+    // A weight reduced by the order moves a point of any other order.
+    if !points.iter().all(G::in_subgroup) {
+      return Err(refused);
+    }
+    let weights: Vec<Fr> = weights.map(|w| Fr::from(&w)).collect();
+    return Ok(G::msm_vartime(&points, &weights));
+  }
+  let mut terms = points.zip(weights);
+  terms.try_fold(G::default(), |sum, (point, w)| {
+    Ok(sum + point?.mul_scalar(&w.b, WEIGHT_BITS))
+  })
 }
 
 /// Sum secret key scalars (mod group order).
@@ -909,9 +932,98 @@ fn reduce_share_ids(ids: &[&BlsShareId]) -> Result<Vec<Fr>, BlsError> {
 mod tests {
   use super::*;
   use crate::bls::{BlsScChia, BlsScIetf};
-  use crate::tests::bls12::{MSG_DEADBEEF, RSEED};
+  use crate::tests::bls12::{
+    g1_of_order_11, g2_of_order_13, G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF, MSG_DEADBEEF, RSEED,
+  };
 
+  use blst::min_pk::{PublicKey, Signature};
+  use blst::{blst_p1_affine, blst_p2_affine};
+  use dash_dev::rng::RngSeeded;
+  use ff::PrimeField;
   use rstest::rstest;
+
+  /// A secure aggregate is the sum of the points, each times its whole
+  /// weight. Points outside the subgroup keep the products the weights give.
+  fn assert_secure_aggregates_weigh_each_point<S: BlsScheme>(odd: (G1, G2)) {
+    let mut rng = RngSeeded(5);
+    for n in [1, 2, 3, 31, 32, 40] {
+      let g1: Vec<G1> = (0..n).map(|_| G1::generator() * Fr::random(&mut rng) + odd.0).collect();
+      let g2: Vec<G2> = (0..n).map(|_| G2::generator() * Fr::random(&mut rng) + odd.1).collect();
+      let pks: Vec<S::InnerPk> = g1.iter().map(|point| S::g1_to_pk(*point).unwrap()).collect();
+      let sigs: Vec<S::InnerSig> = g2.iter().map(|point| S::g2_to_sig(*point).unwrap()).collect();
+      let (pks, sigs): (Vec<_>, Vec<_>) = pks.iter().zip(&sigs).unzip();
+
+      let mut order: Vec<usize> = (0..n).collect();
+      order.sort_by_key(|&i| S::pk_to_bytes(pks[i]));
+      let sorted: Vec<[u8; 48]> = order.iter().map(|&i| S::pk_to_bytes(pks[i])).collect();
+      let (mut pk, mut sig) = (G1::default(), G2::default());
+      for (&i, weight) in order.iter().zip(secure_weights(sorted.iter())) {
+        pk += g1[i].mul_scalar(&weight.b, WEIGHT_BITS);
+        sig += g2[i].mul_scalar(&weight.b, WEIGHT_BITS);
+      }
+      let found = S::secure_aggregate_pk(&pks).unwrap();
+      assert_eq!(S::pk_to_bytes(&found), S::g1_bytes(&pk.to_affine()));
+      let found = S::secure_aggregate_sig(&sigs, &pks).unwrap();
+      assert_eq!(S::sig_to_bytes(&found), S::g2_bytes(&sig.to_affine()));
+    }
+  }
+
+  #[test]
+  fn secure_aggregates_weigh_each_point() {
+    let odd_g1 = G1Affine::uncompress(&G1_OFF_SUBGROUP_IETF).unwrap().to_projective();
+    let odd_g2 = G2Affine::uncompress(&G2_OFF_SUBGROUP_IETF).unwrap().to_projective();
+    assert_secure_aggregates_weigh_each_point::<BlsScChia>((odd_g1, odd_g2));
+    assert_secure_aggregates_weigh_each_point::<BlsScIetf>((G1::default(), G2::default()));
+  }
+
+  /// A key or a signature plus a point of small order stays in the subgroup
+  /// when its reduced weight is a multiple of that order, which a sender can
+  /// grind for. The Ietf scheme refuses the point before it weighs it.
+  #[test]
+  fn ietf_secure_aggregates_refuse_points_of_small_order() {
+    let (small_g1, small_g2) = (g1_of_order_11(), g2_of_order_13());
+
+    let mut rng = RngSeeded(6);
+    let (mut refused_pks, mut refused_sigs) = (0, 0);
+    for _ in 0..64 {
+      let g1 = [(); 2].map(|()| G1::generator() * Fr::random(&mut rng));
+      let g2 = [(); 2].map(|()| G2::generator() * Fr::random(&mut rng));
+      let raw_pk = |point: G1| PublicKey::from(blst_p1_affine::from(point.to_affine()));
+      let raw_sig = |point: G2| Signature::from(blst_p2_affine::from(point.to_affine()));
+      // Whether `q` divides the weight of the last key of `pks`, reduced by
+      // the order of the subgroup.
+      let divides = |q: u32, pks: &[&PublicKey; 2]| {
+        let mut sorted = pks.map(PublicKey::compress);
+        sorted.sort_unstable();
+        let at = sorted.iter().position(|pk| *pk == pks[1].compress()).unwrap();
+        let weight = Fr::from(&secure_weights(sorted.iter()).nth(at).unwrap()).to_repr();
+        weight
+          .iter()
+          .rev()
+          .fold(0, |rest, byte| (rest * 256 + u32::from(*byte)) % q)
+          == 0
+      };
+
+      let pks = [raw_pk(g1[0]), raw_pk(g1[1] + small_g1)];
+      let pks = [&pks[0], &pks[1]];
+      if divides(11, &pks) {
+        assert_eq!(BlsScIetf::secure_aggregate_pk(&pks), Err(BlsError::InvalidPublicKey));
+        refused_pks += 1;
+      }
+      let pks = [raw_pk(g1[0]), raw_pk(g1[1])];
+      let pks = [&pks[0], &pks[1]];
+      if divides(13, &pks) {
+        let sigs = [raw_sig(g2[0]), raw_sig(g2[1] + small_g2)];
+        let sigs = [&sigs[0], &sigs[1]];
+        assert_eq!(
+          BlsScIetf::secure_aggregate_sig(&sigs, &pks),
+          Err(BlsError::InvalidSignature)
+        );
+        refused_sigs += 1;
+      }
+    }
+    assert!(refused_pks > 0 && refused_sigs > 0);
+  }
 
   /// A point other than infinity in the scheme's layout, taken back to the
   /// IETF compressed layout, is the point's IETF encoding for G1, and its

@@ -25,13 +25,11 @@ use core::ops::{Add, Mul, MulAssign};
 
 /// A projective group element supporting curve addition and scalar multiply.
 pub(crate) trait Point: Copy + Default + Add<Output = Self> {
-  /// The group identity (point at infinity).
-  fn identity() -> Self {
-    Self::default()
-  }
-
   /// Scalar multiplication by a little-endian scalar of `nbits` bits.
   fn mul_scalar(&self, scalar: &[u8], nbits: usize) -> Self;
+
+  /// Whether the point lies in the prime-order subgroup.
+  fn in_subgroup(&self) -> bool;
 }
 
 /// The compressed encoding of a group element, `N` bytes wide.

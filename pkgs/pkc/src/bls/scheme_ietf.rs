@@ -32,6 +32,8 @@ const DST_POP_PROVE: &[u8] = b"BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_";
 impl Sealed for BlsScIetf {}
 
 impl BlsScheme for BlsScIetf {
+  const PRIME_ORDER: bool = true;
+
   type InnerSk = SecretKey;
   type InnerPk = PublicKey;
   type InnerSig = Signature;
@@ -127,13 +129,9 @@ impl BlsScheme for BlsScIetf {
     Ok(pk)
   }
 
-  /// Uncompress the standard encoding without re-running `validate`.
-  ///
-  /// The bytes come from `pk_to_bytes` on a key that `pk_from_bytes` already
-  /// validated, so a second subgroup check would only repeat that work.
-  fn secure_agg_point(pk_bytes: &[u8; 48]) -> Result<G1, BlsError> {
-    let aff = G1Affine::uncompress(pk_bytes).map_err(|_| BlsError::InvalidPublicKey)?;
-    Ok(aff.to_projective())
+  /// Lift the key, whose order the weighted sum checks.
+  fn secure_agg_point(pk: &Self::InnerPk) -> Result<G1, BlsError> {
+    Self::pk_to_g1(pk)
   }
 
   /// Decode the compressed G2 point and run `validate`.
