@@ -94,7 +94,7 @@ jobs:
           echo "corpora=${corpora}" | tee -a "${GITHUB_OUTPUT}"
 
   lint:
-    name: Lint
+    name: Lint / Linux
     needs: changes
     runs-on: ubuntu-latest
     permissions:
@@ -276,7 +276,7 @@ jobs:
     secrets: inherit
 
   darwin:
-    name: macOS
+    name: Build and test
     needs:
       - changes
       - lint
@@ -293,7 +293,7 @@ jobs:
     secrets: inherit
 
   windows:
-    name: Windows
+    name: Build and test
     needs:
       - changes
       - lint

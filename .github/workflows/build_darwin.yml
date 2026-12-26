@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    name: Test
+    name: macOS
     runs-on: macos-15
     permissions:
       contents: read
