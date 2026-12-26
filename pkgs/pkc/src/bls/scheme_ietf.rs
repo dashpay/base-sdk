@@ -12,9 +12,12 @@ use super::schemes::BlsScIetf;
 use super::sig_id::BlsSigId;
 use crate::bls12::blst_ffi;
 use crate::bls12::group::{G1Affine, G2Affine, G1, G2};
+use crate::bls12::scalar::Fr;
 use crate::prelude::*;
 use crate::sealed::Sealed;
 
+use bells::util::threshold::{self, ThresholdError};
+use bells::util::MultiScalarMul;
 use blst::min_pk::{AggregatePublicKey, AggregateSignature, PublicKey, SecretKey, Signature};
 use zeroize::Zeroizing;
 
@@ -58,6 +61,16 @@ impl BlsScheme for BlsScIetf {
     // blst's SecretKey wipes itself on drop but exposes no in-place wipe,
     // so assign over it. The old value drops, dropping is the wipe.
     *sk = SecretKey::default();
+  }
+
+  /// Takes one sum of products, as decoding validates every point.
+  fn interpolate<G: MultiScalarMul<Scalar = Fr>>(ids: &[Fr], points: &[G]) -> Result<G, ThresholdError> {
+    threshold::interpolate_vartime(ids, points)
+  }
+
+  /// Takes one sum of products, as decoding validates every point.
+  fn eval_poly<G: MultiScalarMul<Scalar = Fr>>(coeffs: &[G], x: &Fr) -> G {
+    threshold::eval_poly_vartime(coeffs, x)
   }
 
   /// Decode the compressed G1 point and run `validate`.

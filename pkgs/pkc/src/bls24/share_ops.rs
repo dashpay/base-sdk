@@ -266,7 +266,7 @@ impl Bls24PublicKey {
     if points.iter().any(B24509G2::is_infinity) {
       return Err(BlsError::InvalidPublicKey);
     }
-    let point = threshold::interpolate(&xs, &points)?;
+    let point = threshold::interpolate_vartime(&xs, &points)?;
     if point.is_infinity() {
       return Err(BlsError::InvalidPublicKey);
     }
@@ -295,7 +295,7 @@ impl Bls24Signature {
     if coeffs.iter().any(B24509G1::is_infinity) {
       return Err(BlsError::InvalidSignature);
     }
-    Self::try_from(threshold::eval_poly(&coeffs, &x))
+    Self::try_from(threshold::eval_poly_vartime(&coeffs, &x))
   }
 
   /// Recover a full signature from threshold signature shares via Lagrange

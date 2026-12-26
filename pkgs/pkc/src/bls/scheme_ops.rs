@@ -17,7 +17,8 @@ use crate::dh::Bls12Shared;
 use crate::prelude::*;
 use crate::sealed::Sealed;
 
-use bells::util::threshold;
+use bells::util::threshold::{self, ThresholdError};
+use bells::util::MultiScalarMul;
 use blst::BLST_ERROR;
 use ff::Field;
 use sha2::{Digest, Sha256};
@@ -75,6 +76,24 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
 
   /// Wipe a secret key's scalar material in place.
   fn zeroize_sk(sk: &mut Self::InnerSk);
+
+  /// The value at zero of the polynomial through `points` at `ids`, all of
+  /// them public.
+  ///
+  /// `BlsScIetf` requires every point to lie in the prime-order subgroup, as
+  /// the points it decodes do. `BlsScChia` takes any point of the curve.
+  ///
+  /// # Errors
+  ///
+  /// Returns `CountMismatch` when `ids` and `points` differ in length, or
+  /// `ZeroShareId`/`DuplicateShareId` on bad ids.
+  fn interpolate<G: MultiScalarMul<Scalar = Fr>>(ids: &[Fr], points: &[G]) -> Result<G, ThresholdError>;
+
+  /// The value at `x` of the polynomial of `coeffs`, all of them public.
+  ///
+  /// `BlsScIetf` requires every point to lie in the prime-order subgroup, as
+  /// the points it decodes do. `BlsScChia` takes any point of the curve.
+  fn eval_poly<G: MultiScalarMul<Scalar = Fr>>(coeffs: &[G], x: &Fr) -> G;
 
   /// Parse a public key from its 48-byte encoding.
   ///
@@ -584,7 +603,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .map(|s| Self::sig_to_g2(s))
       .collect::<Result<Vec<_>, BlsError>>()?;
 
-    let recovered = threshold::interpolate(&reduced, &points)?;
+    let recovered = Self::interpolate(&reduced, &points)?;
     Self::g2_to_sig(recovered)
   }
 
@@ -614,7 +633,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .map(|pk| Self::pk_to_g1(pk))
       .collect::<Result<Vec<_>, BlsError>>()?;
 
-    let recovered = threshold::interpolate(&reduced, &points)?;
+    let recovered = Self::interpolate(&reduced, &points)?;
     Self::g1_to_pk(recovered)
   }
 
@@ -673,7 +692,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .collect::<Result<Vec<_>, BlsError>>()?;
 
     let x = Fr::from_bendian_reduce(id.as_bytes())?;
-    let result = threshold::eval_poly(&coeffs_g1, &x);
+    let result = Self::eval_poly(&coeffs_g1, &x);
 
     Self::g1_to_pk(result)
   }
@@ -696,7 +715,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
       .collect::<Result<Vec<_>, BlsError>>()?;
 
     let x = Fr::from_bendian_reduce(id.as_bytes())?;
-    let result = threshold::eval_poly(&coeffs_g2, &x);
+    let result = Self::eval_poly(&coeffs_g2, &x);
 
     Self::g2_to_sig(result)
   }
