@@ -30,6 +30,7 @@ const (
 	ErrDecryptFailed            = bls.ErrDecryptFailed
 	ErrDuplicateShareID         = bls.ErrDuplicateShareID
 	ErrEmptyAggregation         = bls.ErrEmptyAggregation
+	ErrEntropyUnavailable       = bls.ErrEntropyUnavailable
 	ErrEnvelopeTooLarge         = bls.ErrEnvelopeTooLarge
 	ErrIndexOutOfRange          = bls.ErrIndexOutOfRange
 	ErrIndexTooLarge            = bls.ErrIndexTooLarge

@@ -36,6 +36,7 @@ pub(crate) enum Status {
   ZeroScalar = 20,
   DecryptFailed = 21,
   EnvelopeTooLarge = 22,
+  EntropyUnavailable = 23,
 }
 
 impl From<FfiInvalidInput> for Status {
@@ -52,6 +53,7 @@ impl From<BlsError> for Status {
       BlsError::DuplicateMessage => Self::DuplicateMessage,
       BlsError::DuplicateShareId => Self::DuplicateShareId,
       BlsError::EmptyAggregation => Self::EmptyAggregation,
+      BlsError::EntropyUnavailable => Self::EntropyUnavailable,
       BlsError::EnvelopeTooLarge => Self::EnvelopeTooLarge,
       BlsError::IndexOutOfRange => Self::IndexOutOfRange,
       BlsError::IndexTooLarge => Self::IndexTooLarge,

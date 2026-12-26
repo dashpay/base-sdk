@@ -24,6 +24,9 @@ pub enum BlsError {
   /// no items provided for aggregation
   #[error("no items provided for aggregation")]
   EmptyAggregation,
+  /// random source failed
+  #[error("random source failed")]
+  EntropyUnavailable,
   /// envelope encodes past its size bound
   #[error("envelope encodes past its size bound")]
   EnvelopeTooLarge,
