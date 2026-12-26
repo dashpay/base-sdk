@@ -6,11 +6,13 @@
 
 //! C bindings to BLS24-509 signatures.
 
+mod decoded;
 mod envelope;
 #[expect(unsafe_code, reason = "C ABI")]
 mod exports;
 mod public;
 mod secret;
+mod self_test;
 mod shared;
 mod signature;
 

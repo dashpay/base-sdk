@@ -13,11 +13,12 @@ _ACTIONS = "@rules_cc//cc/toolchains/actions:"
 _FEATURES = "@rules_cc//cc/toolchains/features:"
 _LEGACY = "@rules_cc//cc/toolchains/args:experimental_replace_legacy_action_config_features"
 
-def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
+def env_cc_toolchain(name, compiler, dsymutil, host, include_dirs, strip, suffix, triple):
     """Defines the C and C++ toolchain over the wrapped tools of this package.
 
     Args:
       name: Name of the toolchain, which `registered` offers for resolution.
+      compiler: Name of the compiler, as `@rules_cc//cc/compiler` matches it.
       dsymutil: Whether the package wraps a `dsymutil` the linker driver runs.
       host: Triple the tools run on.
       include_dirs: Directories the compilers search for system headers.
@@ -114,6 +115,7 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
             ":cxx_standard",
         ] + ([":static_runtime"] if TRIPLES[triple][1] == "windows" else []),
         artifact_name_patterns = patterns,
+        compiler = compiler,
         enabled_features = [_LEGACY],
         known_features = [
             _LEGACY,

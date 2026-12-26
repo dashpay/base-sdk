@@ -36,6 +36,8 @@ pub(crate) enum Status {
   ZeroScalar = 20,
   DecryptFailed = 21,
   EnvelopeTooLarge = 22,
+  EntropyUnavailable = 23,
+  SelfTestFailed = 24,
 }
 
 impl From<FfiInvalidInput> for Status {

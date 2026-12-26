@@ -10,9 +10,10 @@ use crate::bls::id::ShareId;
 use crate::bls24::parse_all;
 use crate::bls24::public::PublicKey;
 use crate::prelude::*;
-use crate::status::Status;
+use crate::status::{code, Status};
 
-use dash_pkc::bls24::{Bls24SigShare, Bls24Signature, BLS24_SIG_LEN};
+use dash_pkc::bls24::{Bls24PublicKey, Bls24SigShare, Bls24Signature, BLS24_SIG_LEN};
+use rand_core::CryptoRng;
 
 /// A signature, laid out as `dashpkc_bls24_sig`.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -142,5 +143,59 @@ impl Signature {
     let keys = parse_all(pks, PublicKey::parse)?;
     let refs: Vec<_> = keys.iter().collect();
     Ok(self.parse()?.fast_verify_aggregates_message(msg, &refs)?)
+  }
+
+  /// Verifies each item of a key, a digest and a signature, with one pairing
+  /// check for all. Keys of equal bytes parse once.
+  ///
+  /// Returns the status of each item, zero for one that verifies and the
+  /// failure of a parser for an item that does not parse.
+  pub(crate) fn verify_batch_digests(
+    pks: &[PublicKey],
+    digests: &[[u8; 32]],
+    sigs: &[Self],
+    rng: &mut impl CryptoRng,
+  ) -> Vec<i32> {
+    let mut parsed = BTreeMap::<&PublicKey, Result<Bls24PublicKey, Status>>::new();
+    let keys: Vec<Result<Bls24PublicKey, Status>> = pks
+      .iter()
+      .map(|pk| *parsed.entry(pk).or_insert_with(|| pk.parse()))
+      .collect();
+    Self::verify_batch_parsed(&keys, digests, sigs, rng)
+  }
+
+  /// Verifies each item of a parsed key, a digest and a signature, with one
+  /// pairing check for all.
+  ///
+  /// Returns the status of each item, zero for one that verifies and the
+  /// failure of a parser for an item that does not parse.
+  pub(crate) fn verify_batch_parsed(
+    keys: &[Result<Bls24PublicKey, Status>],
+    digests: &[[u8; 32]],
+    sigs: &[Self],
+    rng: &mut impl CryptoRng,
+  ) -> Vec<i32> {
+    let parsed: Vec<Result<(Bls24PublicKey, Bls24Signature), Status>> = keys
+      .iter()
+      .zip(sigs)
+      .map(|(key, sig)| Ok(((*key)?, sig.parse()?)))
+      .collect();
+    let items: Vec<(&Bls24PublicKey, &[u8; 32], &Bls24Signature)> = parsed
+      .iter()
+      .zip(digests)
+      .filter_map(|(item, digest)| item.as_ref().ok().map(|(pk, sig)| (pk, digest, sig)))
+      .collect();
+    let mut results = Bls24Signature::verify_batch_digests(&items, rng).into_iter();
+    parsed
+      .iter()
+      .map(|item| {
+        let result = item.as_ref().map_err(|status| *status).and_then(|_| {
+          results
+            .next()
+            .map_or(Err(Status::VerifyFailed), |result| result.map_err(Status::from))
+        });
+        code(result)
+      })
+      .collect()
   }
 }

@@ -54,6 +54,15 @@ typedef struct dashpkc_bls24_shared {
 } dashpkc_bls24_shared;
 
 /**
+ * Signs and verifies with a fixed key, refuses a signature on another digest
+ * and decodes what the operations encode. A library that a compiler or linker
+ * broke fails here before it signs.
+ *
+ * @return DASHPKC_OK, or DASHPKC_ERR_SELF_TEST_FAILED.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_self_test(void);
+
+/**
  * Parses a secret key.
  *
  * @param[in]  bytes DASHPKC_BLS24_SK_SIZE bytes, a big-endian integer.
@@ -388,6 +397,29 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_sig_verify_aggrega
   size_t n_msgs,
   const dashpkc_bls24_pk* pks,
   size_t n_pks
+);
+
+/**
+ * Verifies each signature by its key over its digest, with one pairing check
+ * for all. Each item takes a weight of 128 bits from the operating system's
+ * random source, and a batch that fails is halved to find its failures.
+ *
+ * @param[in]  pks      @p n public keys.
+ * @param[in]  digests  @p n digests of DASHPKC_BLS24_DIGEST_SIZE bytes, laid
+ *                      end to end.
+ * @param[in]  sigs     @p n signatures.
+ * @param[in]  n        The number of items.
+ * @param[out] statuses @p n statuses, DASHPKC_OK for an item that verifies.
+ *
+ * @return DASHPKC_OK when every status is written, or the status of the
+ *         failure of the call.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_sig_verify_batch_digests(
+  const dashpkc_bls24_pk* pks,
+  const uint8_t* digests,
+  const dashpkc_bls24_sig* sigs,
+  size_t n,
+  dashpkc_status* statuses
 );
 
 /**

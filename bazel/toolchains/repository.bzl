@@ -180,6 +180,21 @@ def _include_dirs(rctx, wrapper, language):
         dirs.append(path)
     return dirs
 
+def _compiler(rctx, wrapper):
+    """Returns the name rules_cc gives the compiler `wrapper` runs.
+
+    The name selects flags only one compiler takes, through
+    `@rules_cc//cc/compiler`.
+    """
+    result = rctx.execute([rctx.path(wrapper + _suffix(rctx)), "-dM", "-E", "-x", "c", "NUL" if _is_windows(rctx) else "/dev/null"])
+    if result.return_code != 0:
+        fail("`{}` cannot list its macros:\n{}".format(wrapper, result.stderr))
+    if "#define __clang__ " in result.stdout:
+        return "clang"
+    if "#define __GNUC__ " in result.stdout:
+        return "gcc"
+    return ""
+
 def _wrap_cc(rctx, name, host, dsymutil):
     """Wraps the C toolchain of `name` as a package `cc.bzl` defines.
 
@@ -246,6 +261,7 @@ load("@@//bazel/toolchains:cc.bzl", "env_cc_toolchain")
 {tools}
 env_cc_toolchain(
     name = "toolchain",
+    compiler = {compiler},
     dsymutil = {dsymutil},
     host = {host},
     include_dirs = {include_dirs},
@@ -254,6 +270,7 @@ env_cc_toolchain(
     triple = {triple},
 )
 """.format(
+        compiler = repr(_compiler(rctx, package + "c++")),
         host = repr(host),
         triple = repr(name),
         include_dirs = repr(list(include_dirs)),
