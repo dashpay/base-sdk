@@ -10,7 +10,7 @@ use crate::codec::impl_payload;
 use crate::{hash_impl, MerkleRoot};
 
 use bitcoin_units::BlockHeight;
-use dash_pkc::bls::{BlsScIetf, BlsSigBytes};
+use dash_pkc::bls::{BlsScChia, BlsScIetf, BlsSigBytes};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{enum_map, impl_new, impl_num, Checkable, CompactSize, Numeric};
@@ -145,6 +145,9 @@ pub enum CbTxInvalid {
   /// `bad-cbtx-unexpected-field`
   #[error("bad-cbtx-unexpected-field")]
   UnexpectedField,
+  /// The ChainLock signature does not encode back to its bytes in any encoding.
+  #[error("bad-cbtx-payload")]
+  BadSignature,
   /// `bad-cbtx-invalid`
   #[error("bad-cbtx-invalid")]
   NotCoinbase,
@@ -191,9 +194,19 @@ impl Checkable for CoinbaseCommitment {
       return Some(CbTxInvalid::UnexpectedField);
     }
 
+    // Null bytes and signatures of either encoding let the payload be read.
+    let has_chainlock = self.has_chainlock();
+    let is_readable = has_chainlock
+      || self
+        .best_cl_signature
+        .is_none_or(|sig| sig.is_null() || sig.is_canonical::<BlsScChia>());
+    if !is_readable {
+      return Some(CbTxInvalid::BadSignature);
+    }
+
     // The offset leads to a block of the chain, or is 0 with no ChainLock.
     let diff = self.best_cl_height_diff?;
-    let is_sound = if self.has_chainlock() {
+    let is_sound = if has_chainlock {
       self.height_before(diff).is_some()
     } else {
       diff == 0
@@ -248,6 +261,7 @@ mod tests {
   use crate::prelude::*;
 
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx, check_sptx_raw, vec_from_hex, Corpus};
+  use dash_pkc::bls::BlsSecretKey;
   use rstest::{fixture, rstest};
 
   #[rstest]
@@ -338,6 +352,31 @@ mod tests {
     assert_eq!(cbtx.check(), expected);
     let height = (locked && expected.is_none()).then_some(0);
     assert_eq!(cbtx.chainlock_height(), height);
+  }
+
+  /// A signature of the earlier encoding.
+  fn earlier_signature() -> BlsSigBytes {
+    let key = BlsSecretKey::<BlsScChia>::from_bytes(&[1; 32]).unwrap();
+    BlsSigBytes::from(&key.sign_digest(&[9; 32]))
+  }
+
+  /// A signature of the earlier encoding is read as absent. Bytes of neither
+  /// encoding spoil the payload.
+  #[rstest]
+  #[case::earlier_encoding(earlier_signature(), None)]
+  #[case::neither_encoding(BlsSigBytes::from_bytes([0xFF; 96]), Some(CbTxInvalid::BadSignature))]
+  fn chainlock_encoding(
+    activation: CoinbaseCommitment,
+    #[case] sig: BlsSigBytes,
+    #[case] expected: Option<CbTxInvalid>,
+  ) {
+    let cbtx = CoinbaseCommitment {
+      best_cl_height_diff: Some(0),
+      best_cl_signature: Some(sig),
+      ..activation
+    };
+    assert_eq!(cbtx.check(), expected);
+    assert_eq!(cbtx.chainlock_height(), None);
   }
 
   /// Only version 4 and later read the asset unlock root.
