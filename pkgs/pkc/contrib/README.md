@@ -24,6 +24,7 @@ published test suite, or SageMath over the derivation of bells.
 | `bls24_aggregate.json5` | `regen_bls24.py` | | | | | ✅ | |
 | `bls24_sign.json5` | `regen_bls24.py` | | | | | ✅ | |
 | `bls24_threshold.json5` | `regen_bls24.py` | | | | | ✅ | |
+| `chacha20_keystream.json5` | `gen_chacha20.cpp` | ✅ | | | | | |
 | `ecdh_secp256k1.json5` | _Not applicable_ | | | | | | ✅ |
 | `ecdsa_envelope.json5` | _Not applicable_ | | ✅ | | | | |
 | `hke_elip0222.json5` | _Not applicable_ | | | ✅ | | | |
@@ -37,8 +38,8 @@ published test suite, or SageMath over the derivation of bells.
 | `slhdsa_sha2_128s_sign.json5` | `regen_acvp.py` | | | | ✅ | | |
 | `slhdsa_sha2_128s_verify.json5` | `regen_acvp.py` | | | | ✅ | | |
 
-The programs here write the BLS12 corpora from libraries used by the release implementation. Each program prints its
-corpus on stdout.
+The programs here write the BLS12 and ChaCha20 corpora from libraries used by the release implementation. Each program
+prints its corpus on stdout.
 
 `bls12_llmq_100.json5`'s `member_pks` and `member_sig` values are fixed inputs derived from a LLMQ session conducted on
 regtest, which the program checks against the commitment hash it computes.

@@ -74,6 +74,7 @@ add_library(
   "${DASH_SRC}/bls/bls.cpp"
   "${DASH_SRC}/bls/bls_ies.cpp"
   "${DASH_SRC}/crypto/aes.cpp"
+  "${DASH_SRC}/crypto/chacha20.cpp"
   "${DASH_SRC}/crypto/sha256.cpp"
   "${DASH_SRC}/crypto/sha256_sse4.cpp"
   "${DASH_SRC}/support/cleanse.cpp"

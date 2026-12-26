@@ -9,7 +9,8 @@
 use dash_types::qtypestr;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
-use rand_core::{TryCryptoRng, TryRng};
+use rand_core::{Infallible, Rng, SeedableRng, TryCryptoRng, TryRng};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
@@ -23,6 +24,63 @@ pub enum RngError {
   #[error("random source failed")]
   Unavailable,
 }
+
+/// Draws from the keystream of ChaCha20 under a seed. Every draw succeeds.
+///
+/// A process that forks must seed its child afresh, or both draw one stream.
+#[cfg_attr(feature = "codec", derive(Unencodable))]
+pub struct RngChaCha20(chacha20::ChaCha20Rng);
+
+impl Debug for RngChaCha20 {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    qtypestr(f, core::any::type_name::<Self>())?;
+    f.write_str("(..)")
+  }
+}
+
+/// A seed must come from a cryptographic source, stay secret and serve once.
+/// [`seed_from_u64`](SeedableRng::seed_from_u64) spans 64 bits at most, which
+/// is too few for keys.
+impl SeedableRng for RngChaCha20 {
+  type Seed = [u8; 32];
+
+  fn from_seed(mut seed: Self::Seed) -> Self {
+    let expanded = chacha20::ChaCha20Rng::from_seed(seed);
+    seed.zeroize();
+    Self(expanded)
+  }
+
+  fn from_rng<R: Rng + ?Sized>(rng: &mut R) -> Self {
+    let Ok(expanded) = Self::try_from_rng(rng);
+    expanded
+  }
+
+  fn try_from_rng<R: TryRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
+    let mut seed = Zeroizing::new(Self::Seed::default());
+    rng.try_fill_bytes(&mut *seed)?;
+    Ok(Self::from_seed(*seed))
+  }
+}
+
+impl TryRng for RngChaCha20 {
+  type Error = Infallible;
+
+  fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+    self.0.try_next_u32()
+  }
+
+  fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+    self.0.try_next_u64()
+  }
+
+  fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Infallible> {
+    self.0.try_fill_bytes(dst)
+  }
+}
+
+impl TryCryptoRng for RngChaCha20 {}
+
+impl ZeroizeOnDrop for RngChaCha20 {}
 
 /// Draws from the operating system, or from the processor in a build that
 /// selects one of the hardware backends of `getrandom`.
@@ -112,10 +170,46 @@ impl TryRng for RngPattern<'_> {
 impl TryCryptoRng for RngPattern<'_> {}
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::prelude::*;
 
+  use dash_dev::{arr_from_hex, Corpus};
+  use rand_core::UnwrapErr;
   use rstest::rstest;
+  use serde::Deserialize;
+
+  #[derive(Deserialize)]
+  struct KeystreamVector {
+    seed: String,
+    keystream: String,
+  }
+
+  /// A seed expands to the published keystream, whichever way it arrives.
+  #[rstest]
+  fn chacha20_draws_its_keystream() {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "chacha20_keystream");
+    for v in corpus.vectors::<KeystreamVector>("from_seed") {
+      let seed: [u8; 32] = arr_from_hex(&v.seed);
+      let expected: [u8; 320] = arr_from_hex(&v.keystream);
+      for mut rng in [
+        RngChaCha20::from_seed(seed),
+        RngChaCha20::from_rng(&mut UnwrapErr(RngPattern::new(&seed))),
+        RngChaCha20::try_from_rng(&mut RngPattern::new(&seed)).unwrap(),
+      ] {
+        let mut stream = [0u8; 320];
+        rng.fill_bytes(&mut stream);
+        assert_eq!(stream, expected);
+      }
+    }
+  }
+
+  #[rstest]
+  fn chacha20_reports_a_seed_that_fails_to_draw() {
+    let refused = RngChaCha20::try_from_rng(&mut RngPattern::new(&[0; 31]));
+    assert_eq!(refused.err(), Some(RngError::Exhausted));
+  }
 
   /// Draws of any size continue where the last one ended, and a draw past the
   /// end takes nothing.
