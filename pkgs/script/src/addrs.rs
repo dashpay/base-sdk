@@ -10,6 +10,7 @@ use crate::prelude::*;
 use crate::{opcode::Opcode, PubKeyHash, ScriptHash};
 
 use base58ck::decode_check;
+use bitcoin_primitives::script::ScriptPubKey;
 use dash_num::Hash160;
 use dash_params::AddrParams;
 use dash_pkc::ecdsa::EcdsaPkBytes;
@@ -37,43 +38,27 @@ pub enum Recipient {
 
 impl Recipient {
   /// Parse a scriptPubKey. Returns `None` for unrecognized patterns.
-  pub fn from_script(script: &[u8]) -> Option<Self> {
-    let len = script.len();
-
-    // P2PKH: OP_DUP OP_HASH160 <20 bytes> OP_EQUALVERIFY OP_CHECKSIG
-    if len == 25
-      && script[0] == Opcode::Dup.to_base()
-      && script[1] == Opcode::Hash160.to_base()
-      && script[2] == Hash160::LEN as u8
-      && script[23] == Opcode::EqualVerify.to_base()
-      && script[24] == Opcode::CheckSig.to_base()
-    {
-      let bytes: &[u8; Hash160::LEN] = script[3..23].try_into().ok()?;
-      return Some(Self::PubKeyHash(PubKeyHash::from(*bytes)));
+  pub fn from_script(script: &ScriptPubKey) -> Option<Self> {
+    let bytes = script.as_bytes();
+    if script.is_p2pkh() {
+      let hash: [u8; Hash160::LEN] = bytes[3..23].try_into().ok()?;
+      return Some(Self::PubKeyHash(PubKeyHash::from(hash)));
     }
-
-    // P2SH: OP_HASH160 <20 bytes> OP_EQUAL
-    if len == 23
-      && script[0] == Opcode::Hash160.to_base()
-      && script[1] == Hash160::LEN as u8
-      && script[22] == Opcode::Equal.to_base()
-    {
-      let bytes: &[u8; Hash160::LEN] = script[2..22].try_into().ok()?;
-      return Some(Self::ScriptHash(ScriptHash::from(*bytes)));
+    if script.is_p2sh() {
+      let hash: [u8; Hash160::LEN] = bytes[2..22].try_into().ok()?;
+      return Some(Self::ScriptHash(ScriptHash::from(hash)));
     }
-
-    // P2PK: <33 or 65 byte pubkey> OP_CHECKSIG
-    if (len == 35 || len == 67) && script[0] as usize == len - 2 && script[len - 1] == Opcode::CheckSig.to_base() {
-      let pk = EcdsaPkBytes::from_bytes(&script[1..len - 1])?;
-      return Some(Self::PubKey(pk));
-    }
-
-    // OP_RETURN
-    if script.first() == Some(&Opcode::Return.to_base()) {
+    if script.is_op_return() {
       return Some(Self::Unspendable);
     }
 
-    None
+    // P2PK: <33 or 65 byte pubkey> OP_CHECKSIG
+    match bytes {
+      [len, key @ .., op] if usize::from(*len) == key.len() && *op == Opcode::CheckSig.to_base() => {
+        EcdsaPkBytes::from_bytes(key).map(Self::PubKey)
+      }
+      _ => None,
+    }
   }
 
   /// Encode as a Base58Check address.
@@ -209,7 +194,7 @@ mod tests {
   #[case::op_return_data(&hex!("6a04deadbeef"), Recipient::Unspendable)]
   #[case::op_return_bare(&[Opcode::Return.to_base()], Recipient::Unspendable)]
   fn from_script_matches(#[case] script: &[u8], #[case] expected: Recipient) {
-    assert_eq!(Recipient::from_script(script), Some(expected));
+    assert_eq!(Recipient::from_script(ScriptPubKey::from_bytes(script)), Some(expected));
   }
 
   #[rstest]
@@ -220,7 +205,7 @@ mod tests {
   #[case::p2pk_y_not_a_root(&P2PK_BAD_Y, &P2PK_BAD_Y[1..66])]
   fn from_script_p2pk(#[case] script: &[u8], #[case] key_bytes: &[u8]) {
     assert!(matches!(
-      Recipient::from_script(script),
+      Recipient::from_script(ScriptPubKey::from_bytes(script)),
       Some(Recipient::PubKey(pk)) if pk.as_bytes() == key_bytes
     ));
   }
@@ -245,7 +230,7 @@ mod tests {
   #[case::p2sh_pushdata2(&hex!("4d1400000000000000000000000000000000000000000087"))]
   #[case::p2sh_pushdata4(&hex!("4e14000000000000000000000000000000000000000000000087"))]
   fn from_script_rejects(#[case] script: &[u8]) {
-    assert!(Recipient::from_script(script).is_none());
+    assert!(Recipient::from_script(ScriptPubKey::from_bytes(script)).is_none());
   }
 
   #[rstest]
@@ -257,7 +242,8 @@ mod tests {
   )]
   #[case::op_return(&hex!("6a00"), None)]
   fn to_base58c_address(#[case] script: &[u8], #[case] expected: Option<&str>) {
-    let addr = Recipient::from_script(script).and_then(|r| r.to_base58c(Network::Main.addr()));
+    let addr =
+      Recipient::from_script(ScriptPubKey::from_bytes(script)).and_then(|r| r.to_base58c(Network::Main.addr()));
     assert_eq!(addr.as_deref(), expected);
   }
 
@@ -270,7 +256,7 @@ mod tests {
   #[case::p2pk_odd(&P2PK_COMP_ODD)]
   #[case::p2pk_uncomp(&P2PK_UNCOMP)]
   fn to_script_round_trips(#[case] script: &[u8]) {
-    let recipient = Recipient::from_script(script).unwrap();
+    let recipient = Recipient::from_script(ScriptPubKey::from_bytes(script)).unwrap();
     let mut buf = Vec::new();
     recipient.to_script(&mut buf);
     assert_eq!(buf.as_slice(), script);
@@ -278,7 +264,7 @@ mod tests {
 
   #[rstest]
   fn unspendable_to_script_drops_operand() {
-    let recipient = Recipient::from_script(&hex!("6a04deadbeef")).unwrap();
+    let recipient = Recipient::from_script(ScriptPubKey::from_bytes(&hex!("6a04deadbeef"))).unwrap();
     let mut buf = Vec::new();
     recipient.to_script(&mut buf);
     assert_eq!(buf.as_slice(), &[Opcode::Return.to_base()]);

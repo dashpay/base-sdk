@@ -113,10 +113,9 @@ impl_payload!(ProRegTx);
 
 /// The address a payout script pays, or the script in hex.
 fn payee_string(script: &ScriptPubKeyBuf, ctx: &AddrParams) -> String {
-  let script = script.as_bytes();
   Recipient::from_script(script)
     .and_then(|r| r.to_base58c(ctx))
-    .unwrap_or_else(|| script.to_lower_hex_string())
+    .unwrap_or_else(|| script.as_bytes().to_lower_hex_string())
 }
 
 impl BaseCodec for ProRegTx {

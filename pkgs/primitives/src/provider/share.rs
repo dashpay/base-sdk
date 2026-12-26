@@ -80,7 +80,7 @@ pub struct CollateralShare {
 
 /// Reads a payout script, which must pay to a key hash or a script hash.
 pub(super) fn payee(script: &ScriptPubKeyBuf) -> Option<Recipient> {
-  Recipient::from_script(script.as_bytes())
+  Recipient::from_script(script)
     .filter(|recipient| matches!(recipient, Recipient::PubKeyHash(_) | Recipient::ScriptHash(_)))
 }
 

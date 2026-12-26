@@ -164,8 +164,7 @@ mod tests {
     #[case] inputs_hash: &str,
   ) {
     let ptx = regtest(txid);
-    let reward =
-      Recipient::from_script(ptx.script_reward.as_bytes()).and_then(|r| r.to_base58c(Network::Regtest.addr()));
+    let reward = Recipient::from_script(&ptx.script_reward).and_then(|r| r.to_base58c(Network::Regtest.addr()));
     assert_eq!(ptx.version, 1, "version");
     assert_eq!(ptx.pro_tx_hash.to_string(), pro_tx_hash, "proTxHash");
     assert_eq!(ptx.share_index, share_index, "shareIndex");
