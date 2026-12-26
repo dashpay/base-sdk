@@ -381,7 +381,7 @@ impl Bls24SecretKey {
   /// # Errors
   ///
   /// Returns `IndexTooLarge` at or above [`BLS24_MAX_MULTI_RECIPIENTS`],
-  /// `InvalidSecretKey` when this key was zeroized, and `DecryptFailed` when
+  /// `InvalidSecretKey` when this key is zero, and `DecryptFailed` when
   /// the envelope was not encrypted to this key at `index` with this `aad`, or
   /// was altered.
   pub fn decrypt_es_aes256gcm_hkdfsha256(

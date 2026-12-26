@@ -60,6 +60,7 @@ impl<P: Bls24Params> Signer<P> {
 
 /// Aggregates verify exactly when they are the sum the scalars of the signers
 /// `data` lists give, and refuse keys at infinity, alone or summed per message.
+/// Signatures at infinity, alone or summed, have no aggregate.
 pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   let Some((&header, rest)) = data.split_first() else {
     return;
@@ -81,6 +82,8 @@ pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   let sum = parts.iter().fold(G1::<P>::infinity(), |sum, sig| sum + *sig.as_point());
   if parts.is_empty() {
     assert_eq!(aggregate, Err(Error::EmptyInput));
+  } else if sum.is_infinity() || parts.iter().any(|sig| sig.as_point().is_infinity()) {
+    assert_eq!(aggregate, Err(Error::PointAtInfinity));
   } else {
     assert_eq!(aggregate.map(|sig| *sig.as_point()), Ok(sum));
   }
@@ -99,11 +102,12 @@ pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   let all = signers
     .iter()
     .fold(G1::<P>::infinity(), |sum, signer| sum + *signer.sig.as_point());
+  let any_zero = signers.iter().any(|signer| bool::from(signer.scalar.is_zero()));
   let expected = if messages.len() != pks.len() {
     Err(Error::CountMismatch)
   } else if signers.is_empty() {
     Err(Error::EmptyInput)
-  } else if signers.iter().any(|signer| bool::from(signer.scalar.is_zero())) || any_sum_zero(&signers) {
+  } else if any_zero || any_sum_zero(&signers) {
     Err(Error::PointAtInfinity)
   } else {
     holds(&point, &all)
@@ -116,8 +120,8 @@ pub fn aggregate<P: Bls24Params>(data: &[u8]) {
   };
   let total: P::Fr = signers.iter().map(|signer| signer.scalar).sum();
   let expected = match secret_key::<P>(&total) {
-    Some(sk) => holds(&point, sk.sign(&first.message).as_point()),
-    None => Err(Error::PointAtInfinity),
+    Some(sk) if !any_zero => holds(&point, sk.sign(&first.message).as_point()),
+    _ => Err(Error::PointAtInfinity),
   };
   assert_eq!(
     sig.fast_aggregate_verify(&first.message, &pks),

@@ -38,7 +38,6 @@ __k24 = [
   "dep:digest",
   "dep:hkdf",
   "dep:hmac",
-  "dep:rand_core",
   "dep:sha2",
   "dep:subtle",
 ]
@@ -56,7 +55,7 @@ hkdf = { version = "0.13", default-features = false, optional = true }
 hmac = { version = "0.13", default-features = false, features = [
   "zeroize",
 ], optional = true }
-rand_core = { workspace = true, optional = true }
+rand_core = { workspace = true }
 sha2 = { version = "0.11", default-features = false, features = [
   "zeroize",
 ], optional = true }

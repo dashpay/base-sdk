@@ -23,7 +23,7 @@ impl Bls24SecretKey {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when this key was zeroized, or `InvalidTweak`
+  /// Returns `InvalidSecretKey` when this key is zero, or `InvalidTweak`
   /// when `tweak` is not below the group order or the sum is zero. A zero sum
   /// means the tweak is this scalar's additive inverse, so whoever chose the
   /// tweak already knows the key.
@@ -43,7 +43,7 @@ impl Bls24SecretKey {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when this key was zeroized, or `InvalidTweak`
+  /// Returns `InvalidSecretKey` when this key is zero, or `InvalidTweak`
   /// when `tweak` is not below the group order or is zero. The order is
   /// prime, so no other tweak can zero the product.
   pub fn mul_tweak(&self, tweak: &[u8; BLS24_SK_LEN]) -> Result<Self, BlsError> {
@@ -62,8 +62,7 @@ impl Bls24SecretKey {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when the scalar is zero, which only a zeroized
-  /// key holds.
+  /// Returns `InvalidSecretKey` when the scalar is zero.
   pub fn negate(&self) -> Result<Self, BlsError> {
     wiped(|| B24509SecretKey::from_scalar(&Zeroizing::new(-*self.0.as_scalar())))
       .map(Self)
@@ -205,7 +204,7 @@ mod tests {
   fn zeroized_key_refuses_tweaks(#[values(Tweak::Add, Tweak::Mul)] op: Tweak) {
     let mut sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
     assert!(tweak(&sk, op, &small_scalar(1)).0.is_ok());
-    sk.zeroize();
+    sk.0.zeroize();
     assert_eq!(
       tweak(&sk, op, &small_scalar(1)).0.err(),
       Some(BlsError::InvalidSecretKey)
@@ -221,7 +220,7 @@ mod tests {
     assert_eq!(negated.negate().unwrap(), sk);
 
     let mut zeroized = sk.clone();
-    zeroized.zeroize();
+    zeroized.0.zeroize();
     assert_eq!(zeroized.negate().err(), Some(BlsError::InvalidSecretKey));
   }
 }

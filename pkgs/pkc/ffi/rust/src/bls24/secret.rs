@@ -165,9 +165,13 @@ impl SecretKey {
     rng: &mut impl CryptoRng,
   ) -> Result<Zeroizing<Vec<Self>>, Status> {
     let ids: Vec<_> = ids.iter().map(ShareId::to_pkc).collect();
-    let shares = Zeroizing::new(self.parse()?.split(threshold, &ids, rng)?);
     Ok(Zeroizing::new(
-      shares.iter().map(|share| Self::new(share.secret_key())).collect(),
+      self
+        .parse()?
+        .split(threshold, &ids, rng)?
+        .iter()
+        .map(|share| Self::new(share.secret_key()))
+        .collect(),
     ))
   }
 

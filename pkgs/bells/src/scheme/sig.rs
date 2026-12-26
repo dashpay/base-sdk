@@ -104,25 +104,37 @@ impl<P: Bls24Params> Signature<P> {
   ///
   /// # Errors
   ///
-  /// Returns `EmptyInput` for no signatures.
+  /// Returns `EmptyInput` for no signatures and `PointAtInfinity` for a
+  /// signature or a sum at infinity.
   pub fn aggregate(sigs: &[&Self]) -> Result<Self, Error> {
     if sigs.is_empty() {
       return Err(Error::EmptyInput);
     }
-    Ok(Self(sigs.iter().map(|sig| sig.0).sum()))
+    if sigs.iter().any(|sig| sig.0.is_infinity()) {
+      return Err(Error::PointAtInfinity);
+    }
+    let sum: G1<P> = sigs.iter().map(|sig| sig.0).sum();
+    if sum.is_infinity() {
+      return Err(Error::PointAtInfinity);
+    }
+    Ok(Self(sum))
   }
 
-  /// FastAggregateVerify. Sound only for keys whose proof of possession
+  /// FastAggregateVerify, where each key passes KeyValidate as their sum does.
+  /// Sound only for keys whose proof of possession
   /// [`PublicKey::verify_possession`] accepted.
   ///
   /// # Errors
   ///
-  /// Returns `EmptyInput` when no keys are given, `PointAtInfinity` when the
-  /// sum of the keys is the point at infinity, and `VerifyFailed` when the
-  /// pairing check does not hold.
+  /// Returns `EmptyInput` when no keys are given, `PointAtInfinity` when a key
+  /// or the sum of the keys is the point at infinity, and `VerifyFailed` when
+  /// the pairing check does not hold.
   pub fn fast_aggregate_verify(&self, message: &[u8], pks: &[&PublicKey<P>]) -> Result<(), Error> {
     if pks.is_empty() {
       return Err(Error::EmptyInput);
+    }
+    for pk in pks {
+      key_validate(pk.as_point())?;
     }
     let sum: G2<P> = pks.iter().map(|pk| *pk.as_point()).sum();
     core_aggregate_verify(&self.0, &[(&sum, message)], P::SIG_DST)
@@ -234,6 +246,10 @@ mod tests {
       Signature::aggregate(&sigs.iter().collect::<Vec<_>>()).unwrap()
     };
     assert_eq!(Signature::<P>::aggregate(&[]), Err(Error::EmptyInput));
+    let sig = sks[0].sign(b"m");
+    for other in [Signature(G1::infinity()), Signature(-sig.0)] {
+      assert_eq!(Signature::aggregate(&[&sig, &other]), Err(Error::PointAtInfinity));
+    }
 
     let same = aggregate(&[b"m".as_slice(); 3], &sks);
     let sum: G1<P> = sks.iter().map(|sk| *sk.sign(b"m").as_point()).sum();
@@ -241,7 +257,7 @@ mod tests {
     assert_eq!(same.fast_aggregate_verify(b"m", &refs), Ok(()));
     assert_eq!(
       same.fast_aggregate_verify(b"m", &[refs[0], refs[1], refs[2], &infinity]),
-      Ok(())
+      Err(Error::PointAtInfinity)
     );
     assert_eq!(same.fast_aggregate_verify(b"m", &refs[..2]), Err(Error::VerifyFailed));
     assert_eq!(same.fast_aggregate_verify(b"n", &refs), Err(Error::VerifyFailed));

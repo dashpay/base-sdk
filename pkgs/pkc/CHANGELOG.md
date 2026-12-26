@@ -11,11 +11,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `dh::Bls24EsEnvelope::check_len` and `dh::Bls24EsMultiEnvelope::check_lens`, which bound the ciphertext lengths of an
   envelope before ciphertext is copied.
+- `Bls24Signature::verify_batch_digests`, which verifies BLS24-509 signatures over 32-byte digests with one weighted
+  pairing check and gives each item its own result.
+- `bls::BlsBatch`, batch verification of signatures and of secret key shares over any BLS curve, implemented by
+  `Bls12PublicKey<BlsScIetf>` and `Bls24PublicKey`.
+- `Bls12Signature::<BlsScIetf>::verify_batch_digests`, the BLS12-381 counterpart.
+- `Bls12PublicKey::<BlsScIetf>::verify_batch_shares` and `Bls24PublicKey::verify_batch_shares`, which verify the shares
+  that many dealers made for one participant.
 
 ### Changed
 
 - Owned conversions between the BLS12-381 or BLS24-509 envelopes and their byte types move the ciphertexts into the
   result.
+- **`Bls12SecretKey`, `Bls12SkShare`, `Bls24SecretKey` and `Bls24SkShare` no longer implement `Zeroize`.** Drop a key or
+  a share to wipe it.
+- **BLS24-509 aggregation and threshold operations refuse inputs at infinity.**
+  - `Bls24PublicKey::aggregate` and `Bls24PublicKey::recover_shares` return `InvalidPublicKey`.
+  - `Bls24Signature::aggregate`, `Bls24Signature::sub_insecure` and `Bls24Signature::derive_share` return
+    `InvalidSignature`.
+  - `Bls24Signature::fast_verify_aggregates_digest` and `Bls24Signature::fast_verify_aggregates_message` return
+    `VerifyFailed`.
 
 ## [0.4.0-beta] - 2026-12-18
 

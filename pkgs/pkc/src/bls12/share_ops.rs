@@ -18,7 +18,7 @@ use dash_types::qtypestr;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::ZeroizeOnDrop;
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::hash::{Hash, Hasher};
@@ -76,12 +76,6 @@ impl<S: BlsScheme> Debug for Bls12SkShare<S> {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
     write!(f, "(id={:?})", self.id)
-  }
-}
-
-impl<S: BlsScheme> Zeroize for Bls12SkShare<S> {
-  fn zeroize(&mut self) {
-    self.sk.zeroize();
   }
 }
 
@@ -421,6 +415,25 @@ mod tests {
   #[case::chia(assert_sk_share_matches_pk_share::<BlsScChia>)]
   #[case::ietf(assert_sk_share_matches_pk_share::<BlsScIetf>)]
   fn sk_share_matches_pk_share(#[case] assertion: fn()) {
+    assertion();
+  }
+
+  /// Coefficients `sk` and `-sk` cancel at id 1, which leaves no secret key.
+  fn assert_sk_derive_share_refuses_zero<S: BlsScheme>() {
+    let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
+    let neg = sk.negate().unwrap();
+    assert_eq!(
+      Bls12SecretKey::derive_share(&[&sk, &neg], &make_id(1)),
+      Err(BlsError::InvalidSecretKey)
+    );
+    // At id 2 the polynomial evaluates to `-sk`.
+    assert_eq!(Bls12SecretKey::derive_share(&[&sk, &neg], &make_id(2)), Ok(neg));
+  }
+
+  #[rstest]
+  #[case::chia(assert_sk_derive_share_refuses_zero::<BlsScChia>)]
+  #[case::ietf(assert_sk_derive_share_refuses_zero::<BlsScIetf>)]
+  fn sk_derive_share_refuses_zero(#[case] assertion: fn()) {
     assertion();
   }
 

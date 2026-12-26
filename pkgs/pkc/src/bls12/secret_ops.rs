@@ -26,11 +26,11 @@ use dash_types::dlgt_scodec;
 use dash_types::type_id::TypeId;
 use dash_types::{qtypestr, type_cvrt};
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
-/// A BLS secret key (32-byte scalar).
+/// A BLS secret key (32-byte scalar, zeroized on drop).
 #[cfg_attr(feature = "codec", derive(TypeId))]
 pub struct Bls12SecretKey<S: BlsScheme>(pub(crate) S::InnerSk);
 
@@ -114,8 +114,7 @@ impl<S: BlsScheme> Bls12SecretKey<S> {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when the scalar is zero, including after the
-  /// key has been zeroized.
+  /// Returns `InvalidSecretKey` when the scalar is zero.
   pub fn negate(&self) -> Result<Self, BlsError> {
     S::negate_sk(&self.0).map(Self::from_inner)
   }
@@ -185,7 +184,7 @@ impl<S: BlsScheme> Clone for Bls12SecretKey<S> {
 
 impl<S: BlsScheme> Drop for Bls12SecretKey<S> {
   fn drop(&mut self) {
-    self.zeroize();
+    S::zeroize_sk(&mut self.0);
   }
 }
 
@@ -202,12 +201,6 @@ impl<S: BlsScheme> PartialEq for Bls12SecretKey<S> {
   fn eq(&self, other: &Self) -> bool {
     use subtle::ConstantTimeEq;
     (*self.to_bytes()).ct_eq(&*other.to_bytes()).into()
-  }
-}
-
-impl<S: BlsScheme> Zeroize for Bls12SecretKey<S> {
-  fn zeroize(&mut self) {
-    S::zeroize_sk(&mut self.0);
   }
 }
 
@@ -403,6 +396,25 @@ mod tests {
   #[case::chia(assert_tweak_add_refuses_zero_sum::<BlsScChia>)]
   #[case::ietf(assert_tweak_add_refuses_zero_sum::<BlsScIetf>)]
   fn tweak_add_refuses_zero_sum(#[case] assertion: fn()) {
+    assertion();
+  }
+
+  /// A key and its negation sum to zero, which is no secret key.
+  fn assert_aggregate_refuses_zero_sum<S: BlsScheme>() {
+    let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
+    let neg = sk.negate().unwrap();
+    assert_eq!(Bls12SecretKey::aggregate(&[&sk, &neg]), Err(BlsError::InvalidSecretKey));
+    // A third key takes the sum off zero.
+    assert_eq!(
+      Bls12SecretKey::aggregate(&[&sk, &neg, &sk]).unwrap().to_bytes(),
+      sk.to_bytes()
+    );
+  }
+
+  #[rstest]
+  #[case::chia(assert_aggregate_refuses_zero_sum::<BlsScChia>)]
+  #[case::ietf(assert_aggregate_refuses_zero_sum::<BlsScIetf>)]
+  fn aggregate_refuses_zero_sum(#[case] assertion: fn()) {
     assertion();
   }
 

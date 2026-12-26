@@ -25,7 +25,7 @@ impl Bls24SecretKey {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidSecretKey`
-  /// when a key was zeroized or the sum is zero.
+  /// when a key or the sum is zero.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
     let (first, rest) = keys.split_first().ok_or(BlsError::EmptyAggregation)?;
     wiped(|| {
@@ -48,10 +48,13 @@ impl Bls24PublicKey {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidPublicKey`
-  /// when the sum is the point at infinity.
+  /// when a key or the sum is the point at infinity.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
     if keys.is_empty() {
       return Err(BlsError::EmptyAggregation);
+    }
+    if keys.iter().any(|key| key.0.as_point().is_infinity()) {
+      return Err(BlsError::InvalidPublicKey);
     }
     let sum: B24509G2 = keys.iter().map(|key| *key.0.as_point()).sum();
     if sum.is_infinity() {
@@ -67,14 +70,13 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no signatures are given, or
-  /// `InvalidSignature` when the sum is the point at infinity.
+  /// `InvalidSignature` when a signature or the sum is the point at infinity.
   pub fn aggregate(sigs: &[&Self]) -> Result<Self, BlsError> {
     let inner: Vec<&B24509Signature> = sigs.iter().map(|sig| &sig.0).collect();
-    let sum = B24509Signature::aggregate(&inner).map_err(|_| BlsError::EmptyAggregation)?;
-    if sum.as_point().is_infinity() {
-      return Err(BlsError::InvalidSignature);
-    }
-    Ok(Self(sum))
+    B24509Signature::aggregate(&inner).map(Self).map_err(|err| match err {
+      BellsError::EmptyInput => BlsError::EmptyAggregation,
+      _ => BlsError::InvalidSignature,
+    })
   }
 
   /// Remove `other` from this signature, leaving behind the aggregate of the
@@ -82,8 +84,12 @@ impl Bls24Signature {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSignature` when the difference is the point at infinity.
+  /// Returns `InvalidSignature` when either signature or the difference is the
+  /// point at infinity.
   pub fn sub_insecure(&self, other: &Self) -> Result<Self, BlsError> {
+    if [self, other].iter().any(|sig| sig.0.as_point().is_infinity()) {
+      return Err(BlsError::InvalidSignature);
+    }
     let difference = *self.0.as_point() - *other.0.as_point();
     if difference.is_infinity() {
       return Err(BlsError::InvalidSignature);
@@ -130,7 +136,7 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `VerifyFailed` on
-  /// mismatch.
+  /// mismatch or for a key at infinity.
   pub fn fast_verify_aggregates_digest(&self, digest: &[u8; 32], pks: &[&Bls24PublicKey]) -> Result<(), BlsError> {
     self.fast_verify_aggregates_message(digest, pks)
   }
@@ -144,7 +150,7 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `VerifyFailed` on
-  /// mismatch.
+  /// mismatch or for a key at infinity.
   pub fn fast_verify_aggregates_message(&self, msg: &[u8], pks: &[&Bls24PublicKey]) -> Result<(), BlsError> {
     let inner: Vec<&B24509PublicKey> = pks.iter().map(|pk| &pk.0).collect();
     self.0.fast_aggregate_verify(msg, &inner).map_err(aggregate_error)
@@ -176,6 +182,14 @@ mod tests {
       .iter()
       .map(|seed| Bls24SecretKey::from_ikm(seed).unwrap())
       .collect()
+  }
+
+  /// A live key and a zeroized one, whose public key and signatures are the
+  /// point at infinity.
+  fn live_and_zeroized() -> [Bls24SecretKey; 2] {
+    let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    zeroized.0.zeroize();
+    [live, zeroized]
   }
 
   /// Sums commute with signing, and subtraction undoes a sum.
@@ -227,11 +241,34 @@ mod tests {
   fn aggregate_refuses_a_zeroized_key() {
     let [live, other, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
     let mut zeroized = other.clone();
-    zeroized.zeroize();
+    zeroized.0.zeroize();
     assert!(Bls24SecretKey::aggregate(&[&live, &other]).is_ok());
     for keys in [[&live, &zeroized], [&zeroized, &live]] {
       assert_eq!(Bls24SecretKey::aggregate(&keys).err(), Some(BlsError::InvalidSecretKey));
     }
+  }
+
+  #[rstest]
+  fn aggregate_refuses_signatures_at_infinity() {
+    let [sig, infinity] = live_and_zeroized().map(|sk| sk.sign_message(b"msg"));
+    for sigs in [[&sig, &infinity], [&infinity, &sig]] {
+      assert_eq!(Bls24Signature::aggregate(&sigs), Err(BlsError::InvalidSignature));
+    }
+  }
+
+  #[rstest]
+  fn aggregate_refuses_public_keys_at_infinity() {
+    let [pk, infinity] = live_and_zeroized().map(|sk| sk.public_key());
+    for pks in [[&pk, &infinity], [&infinity, &pk]] {
+      assert_eq!(Bls24PublicKey::aggregate(&pks), Err(BlsError::InvalidPublicKey));
+    }
+  }
+
+  #[rstest]
+  fn sub_insecure_refuses_signatures_at_infinity() {
+    let [sig, infinity] = live_and_zeroized().map(|sk| sk.sign_message(b"msg"));
+    assert_eq!(sig.sub_insecure(&infinity), Err(BlsError::InvalidSignature));
+    assert_eq!(infinity.sub_insecure(&sig), Err(BlsError::InvalidSignature));
   }
 
   /// Each message must pair with its own key, and messages may repeat.
@@ -278,6 +315,19 @@ mod tests {
     assert_eq!(
       sum.fast_verify_aggregates_digest(&digest, &[]),
       Err(BlsError::EmptyAggregation)
+    );
+  }
+
+  /// A key at infinity leaves the sum as it was, and is refused all the same.
+  #[rstest]
+  fn fast_verify_aggregates_refuses_keys_at_infinity() {
+    let sks = live_and_zeroized();
+    let sig = sks[0].sign_digest(&[9; 32]);
+    let [pk, infinity] = sks.map(|sk| sk.public_key());
+    assert_eq!(sig.fast_verify_aggregates_digest(&[9; 32], &[&pk]), Ok(()));
+    assert_eq!(
+      sig.fast_verify_aggregates_digest(&[9; 32], &[&pk, &infinity]),
+      Err(BlsError::VerifyFailed)
     );
   }
 

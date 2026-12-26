@@ -21,7 +21,7 @@ use dash_types::qtypestr;
 use dash_types::type_id::Unencodable;
 use ff::{Field, PrimeField};
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
@@ -70,12 +70,6 @@ impl Debug for Bls24SkShare {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     qtypestr(f, core::any::type_name::<Self>())?;
     write!(f, "(id={:?})", self.id)
-  }
-}
-
-impl Zeroize for Bls24SkShare {
-  fn zeroize(&mut self) {
-    self.sk.zeroize();
   }
 }
 
@@ -157,7 +151,7 @@ impl Bls24SecretKey {
   /// Returns `InvalidThreshold` if `threshold` is below 2, exceeds id count
   /// or no ids are supplied, `ZeroScalar` if any id is zero,
   /// `DuplicateShareId` if two ids are equal, or `InvalidSecretKey` if this
-  /// key was zeroized or a share is zero.
+  /// key is zero or a share is zero.
   pub fn split(
     &self,
     threshold: usize,
@@ -189,7 +183,7 @@ impl Bls24SecretKey {
   ///
   /// Returns `InsufficientCoefficients` when fewer than two master keys are
   /// given, `ZeroScalar` on the id zero, or `InvalidSecretKey` when a master
-  /// key was zeroized or the result is zero.
+  /// key is zero or the result is zero.
   pub fn derive_share(master_sks: &[&Self], id: &BlsShareId) -> Result<Self, BlsError> {
     if master_sks.len() < 2 {
       return Err(BlsError::InsufficientCoefficients);
@@ -215,7 +209,7 @@ impl Bls24SecretKey {
   ///
   /// Returns `InsufficientShares` if fewer than 2 shares are provided,
   /// `ZeroScalar`/`DuplicateShareId` on bad ids, or `InvalidSecretKey`
-  /// when a share's key was zeroized or the recovered scalar is zero.
+  /// when a share's key is zero or the recovered scalar is zero.
   pub fn recover_shares(shares: &[&Bls24SkShare]) -> Result<Self, BlsError> {
     if shares.len() < 2 {
       return Err(BlsError::InsufficientShares);
@@ -261,7 +255,7 @@ impl Bls24PublicKey {
   ///
   /// Returns `InsufficientShares` if fewer than 2 shares are provided,
   /// `ZeroScalar`/`DuplicateShareId` on bad ids, or `InvalidPublicKey`
-  /// when the result is the point at infinity.
+  /// when a share or the result is the point at infinity.
   pub fn recover_shares(shares: &[&Bls24PkShare]) -> Result<Self, BlsError> {
     if shares.len() < 2 {
       return Err(BlsError::InsufficientShares);
@@ -269,6 +263,9 @@ impl Bls24PublicKey {
     let ids: Vec<BlsShareId> = shares.iter().map(|share| share.id).collect();
     let xs = id_scalars(&ids)?;
     let points: Vec<B24509G2> = shares.iter().map(|share| *share.pk.0.as_point()).collect();
+    if points.iter().any(B24509G2::is_infinity) {
+      return Err(BlsError::InvalidPublicKey);
+    }
     let point = threshold::interpolate(&xs, &points)?;
     if point.is_infinity() {
       return Err(BlsError::InvalidPublicKey);
@@ -287,14 +284,17 @@ impl Bls24Signature {
   /// # Errors
   ///
   /// Returns `InsufficientCoefficients` when fewer than two master signatures
-  /// are given, `ZeroScalar` on the id zero, or `InvalidSignature` when the
-  /// result is the point at infinity.
+  /// are given, `ZeroScalar` on the id zero, or `InvalidSignature` when a
+  /// master signature or the result is the point at infinity.
   pub fn derive_share(master_sigs: &[&Self], id: &BlsShareId) -> Result<Self, BlsError> {
     if master_sigs.len() < 2 {
       return Err(BlsError::InsufficientCoefficients);
     }
     let x = id_scalar(id)?;
     let coeffs: Vec<B24509G1> = master_sigs.iter().map(|sig| *sig.0.as_point()).collect();
+    if coeffs.iter().any(B24509G1::is_infinity) {
+      return Err(BlsError::InvalidSignature);
+    }
     Self::try_from(threshold::eval_poly(&coeffs, &x))
   }
 
@@ -339,7 +339,7 @@ fn scalar_key(coeffs: &[B24509Scalar], x: &B24509Scalar) -> Result<Bls24SecretKe
 /// # Errors
 ///
 /// Returns `ZeroScalar` for the id zero.
-fn id_scalar(id: &BlsShareId) -> Result<B24509Scalar, BlsError> {
+pub(super) fn id_scalar(id: &BlsShareId) -> Result<B24509Scalar, BlsError> {
   let mut repr = <B24509Scalar as PrimeField>::Repr::default();
   let len = repr.as_ref().len();
   repr.as_mut()[len - BLS_ID_LEN..].copy_from_slice(id.as_bytes());
@@ -528,7 +528,7 @@ mod tests {
     assert!(zeroized.split(2, &ids(2), rng).is_ok());
     assert!(Bls24SecretKey::derive_share(&[&live, &zeroized], &id).is_ok());
     assert!(recover(&zeroized).is_ok());
-    zeroized.zeroize();
+    zeroized.0.zeroize();
     assert_eq!(recover(&zeroized).err(), Some(BlsError::InvalidSecretKey));
     assert_eq!(zeroized.split(2, &ids(2), rng).err(), Some(BlsError::InvalidSecretKey));
     for master in [[&live, &zeroized], [&zeroized, &live]] {
@@ -559,6 +559,20 @@ mod tests {
       Bls24Signature::derive_share(&[&sig, &neg_sig], &make_id(1)),
       Err(BlsError::InvalidSignature)
     );
+  }
+
+  /// The signature of a zeroized key is the point at infinity.
+  #[rstest]
+  fn derive_share_refuses_signatures_at_infinity() {
+    let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    zeroized.0.zeroize();
+    let [sig, infinity] = [live, zeroized].map(|sk| sk.sign_message(b"msg"));
+    for master in [[&sig, &infinity], [&infinity, &sig]] {
+      assert_eq!(
+        Bls24Signature::derive_share(&master, &make_id(1)),
+        Err(BlsError::InvalidSignature)
+      );
+    }
   }
 
   /// Shares print their id only, so no secret share reaches a log.
@@ -607,6 +621,18 @@ mod tests {
       Bls24Signature::recover_shares(&[&sigs[0], &sigs[1]]),
       Err(BlsError::InvalidSignature)
     );
+  }
+
+  /// The public key of a zeroized key is the point at infinity.
+  #[rstest]
+  fn recover_refuses_public_keys_at_infinity() {
+    let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
+    zeroized.0.zeroize();
+    let live = Bls24PkShare::new(make_id(1), live.public_key());
+    let infinity = Bls24PkShare::new(make_id(2), zeroized.public_key());
+    for shares in [[&live, &infinity], [&infinity, &live]] {
+      assert_eq!(Bls24PublicKey::recover_shares(&shares), Err(BlsError::InvalidPublicKey));
+    }
   }
 
   /// Recovery needs two shares under distinct nonzero ids.

@@ -12,6 +12,7 @@ extensions:
       - ["Bls12", "Signature", "aggregate"]               # Add
       - ["Bls12", "Signature", "secure_aggregate"]        # Add w/ binding against rogue keys
       - ["Bls12", "Signature", "sub_insecure"]            # Subtract
+      - ["Bls12", "Signature", "verify_batch_digests"]            # Verify each of a batch, IETF only
       - ["Bls12", "Signature", "verify_aggregates_digests"]       # Verify multi-message, multiple signers
       - ["Bls12", "Signature", "verify_aggregates_messages"]      # Verify multi-message, multiple signers
       - ["Bls12", "Signature", "fast_verify_aggregates_digest"]   # Verify single-message, multiple signers
@@ -45,6 +46,7 @@ extensions:
       - ["Bls12", "SecretKey", "split"]                   # Issue shares
       - ["Bls12", "SecretKey", "derive_share"]            # Get share from master keys
       - ["Bls12", "PublicKey", "derive_share"]            # Get share from master keys
+      - ["Bls12", "PublicKey", "verify_batch_shares"]     # Verify shares of many dealers
       - ["Bls12", "Signature", "derive_share"]            # Get share from master signatures
       - ["Bls12", "Signature", "recover_shares"]          # Get signature
       - ["Bls12", "PublicKey", "recover_shares"]          # Get master public key
@@ -59,6 +61,7 @@ extensions:
       - ["Bls24", "Signature", "verify_aggregates_messages"]      # Verify multi-message, multiple signers
       - ["Bls24", "Signature", "fast_verify_aggregates_digest"]   # Verify single-message, multiple signers
       - ["Bls24", "Signature", "fast_verify_aggregates_message"]  # Verify single-message, multiple signers
+      - ["Bls24", "Signature", "verify_batch_digests"]            # Verify a batch in one pairing check
       # Ephemeral-static AES-256-GCM encryption
       - ["Bls24", "SecretKey", "dh_exchange"]                                 # Derive shared secret
       - ["Bls24", "SecretKey", "decrypt_es_aes256gcm_hkdfsha256"]             # Decrypt
@@ -76,6 +79,7 @@ extensions:
       - ["Bls24", "SecretKey", "split"]                   # Issue shares
       - ["Bls24", "SecretKey", "derive_share"]            # Get share from master keys
       - ["Bls24", "PublicKey", "derive_share"]            # Get share from master keys
+      - ["Bls24", "PublicKey", "verify_batch_shares"]     # Verify shares of many dealers
       - ["Bls24", "Signature", "derive_share"]            # Get share from master signatures
       - ["Bls24", "Signature", "recover_shares"]          # Get signature
       - ["Bls24", "PublicKey", "recover_shares"]          # Get master public key
@@ -131,6 +135,11 @@ extensions:
       pack: base-sdk/codeql-rust
       extensible: armLacksTrait
     data:
+      # Batch verification
+      - ["Ecdsa", "PublicKey", "BlsBatch"]              # BLS curves only
+      - ["Ecdsa", "PublicKey", "Sealed"]                # Follows from `BlsBatch`
+      - ["Eddsa", "PublicKey", "BlsBatch"]              # BLS curves only
+      - ["Eddsa", "PublicKey", "Sealed"]                # Follows from `BlsBatch`
       # Ed25519
       # Consensus wire format
       - ["Eddsa", "PublicKey", "Decode"]                  # Not a wire type, see `Unencodable`
@@ -146,3 +155,6 @@ extensions:
       - ["Eddsa", "Signature", "Hashable"]                # Follows from `Decode`
       - ["Eddsa", "Signature", "SerBound"]                # Follows from `Decode`
       - ["Eddsa", "Signature", "TypeId"]                  # Follows from `Decode`
+      # Wiping
+      - ["Bls12", "SecretKey", "Zeroize"]                 # Zero is no key, so only drop wipes
+      - ["Bls24", "SecretKey", "Zeroize"]                 # Zero is no key, so only drop wipes

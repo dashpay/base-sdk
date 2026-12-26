@@ -9,6 +9,7 @@
 mod macros;
 mod repr;
 
+pub mod batch;
 pub mod threshold;
 
 pub use crate::__impl_folds as impl_folds;

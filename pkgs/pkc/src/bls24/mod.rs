@@ -14,6 +14,7 @@ pub use public_hash::{Bls24PkHash, BLS24_PK_HASH_LEN};
 
 cfg_if::cfg_if! {
   if #[cfg(feature = "bls24")] {
+    mod batch;
     mod public_ops;
     mod secret_ops;
     mod share_ops;

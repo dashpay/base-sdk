@@ -10,6 +10,7 @@ use super::error::BlsError;
 use super::scheme_ops::{verify_ok, BlsScheme};
 use super::schemes::BlsScIetf;
 use super::sig_id::BlsSigId;
+use crate::bls12::blst_ffi;
 use crate::bls12::group::{G1Affine, G2Affine, G1, G2};
 use crate::prelude::*;
 use crate::sealed::Sealed;
@@ -217,6 +218,11 @@ impl BlsScheme for BlsScIetf {
 }
 
 impl BlsScIetf {
+  /// Hashes `msg` to G2 as the basic scheme does.
+  pub(crate) fn hash_to_g2(msg: &[u8]) -> G2 {
+    blst_ffi::hash_to_g2(msg, DST_BASIC)
+  }
+
   /// The domain separation tag `id` signs and verifies under.
   const fn dst_of(id: BlsSigId) -> &'static [u8] {
     match id {

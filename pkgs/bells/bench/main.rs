@@ -12,6 +12,7 @@ use bells::__private::{final_exponentiation, hash_to_g1, miller_loop, BaseField,
 use bells::scheme::{PublicKey, SecretKey, Signature};
 use bells::util::MultiScalarMul;
 use bells::{Bls24Params, G1, G2};
+use dash_dev::rng::SeededRng;
 use divan::{black_box, Bencher};
 use ff::Field;
 use group::Group;
@@ -194,6 +195,150 @@ fn fast_aggregate_verify<P: Bls24Params>(bencher: Bencher, n: usize) {
   bencher.bench(|| black_box(&sig).fast_aggregate_verify(black_box(b"bench"), black_box(&pks)));
 }
 
+/// A batch of `n` keys, each with its own message and signature.
+fn verify_batch<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  let sks: Vec<SecretKey<P>> = (0..n).map(key).collect();
+  let pks: Vec<PublicKey<P>> = sks.iter().map(SecretKey::public_key).collect();
+  let messages: Vec<[u8; 8]> = (0..n as u64).map(u64::to_be_bytes).collect();
+  let sigs: Vec<Signature<P>> = sks.iter().zip(&messages).map(|(sk, m)| sk.sign(m)).collect();
+  let items: Vec<(&PublicKey<P>, &[u8], &Signature<P>)> =
+    (0..n).map(|i| (&pks[i], messages[i].as_slice(), &sigs[i])).collect();
+  let mut rng = SeededRng(1);
+  bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
+}
+
+/// A batch of `n` messages under one key, as one signer gives it.
+fn verify_batch_one_key<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  let sk = key::<P>(1);
+  let pk = sk.public_key();
+  let messages: Vec<[u8; 8]> = (0..n as u64).map(u64::to_be_bytes).collect();
+  let sigs: Vec<Signature<P>> = messages.iter().map(|m| sk.sign(m)).collect();
+  let items: Vec<_> = (0..n).map(|i| (&pk, messages[i].as_slice(), &sigs[i])).collect();
+  let mut rng = SeededRng(1);
+  bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
+}
+
+/// A batch of `n` messages under keys that sign two each.
+fn verify_batch_two_per_key<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  let sks: Vec<SecretKey<P>> = (0..n / 2).map(key).collect();
+  let pks: Vec<PublicKey<P>> = sks.iter().map(SecretKey::public_key).collect();
+  let messages: Vec<[u8; 8]> = (0..n as u64).map(u64::to_be_bytes).collect();
+  let sigs: Vec<Signature<P>> = (0..n).map(|i| sks[i / 2].sign(&messages[i])).collect();
+  let items: Vec<_> = (0..n)
+    .map(|i| (&pks[i / 2], messages[i].as_slice(), &sigs[i]))
+    .collect();
+  let mut rng = SeededRng(1);
+  bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
+}
+
+/// A batch of `n` keys over one message, as the shares of a signature give
+/// it.
+fn verify_batch_one_message<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  let sks: Vec<SecretKey<P>> = (0..n).map(key).collect();
+  let pks: Vec<PublicKey<P>> = sks.iter().map(SecretKey::public_key).collect();
+  let sigs: Vec<Signature<P>> = sks.iter().map(|sk| sk.sign(b"bench")).collect();
+  let items: Vec<_> = (0..n).map(|i| (&pks[i], b"bench".as_slice(), &sigs[i])).collect();
+  let mut rng = SeededRng(1);
+  bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
+}
+
+/// A batch of `n` items that holds one failing signature, which halves find.
+fn verify_batch_one_failure<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  let sk = key::<P>(1);
+  let pk = sk.public_key();
+  let messages: Vec<[u8; 8]> = (0..n as u64).map(u64::to_be_bytes).collect();
+  let mut sigs: Vec<Signature<P>> = messages.iter().map(|m| sk.sign(m)).collect();
+  sigs[n / 3] = sk.sign(b"another");
+  let items: Vec<_> = (0..n).map(|i| (&pk, messages[i].as_slice(), &sigs[i])).collect();
+  let mut rng = SeededRng(1);
+  bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
+}
+
+/// A batch of `n` items over `keys` keys in turn and `messages` messages in
+/// turn, with `forged` forged signatures from the middle on.
+fn verify_batch_mix<P: Bls24Params>(bencher: Bencher, n: usize, keys: usize, messages: usize, forged: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  let sks: Vec<SecretKey<P>> = (0..keys as u64)
+    .map(|i| {
+      let mut ikm = [0; 32];
+      ikm[..8].copy_from_slice(&i.to_be_bytes());
+      SecretKey::key_gen(&ikm, None, b"").unwrap()
+    })
+    .collect();
+  let pks: Vec<PublicKey<P>> = sks.iter().map(SecretKey::public_key).collect();
+  let messages: Vec<[u8; 8]> = (0..messages as u64).map(u64::to_be_bytes).collect();
+  let mut sigs: Vec<Signature<P>> = (0..n)
+    .map(|i| sks[i % keys].sign(&messages[i % messages.len()]))
+    .collect();
+  for i in (n / 2..n / 2 + forged).map(|i| i % n) {
+    sigs[i] = Signature::from(-*sigs[i].as_point());
+  }
+  let items: Vec<_> = (0..n)
+    .map(|i| (&pks[i % keys], messages[i % messages.len()].as_slice(), &sigs[i]))
+    .collect();
+  let mut rng = SeededRng(1);
+  bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
+}
+
+/// A batch of distinct keys whose last item repeats the first message.
+fn verify_batch_one_repeat<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  verify_batch_mix::<P>(bencher, n, n, n - 1, 0);
+}
+
+/// A batch of 32 keys, each over many messages.
+fn verify_batch_keys32<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  verify_batch_mix::<P>(bencher, n, 32, n, 0);
+}
+
+/// A batch of 32 keys with one forged signature.
+fn verify_batch_keys32_forged<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  verify_batch_mix::<P>(bencher, n, 32, n, 1);
+}
+
+/// A batch of 32 keys whose signatures are all forged.
+fn verify_batch_keys32_all_forged<P: Bls24Params>(bencher: Bencher, n: usize)
+where
+  G1<P>: MultiScalarMul<Scalar = P::Fr>,
+  G2<P>: MultiScalarMul<Scalar = P::Fr>,
+{
+  verify_batch_mix::<P>(bencher, n, 32, n, n);
+}
+
 /// Recovery from `n` signature shares at ids of full width.
 fn recover<P: Bls24Params>(bencher: Bencher, n: usize)
 where
@@ -255,7 +400,11 @@ macro_rules! curve {
     curve!(@plain $params: hash miller final_exp pairing);
     curve!(@plain $params: public_key sign verify);
     curve!(@counted $params: [2, 4, 8] fp_sum_of_products);
-    curve!(@sized $params: [1, 8, 64] aggregate_verify);
+    curve!(@sized $params: [1, 8, 64] aggregate_verify verify_batch);
+    curve!(@sized $params: [8, 64] verify_batch_one_key verify_batch_one_message verify_batch_one_failure);
+    curve!(@sized $params: [8, 64] verify_batch_two_per_key);
+    curve!(@sized $params: [64] verify_batch_one_repeat verify_batch_keys32 verify_batch_keys32_forged);
+    curve!(@sized $params: [64] verify_batch_keys32_all_forged);
     curve!(@sized $params: [8, 64] fast_aggregate_verify recover derive_share);
     curve!(@sized $params: [64, 240, 4096] g1_msm g2_msm);
   };

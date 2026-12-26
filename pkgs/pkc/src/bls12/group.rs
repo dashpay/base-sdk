@@ -133,8 +133,10 @@ impl_group!(G2, G2Affine, 96);
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::prelude::*;
   use crate::tests::bls12::{G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF};
 
+  use bells::util::MultiScalarMul;
   use dash_dev::rng::SeededRng;
   use rstest::rstest;
 
@@ -156,6 +158,33 @@ mod tests {
   #[case::g1(assert_group_axioms::<G1>)]
   #[case::g2(assert_group_axioms::<G2>)]
   fn group_axioms(#[case] assertion: fn()) {
+    assertion();
+  }
+
+  /// The sum of products agrees with the products summed one by one, for
+  /// short and full scalars, a repeated point and the point at infinity.
+  fn assert_msm<G: MultiScalarMul<Scalar = Fr>>() {
+    let mut rng = SeededRng(2);
+    let mut points: Vec<G> = (0..9).map(|_| G::random(&mut rng)).collect();
+    points[3] = points[2];
+    points[5] = G::identity();
+    let short: Vec<Fr> = (0..9).map(|i| Fr::from_u64(i * 300)).collect();
+    let full: Vec<Fr> = (0..9).map(|_| Fr::random(&mut rng)).collect();
+    for scalars in [short, full, vec![Fr::ZERO; 9]] {
+      for len in [0, 1, 2, 9] {
+        let sum = points
+          .iter()
+          .zip(&scalars[..len])
+          .fold(G::identity(), |sum, (p, s)| sum + *p * *s);
+        assert_eq!(G::msm_vartime(&points[..len], &scalars[..len]), sum);
+      }
+    }
+  }
+
+  #[rstest]
+  #[case::g1(assert_msm::<G1>)]
+  #[case::g2(assert_msm::<G2>)]
+  fn msm(#[case] assertion: fn()) {
     assertion();
   }
 

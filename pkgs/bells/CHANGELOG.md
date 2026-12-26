@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Signature::verify_batch`, which verifies signatures with one weighted pairing check and gives each item the result of
+  Verify.
+- `util::batch`, which verifies batches of signatures over any pairing and of secret key shares over any group. It needs
+  none of the curves of this crate.
+
+### Changed
+
+- **`Signature::aggregate` returns `PointAtInfinity` for a signature or a sum at infinity.**
+- **`Signature::fast_aggregate_verify` returns `PointAtInfinity` for a key at infinity.**
+
 ## [0.1.0-beta] - 2026-12-18
 
 - Initial release.

@@ -28,7 +28,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
-/// A BLS24-509 secret key (52-byte scalar).
+/// A BLS24-509 secret key (52-byte scalar, zeroized on drop).
 #[cfg_attr(feature = "codec", derive(TypeId))]
 #[derive(Clone)]
 pub struct Bls24SecretKey(pub(crate) B24509SecretKey);
@@ -86,8 +86,7 @@ impl Bls24SecretKey {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when the scalar is zero, which only a
-  /// zeroized key holds.
+  /// Returns `InvalidSecretKey` when the scalar is zero.
   pub(super) fn live_scalar(&self) -> Result<&B24509Scalar, BlsError> {
     let scalar = self.0.as_scalar();
     if bool::from(scalar.is_zero()) {
@@ -120,7 +119,7 @@ impl Bls24SecretKey {
   ///
   /// # Errors
   ///
-  /// Returns `InvalidSecretKey` when this key was zeroized.
+  /// Returns `InvalidSecretKey` when the scalar is zero.
   pub fn dh_exchange(&self, peer_pk: &Bls24PublicKey) -> Result<Bls24Shared, BlsError> {
     wiped(|| {
       let point = peer_pk.0.as_point().times(self.0.as_scalar());
@@ -132,7 +131,7 @@ impl Bls24SecretKey {
 
 impl Drop for Bls24SecretKey {
   fn drop(&mut self) {
-    self.zeroize();
+    self.0.zeroize();
   }
 }
 
@@ -148,12 +147,6 @@ impl Eq for Bls24SecretKey {}
 impl PartialEq for Bls24SecretKey {
   fn eq(&self, other: &Self) -> bool {
     self.0.ct_eq(&other.0).into()
-  }
-}
-
-impl Zeroize for Bls24SecretKey {
-  fn zeroize(&mut self) {
-    self.0.zeroize();
   }
 }
 
@@ -261,7 +254,7 @@ mod tests {
   fn sk_redacts_and_wipes() {
     let mut sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
     assert!(format!("{sk:?}").ends_with("(..)"));
-    sk.zeroize();
+    sk.0.zeroize();
     assert_eq!(*sk.to_bytes(), [0; BLS24_SK_LEN]);
   }
 
@@ -274,10 +267,10 @@ mod tests {
   }
 
   #[rstest]
-  fn dh_exchange_refuses_a_zeroized_key() {
+  fn dh_exchange_refuses_a_zero_key() {
     let mut sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
     let peer = Bls24SecretKey::from_ikm(&SEEDS[1]).unwrap().public_key();
-    sk.zeroize();
+    sk.0.zeroize();
     assert_eq!(sk.dh_exchange(&peer).err(), Some(BlsError::InvalidSecretKey));
   }
 }

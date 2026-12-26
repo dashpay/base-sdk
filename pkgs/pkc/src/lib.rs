@@ -32,7 +32,7 @@ compile_error!("dash-pkc requires ADX with `bls`, build with `-C target-feature=
 mod aes;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
-#[cfg(any(feature = "bls", feature = "hke"))]
+#[cfg(any(feature = "bls", feature = "bls24", feature = "hke"))]
 mod sealed {
   /// Sealing marker for traits only this crate implements.
   pub trait Sealed {}
