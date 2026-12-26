@@ -743,7 +743,6 @@ name = "dash-script"
 version = "0.0.0"
 dependencies = [
  "base58ck",
- "bitcoin-consensus-encoding",
  "dash-num",
  "dash-params",
  "dash-pkc",
