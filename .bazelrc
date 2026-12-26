@@ -23,6 +23,7 @@ build --reuse_sandbox_directories
 # each wrapped compiler by its full path. They exist on POSIX hosts only, so a
 # Windows host keeps its own `PATH`.
 common --enable_platform_specific_config
+build:freebsd --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin
 build:linux --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin
 build:macos --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin
 

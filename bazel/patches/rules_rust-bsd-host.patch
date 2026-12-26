@@ -1,0 +1,27 @@
+fix: recognize a FreeBSD host
+
+0.76.2 names the triple of a Linux, macOS or Windows host and fails on any
+other. Rust ships its compiler for FreeBSD on both of these architectures.
+
+diff --git a/rust/platform/triple.bzl b/rust/platform/triple.bzl
+--- a/rust/platform/triple.bzl
++++ b/rust/platform/triple.bzl
+@@ -137,6 +137,7 @@
+     # Detect the host's cpu architecture
+ 
+     supported_architectures = {
++        "freebsd": ["aarch64", "x86_64"],
+         "linux": ["aarch64", "x86_64", "s390x", "powerpc64le", "riscv64", "loongarch64"],
+         "macos": ["aarch64", "x86_64"],
+         "windows": ["aarch64", "x86_64"],
+@@ -160,6 +161,10 @@
+             abi.get(prefix, "gnu"),
+         ))
+ 
++    if "freebsd" in repository_ctx.os.name:
++        _validate_cpu_architecture(arch, supported_architectures["freebsd"])
++        return triple("{}-unknown-freebsd".format(arch))
++
+     if "mac" in repository_ctx.os.name:
+         _validate_cpu_architecture(arch, supported_architectures["macos"])
+         return triple("{}-apple-darwin".format(arch))

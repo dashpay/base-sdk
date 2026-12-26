@@ -26,6 +26,9 @@ single_version_override(
         # 0.76.2 knows FreeBSD on x86_64 alone. This one follows the patch for
         # POWER, as both edit one list.
         "//bazel/patches:rules_rust-bsd-triples.patch",
+        # 0.76.2 stops on a FreeBSD host, whatever Cargo and `cargo-bazel` the
+        # environment names.
+        "//bazel/patches:rules_rust-bsd-host.patch",
     ],
 )
 
