@@ -6,7 +6,9 @@
 
 //! Script opcodes as defined by the consensus rules.
 
-use dash_types::{enum_map, Numeric};
+#[cfg(feature = "codec")]
+use dash_types::type_id::TypeId;
+use dash_types::{enum_map, impl_num, Numeric};
 
 use core::fmt;
 
@@ -21,7 +23,7 @@ enum_map! {
   /// `Unknown(byte)` and re-encodes to that same byte. `OP_INVALIDOPCODE`
   /// (`0xff`) has a named variant and never decodes to `Unknown`.
   #[derive(Clone, Copy, Eq, Hash, PartialEq)]
-  #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
+  #[cfg_attr(feature = "codec", derive(TypeId))]
   pub enum Opcode, u8, Unknown {
     /// Push empty byte array onto the stack.
     Op0 = 0x00 => "OP_0",
@@ -262,6 +264,8 @@ enum_map! {
     InvalidOpcode = 0xff => "OP_INVALIDOPCODE",
   }
 }
+
+impl_num!(Opcode, u8);
 
 impl Opcode {
   /// Alias: `OP_FALSE` = [`Op0`](Opcode::Op0).
