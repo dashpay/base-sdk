@@ -58,7 +58,8 @@ pub static PARAMS: ChainParams = ChainParams {
     mn_rr_height: BlockHeight::from_u32(1_066_900),
     withdrawals_height: BlockHeight::from_u32(1_148_500),
     ipv4_optional_height: BlockHeight::from_u32(0),
-    min_bip9_warning_height: BlockHeight::from_u32(1_148_500 + 2016),
+    v24_height: BlockHeight::from_u32(1_578_000),
+    min_bip9_warning_height: BlockHeight::from_u32(1_578_000 + 2016),
     rule_change_activation_threshold: 1512, // 75% for testchains
     miner_confirmation_window: 2016,
     deployments: Bip9Deployments {
@@ -73,8 +74,8 @@ pub static PARAMS: ChainParams = ChainParams {
         falloff_coeff: 0,
         use_ehf: false,
       },
-      v24: Bip9Deployment {
-        bit: 13,
+      evo_shares: Bip9Deployment {
+        bit: 14,
         start_time: 1_790_208_000, // 24 September 2026, midnight UTC
         timeout: Bip9Deployment::NO_TIMEOUT,
         min_activation_height: BlockHeight::from_u32(0),
@@ -84,9 +85,20 @@ pub static PARAMS: ChainParams = ChainParams {
         falloff_coeff: 5,
         use_ehf: true,
       },
-      evo_shares: Bip9Deployment {
-        bit: 14,
-        start_time: 1_790_208_000, // 24 September 2026, midnight UTC
+      relay_fee: Bip9Deployment {
+        bit: 15,
+        start_time: 1_796_601_600, // 7 December 2026, midnight UTC
+        timeout: Bip9Deployment::NO_TIMEOUT,
+        min_activation_height: BlockHeight::from_u32(0),
+        window_size: 100,
+        threshold_start: 80, // 80% of 100
+        threshold_min: 60,   // 60% of 100
+        falloff_coeff: 5,
+        use_ehf: true,
+      },
+      pqai: Bip9Deployment {
+        bit: 16,
+        start_time: Bip9Deployment::NEVER_ACTIVE,
         timeout: Bip9Deployment::NO_TIMEOUT,
         min_activation_height: BlockHeight::from_u32(0),
         window_size: 100,
@@ -104,10 +116,10 @@ pub static PARAMS: ChainParams = ChainParams {
     pow_kgw_height: BlockHeight::from_u32(4002),
     pow_dgw_height: BlockHeight::from_u32(4002),
     minimum_chain_work: Arith256::from_bendian(hex!(
-      "00000000000000000000000000000000000000000000000003ed573a939487fc"
+      "00000000000000000000000000000000000000000000000003ed5862a742cb37"
     )),
     default_assume_valid: Hash256::from_bendian(hex!(
-      "000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"
+      "0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"
     )),
     llmqs: &[
       LlmqType::Llmq50_60,
@@ -155,14 +167,14 @@ pub static PARAMS: ChainParams = ChainParams {
   credit_pool_period_blocks: 576,
   checkpoints: &CHECKPOINTS,
   chain_tx_data: ChainTxData {
-    timestamp: 1_788_899_589,
-    tx_count: 8_494_561,
-    tx_rate: 0.0139463532250889,
+    timestamp: 1_793_052_057,
+    tx_count: 8_638_465,
+    tx_rate: 0.04840200544095728,
   },
 };
 
 #[rustfmt::skip]
-const CHECKPOINTS: [Checkpoint; 20] = [
+const CHECKPOINTS: [Checkpoint; 21] = [
   (BlockHeight::from_u32(     255), Hash256::from_bendian(hex!("0000080b600e06f4c07880673f027210f9314575f5f875fafe51971e268b886a"))),
   (BlockHeight::from_u32(     261), Hash256::from_bendian(hex!("00000c26026d0815a7e2ce4fa270775f61403c040647ff2c3091f99e894a4618"))),
   (BlockHeight::from_u32(   1_999), Hash256::from_bendian(hex!("00000052e538d27fa53693efe6fb6892a0c1d26c0235f599171c48a3cce553b1"))),
@@ -183,4 +195,5 @@ const CHECKPOINTS: [Checkpoint; 20] = [
   (BlockHeight::from_u32(1_295_700), Hash256::from_bendian(hex!("00000107d42829a38e31c1a38c660d621e1ca376a880df1520e85e38af175d3a"))),
   (BlockHeight::from_u32(1_380_000), Hash256::from_bendian(hex!("000000a98084beaf77ed26a905a7d59979009e23367a55b5d634962d7d65a1f9"))),
   (BlockHeight::from_u32(1_550_000), Hash256::from_bendian(hex!("000000116cd3c11d44c88cbc0a26804bd277a5d790f684ec3a8aaa820690318c"))),
+  (BlockHeight::from_u32(1_580_000), Hash256::from_bendian(hex!("0000007acb3f5d75d1c51ea8be8910af429a129a256c4fcdf6df996d0d688324"))),
 ];

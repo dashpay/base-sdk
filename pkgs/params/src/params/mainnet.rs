@@ -60,7 +60,8 @@ pub static PARAMS: ChainParams = ChainParams {
     mn_rr_height: BlockHeight::from_u32(2_128_896),
     withdrawals_height: BlockHeight::from_u32(2_201_472),
     ipv4_optional_height: ConsensusParams::NOT_SCHEDULED,
-    min_bip9_warning_height: BlockHeight::from_u32(2_201_472 + 2016),
+    v24_height: BlockHeight::from_u32(2_588_544),
+    min_bip9_warning_height: BlockHeight::from_u32(2_588_544 + 2016),
     rule_change_activation_threshold: 1815, // 90% of 2016
     miner_confirmation_window: 2016,
     deployments: Bip9Deployments {
@@ -75,8 +76,8 @@ pub static PARAMS: ChainParams = ChainParams {
         falloff_coeff: 0,
         use_ehf: false,
       },
-      v24: Bip9Deployment {
-        bit: 13,
+      evo_shares: Bip9Deployment {
+        bit: 14,
         start_time: 1_794_182_400, // 9 November 2026, midnight UTC
         timeout: 1_857_340_800,    // 9 November 2028, midnight UTC
         min_activation_height: BlockHeight::from_u32(0),
@@ -86,10 +87,21 @@ pub static PARAMS: ChainParams = ChainParams {
         falloff_coeff: 5,
         use_ehf: true,
       },
-      evo_shares: Bip9Deployment {
-        bit: 14,
-        start_time: 1_794_182_400, // 9 November 2026, midnight UTC
-        timeout: 1_857_340_800,    // 9 November 2028, midnight UTC
+      relay_fee: Bip9Deployment {
+        bit: 15,
+        start_time: 1_797_292_800, // 15 December 2026, midnight UTC
+        timeout: 1_860_451_200,    // 15 December 2028, midnight UTC
+        min_activation_height: BlockHeight::from_u32(0),
+        window_size: 4032,
+        threshold_start: 3226, // 80% of 4032
+        threshold_min: 2420,   // 60% of 4032
+        falloff_coeff: 5,
+        use_ehf: true,
+      },
+      pqai: Bip9Deployment {
+        bit: 16,
+        start_time: Bip9Deployment::NEVER_ACTIVE,
+        timeout: Bip9Deployment::NO_TIMEOUT,
         min_activation_height: BlockHeight::from_u32(0),
         window_size: 4032,
         threshold_start: 3226, // 80% of 4032
@@ -106,10 +118,10 @@ pub static PARAMS: ChainParams = ChainParams {
     pow_kgw_height: BlockHeight::from_u32(15_200),
     pow_dgw_height: BlockHeight::from_u32(34_140),
     minimum_chain_work: Arith256::from_bendian(hex!(
-      "00000000000000000000000000000000000000000000c15981a81af44a6abe1a"
+      "00000000000000000000000000000000000000000000c3f0567ec31177a47675"
     )),
     default_assume_valid: Hash256::from_bendian(hex!(
-      "000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"
+      "000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"
     )),
     llmqs: &[
       LlmqType::Llmq50_60,
@@ -156,14 +168,14 @@ pub static PARAMS: ChainParams = ChainParams {
   credit_pool_period_blocks: 576,
   checkpoints: &CHECKPOINTS,
   chain_tx_data: ChainTxData {
-    timestamp: 1_793_218_693,
-    tx_count: 71_411_418,
-    tx_rate: 0.1306891420721072,
+    timestamp: 1_797_317_208,
+    tx_count: 71_922_415,
+    tx_rate: 0.1239516113334869,
   },
 };
 
 #[rustfmt::skip]
-const CHECKPOINTS: [Checkpoint; 40] = [
+const CHECKPOINTS: [Checkpoint; 41] = [
   (BlockHeight::from_u32(   1_500), Hash256::from_bendian(hex!("000000aaf0300f59f49bc3e970bad15c11f961fe2347accffff19d96ec9778e3"))),
   (BlockHeight::from_u32(   4_991), Hash256::from_bendian(hex!("000000003b01809551952460744d5dbb8fcbd6cbae3c220267bf7fa43f837367"))),
   (BlockHeight::from_u32(   9_918), Hash256::from_bendian(hex!("00000000213e229f332c0ffbe34defdaa9e74de87f2d8d1f01af8d121c3c170b"))),
@@ -204,4 +216,5 @@ const CHECKPOINTS: [Checkpoint; 40] = [
   (BlockHeight::from_u32(2_471_728), Hash256::from_bendian(hex!("000000000000001a19ad7270422a00f86123ea94e0b295a3a796d6861bd7b032"))),
   (BlockHeight::from_u32(2_487_500), Hash256::from_bendian(hex!("00000000000000119fe42827219e0686d3f7b494ae65f823194c740c5dbab492"))),
   (BlockHeight::from_u32(2_563_000), Hash256::from_bendian(hex!("000000000000000346a1804da4832b0b69dd9a7f96b14c7cb54585a9ac6ae98f"))),
+  (BlockHeight::from_u32(2_589_000), Hash256::from_bendian(hex!("000000000000002dfc3a4c55e2923d3995221ef2871880b2c991a5db0adacda7"))),
 ];
