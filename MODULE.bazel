@@ -23,6 +23,9 @@ single_version_override(
         # 0.76.2 declares no platform for big-endian POWER, which a crate with
         # dependencies per target selects on.
         "//bazel/patches:rules_rust-powerpc64-triple.patch",
+        # 0.76.2 knows FreeBSD on x86_64 alone. This one follows the patch for
+        # POWER, as both edit one list.
+        "//bazel/patches:rules_rust-bsd-triples.patch",
     ],
 )
 

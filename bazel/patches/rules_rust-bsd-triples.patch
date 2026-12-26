@@ -1,0 +1,25 @@
+patch: declare the FreeBSD and NetBSD triples
+
+Rust supports each of them. 0.76.2 maps their systems to constraints, but a
+crate with dependencies per target selects on the platform of the triple,
+which only these lists declare.
+
+diff --git a/rust/platform/triple_mappings.bzl b/rust/platform/triple_mappings.bzl
+--- a/rust/platform/triple_mappings.bzl
++++ b/rust/platform/triple_mappings.bzl
+@@ -50,6 +50,7 @@
+     "aarch64-apple-ios-sim": _support(std = True, host_tools = False),
+     "aarch64-linux-android": _support(std = True, host_tools = False),
+     "aarch64-pc-windows-msvc": _support(std = True, host_tools = True),
++    "aarch64-unknown-freebsd": _support(std = True, host_tools = True),
+     "aarch64-unknown-fuchsia": _support(std = True, host_tools = False),
+     "aarch64-unknown-none": _support(std = True, host_tools = False),
+     "aarch64-unknown-uefi": _support(std = True, host_tools = False),
+@@ -85,6 +86,7 @@
+     "x86_64-linux-android": _support(std = True, host_tools = False),
+     "x86_64-unknown-freebsd": _support(std = True, host_tools = True),
+     "x86_64-unknown-fuchsia": _support(std = True, host_tools = False),
++    "x86_64-unknown-netbsd": _support(std = True, host_tools = True),
+     "x86_64-unknown-none": _support(std = True, host_tools = False),
+     "x86_64-unknown-uefi": _support(std = True, host_tools = False),
+ }
