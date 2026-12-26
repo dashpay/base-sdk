@@ -364,12 +364,14 @@ fn id_scalars(ids: &[BlsShareId]) -> Result<Vec<B24509Scalar>, BlsError> {
 mod tests {
   use super::*;
   use crate::bls24::BLS24_SK_LEN;
+  use crate::rng::RngPattern;
   use crate::tests::bls::make_id;
   use crate::tests::bls24::{nested_rows, small_scalar, SEEDS};
 
-  use dash_dev::rng::{RngPattern, RngSeeded};
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, vec_from_hex};
   use dash_types::Numeric;
+  use rand_core::UnwrapErr;
   use rstest::rstest;
   use serde::Deserialize;
   use zeroize::Zeroize;
@@ -416,9 +418,9 @@ mod tests {
   fn split_draws_coefficients_from_the_whole_field() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
     let mut draw = [7; BLS24_SK_LEN + 16];
-    let first = sk.split(2, &ids(2), &mut RngPattern(&draw)).unwrap();
+    let first = sk.split(2, &ids(2), &mut UnwrapErr(RngPattern::new(&draw))).unwrap();
     draw[BLS24_SK_LEN + 15] ^= 1;
-    let second = sk.split(2, &ids(2), &mut RngPattern(&draw)).unwrap();
+    let second = sk.split(2, &ids(2), &mut UnwrapErr(RngPattern::new(&draw))).unwrap();
     for (a, b) in first.iter().zip(&second) {
       assert_ne!(a.secret_key(), b.secret_key());
     }

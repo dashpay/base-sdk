@@ -69,37 +69,6 @@ impl TryRng for RngSeeded {
 
 impl TryCryptoRng for RngSeeded {}
 
-/// Hands out fixed bytes as randomness, so encapsulation reproduces a
-/// vector. Drawing past the end is a test bug and panics.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct RngPattern<'a>(pub &'a [u8]);
-
-impl TryRng for RngPattern<'_> {
-  type Error = Infallible;
-
-  fn try_next_u32(&mut self) -> Result<u32, Infallible> {
-    let mut bytes = [0u8; 4];
-    self.try_fill_bytes(&mut bytes)?;
-    Ok(u32::from_le_bytes(bytes))
-  }
-
-  fn try_next_u64(&mut self) -> Result<u64, Infallible> {
-    let mut bytes = [0u8; 8];
-    self.try_fill_bytes(&mut bytes)?;
-    Ok(u64::from_le_bytes(bytes))
-  }
-
-  fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Infallible> {
-    assert!(dst.len() <= self.0.len(), "replayed randomness ran out");
-    let (head, rest) = self.0.split_at(dst.len());
-    dst.copy_from_slice(head);
-    self.0 = rest;
-    Ok(())
-  }
-}
-
-impl TryCryptoRng for RngPattern<'_> {}
-
 /// Fills zeros on the first `fill_bytes`, then draws from the inner RNG. It
 /// tests that sampling draws again after a zero.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

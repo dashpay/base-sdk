@@ -100,12 +100,13 @@ type_cvrt!(From<EncapsulationKey<MlKem768>> for MlKemEncapKey, |inner| {
 mod tests {
   use super::*;
   use crate::prelude::*;
+  use crate::rng::RngPattern;
   use crate::tests::mlkem::*;
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;
-  use dash_dev::rng::RngPattern;
   use dash_dev::{vec_from_hex, WycheExpected};
+  use rand_core::UnwrapErr;
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -134,7 +135,7 @@ mod tests {
         continue;
       };
       assert_ne!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
-      let (shared, capsule) = ek.encapsulate(&mut RngPattern(&vec_from_hex(&case.m)));
+      let (shared, capsule) = ek.encapsulate(&mut UnwrapErr(RngPattern::new(&vec_from_hex(&case.m))));
       assert_eq!(
         capsule.to_bytes().as_slice(),
         vec_from_hex(&case.c),

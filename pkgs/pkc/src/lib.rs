@@ -70,6 +70,8 @@ pub mod eddsa;
 pub mod hke;
 pub mod mldsa;
 pub mod mlkem;
+#[cfg(feature = "rng")]
+pub mod rng;
 pub mod slhdsa;
 
 #[doc(hidden)]
