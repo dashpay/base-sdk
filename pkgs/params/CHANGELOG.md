@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`BuriedDeployment::V24` and `ConsensusParams::v24_height`**, the height of the v24 hard fork, 2588544 on mainnet,
+  1578000 on testnet and 432 on regtest.
+- `Bip9Deployments::relay_fee` and `Bip9Deployments::pqai`, on version bits 15 and 16.
+
+### Changed
+
+- **`Bip9Deployments::v24` is removed.** The deployment is now buried, see `BuriedDeployment::V24`.
+- The BIP9 warning floor of mainnet and testnet moves up to the end of the first window after `v24`.
+- Mainnet and testnet have the minimum chain work, assumed-valid block, checkpoint and transaction statistics of the
+  reference implementation v24.1.0-rc.3.
+
 ## [0.1.1-beta] - 2026-12-20
 
 ### Changed
