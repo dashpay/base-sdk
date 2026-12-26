@@ -94,6 +94,15 @@ selects.config_setting_group(
     ],
 )
 
+# Go links an ARM64 FreeBSD program with GNU ld alone, and the devshell has LLD.
+config_setting(
+    name = "go_needs_gnu_ld",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:freebsd",
+    ],
+)
+
 # Leaves shared libraries out of what installs, so `-l<library>` finds the
 # archive and a program needs no library at runtime.
 bool_flag(
@@ -123,6 +132,8 @@ selects.config_setting_group(
         ] + ([":musl"] if name.endswith("_musl") else []),
     )
     for name, cpu, os in [
+        ("freebsd_arm64", "aarch64", "freebsd"),
+        ("freebsd_x86_64", "x86_64", "freebsd"),
         ("linux_arm64_glibc", "aarch64", "linux"),
         ("linux_arm64_musl", "aarch64", "linux"),
         ("linux_armv7_glibc", "armv7", "linux"),
@@ -132,6 +143,7 @@ selects.config_setting_group(
         ("linux_x86_64_musl", "x86_64", "linux"),
         ("macos_arm64", "aarch64", "osx"),
         ("macos_x86_64", "x86_64", "osx"),
+        ("netbsd_x86_64", "x86_64", "netbsd"),
         ("windows_x86_64", "x86_64", "windows"),
     ]
 ]

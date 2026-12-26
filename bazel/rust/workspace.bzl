@@ -55,6 +55,7 @@ BUILD_PROFILES = {
 # `-Ctarget-cpu`, as `blst` needs one to pick a mode.
 TRIPLES = {
     "aarch64-apple-darwin": ("aarch64", "macos", None, "apple-m1"),
+    "aarch64-unknown-freebsd": ("aarch64", "freebsd", None, "generic"),
     "aarch64-unknown-linux-gnu": ("aarch64", "linux", "glibc", "generic"),
     "aarch64-unknown-linux-musl": ("aarch64", "linux", "musl", "generic"),
     "armv7-unknown-linux-gnueabihf": ("armv7", "linux", "glibc", "generic"),
@@ -62,6 +63,8 @@ TRIPLES = {
     "riscv64gc-unknown-linux-gnu": ("riscv64", "linux", "glibc", "generic-rv64"),
     "x86_64-apple-darwin": ("x86_64", "macos", None, "penryn"),
     "x86_64-pc-windows-gnu": ("x86_64", "windows", None, "x86-64"),
+    "x86_64-unknown-freebsd": ("x86_64", "freebsd", None, "x86-64"),
     "x86_64-unknown-linux-gnu": ("x86_64", "linux", "glibc", "x86-64"),
     "x86_64-unknown-linux-musl": ("x86_64", "linux", "musl", "x86-64"),
+    "x86_64-unknown-netbsd": ("x86_64", "netbsd", None, "x86-64"),
 }

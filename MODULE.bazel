@@ -77,6 +77,7 @@ crate.from_cargo(
     skip_cargo_lockfile_overwrite = True,
     supported_platform_triples = [
         "aarch64-apple-darwin",
+        "aarch64-unknown-freebsd",
         "aarch64-unknown-linux-gnu",
         "armv7-unknown-linux-gnueabihf",
         "powerpc64-unknown-linux-gnu",
@@ -86,7 +87,9 @@ crate.from_cargo(
         # constraints, so this arm serves `x86_64-pc-windows-gnu` while no
         # dependency picks crates by `target_env`; the graph lint holds it.
         "x86_64-pc-windows-msvc",
+        "x86_64-unknown-freebsd",
         "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-netbsd",
     ],
 )
 

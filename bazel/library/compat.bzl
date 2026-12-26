@@ -16,3 +16,9 @@ CXX = select({
 } | {"//conditions:default": []})
 
 GO = [] if HAS_GO else ["@platforms//:incompatible"]
+
+# What a Go program asks for beside `GO`.
+GO_LINKED = LINKED + select({
+    "//bazel:go_needs_gnu_ld": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})

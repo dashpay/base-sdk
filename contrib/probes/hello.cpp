@@ -10,6 +10,9 @@
 #include <linux/version.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#elif defined(__FreeBSD__) || defined(__NetBSD__)
+#include <sys/syscall.h>
+#include <unistd.h>
 #else
 #error "no system interface is known for this target"
 #endif // defined(_WIN32)
@@ -57,6 +60,12 @@ static_assert(
   LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0), "the UAPI headers predate Linux 5.10"
 );
 
+bool say(const std::string& text)
+{
+  return syscall(SYS_write, STDOUT_FILENO, text.data(), text.size()) ==
+    static_cast<long>(text.size());
+}
+#elif defined(__FreeBSD__) || defined(__NetBSD__)
 bool say(const std::string& text)
 {
   return syscall(SYS_write, STDOUT_FILENO, text.data(), text.size()) ==

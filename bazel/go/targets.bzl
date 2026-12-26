@@ -2,7 +2,7 @@
 
 load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 load("@rules_pkg//pkg:providers.bzl", "PackageFilegroupInfo", "PackageFilesInfo")
-load("//bazel/library:compat.bzl", "GO", "LINKED")
+load("//bazel/library:compat.bzl", "GO", "GO_LINKED", "LINKED")
 load("//bazel/library:library.bzl", "LibraryInfo", "installer")
 
 # Where an installed module keeps the C libraries its packages link.
@@ -115,6 +115,6 @@ def target_binary_go(name, sources, deps = [], data = [], test = False):
         srcs = sources,
         data = data,
         env = {"DATA_RLOCATIONPATHS": locations} if data else {},
-        target_compatible_with = GO + LINKED,
+        target_compatible_with = GO + GO_LINKED,
         deps = deps,
     )
