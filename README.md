@@ -39,8 +39,6 @@ See [`dash-pow`](./pkgs/pow/README.md) for more information.
 
 ## Documentation
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/dashpay/base-sdk)
-
 Documentation is hosted at <https://dashpay.github.io/base-sdk>. To render it locally or learn its syntax, visit the
 [getting started](https://dashpay.github.io/base-sdk/dev/about_docs) guide. Release notes for published crates are
 listed below.
