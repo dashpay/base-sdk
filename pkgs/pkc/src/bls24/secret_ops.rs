@@ -195,7 +195,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::bls24::{order_plus, small_scalar, SEEDS};
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use ff::Field;
   use hex_conservative::hex;
   use rstest::rstest;
@@ -233,7 +233,7 @@ mod tests {
   #[rstest]
   fn keys_pair_with_their_public_keys() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
-    let other = Bls24SecretKey::generate(&mut SeededRng(1));
+    let other = Bls24SecretKey::generate(&mut RngSeeded(1));
     assert!(sk.verify_pubkey(&sk.public_key()));
     assert!(!sk.verify_pubkey(&other.public_key()));
     assert_eq!(Bls24SkBytes::from(sk.clone()).to().unwrap(), sk);

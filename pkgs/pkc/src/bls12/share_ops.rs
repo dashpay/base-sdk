@@ -293,7 +293,7 @@ mod tests {
   use crate::tests::bls12::{GROUP_ORDER, MSG_DEADBEEF, RSEED};
 
   use cfg_if::cfg_if;
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, Corpus, Value};
   use dash_types::Numeric;
   use hex_conservative::DisplayHex;
@@ -320,12 +320,12 @@ mod tests {
     let ids = sequential_ids(5);
     for threshold in [0, 1, ids.len() + 1] {
       assert!(matches!(
-        sk.split(threshold, &ids, &mut SeededRng(1)),
+        sk.split(threshold, &ids, &mut RngSeeded(1)),
         Err(BlsError::InvalidThreshold)
       ));
     }
     assert!(matches!(
-      sk.split(2, &[], &mut SeededRng(2)),
+      sk.split(2, &[], &mut RngSeeded(2)),
       Err(BlsError::InvalidThreshold)
     ));
   }
@@ -345,14 +345,14 @@ mod tests {
     let zero = BlsShareId::from_lendian([0u8; 32]);
     let ids = [make_id(1), zero];
     assert!(matches!(
-      sk.split(2, &ids, &mut SeededRng(3)),
+      sk.split(2, &ids, &mut RngSeeded(3)),
       Err(BlsError::ZeroScalar)
     ));
 
     let order = BlsShareId::from_lendian(GROUP_ORDER);
     let ids = [make_id(1), order];
     assert!(matches!(
-      sk.split(2, &ids, &mut SeededRng(4)),
+      sk.split(2, &ids, &mut RngSeeded(4)),
       Err(BlsError::ZeroScalar)
     ));
   }
@@ -370,7 +370,7 @@ mod tests {
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let ids = [make_id(1), group_order_plus_one()];
     assert!(matches!(
-      sk.split(2, &ids, &mut SeededRng(5)),
+      sk.split(2, &ids, &mut RngSeeded(5)),
       Err(BlsError::DuplicateShareId)
     ));
   }
@@ -488,7 +488,7 @@ mod tests {
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let ids = sequential_ids(5);
 
-    let sk_shares = sk.split(3, &ids, &mut SeededRng(6)).unwrap();
+    let sk_shares = sk.split(3, &ids, &mut RngSeeded(6)).unwrap();
     let pk_shares: Vec<Bls12PkShare<S>> = sk_shares
       .iter()
       .map(|s| Bls12PkShare::new(*s.id(), s.secret_key().public_key()))
@@ -525,7 +525,7 @@ mod tests {
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let ids = sequential_ids(5);
 
-    let shares = sk.split(3, &ids, &mut SeededRng(7)).unwrap();
+    let shares = sk.split(3, &ids, &mut RngSeeded(7)).unwrap();
 
     // Any threshold-sized subset recovers the master key, and a different
     // subset recovers the same key.
@@ -643,7 +643,7 @@ mod tests {
   fn assert_sk_mismatched_id_count_rejected<S: BlsScheme>() {
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let ids = sequential_ids(3);
-    let shares = sk.split(2, &ids, &mut SeededRng(8)).unwrap();
+    let shares = sk.split(2, &ids, &mut RngSeeded(8)).unwrap();
 
     let id_refs: Vec<&BlsShareId> = ids.iter().collect();
     let sk_refs: Vec<&S::InnerSk> = shares.iter().map(|s| &s.secret_key().0).collect();

@@ -83,7 +83,7 @@ mod tests {
   use crate::tests::bls::make_id;
   use crate::tests::bls24::SEEDS;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use rstest::rstest;
   use zeroize::Zeroize;
 
@@ -135,7 +135,7 @@ mod tests {
     let derived = Bls24PublicKey::derive_share(&[&master_pks[0], &master_pks[1]], &id);
     assert_eq!(derived.map(|_| ()), refused);
     let items = [(master_pks.as_slice(), &share)];
-    let verified = Bls24PublicKey::verify_batch_shares(&id, &items, &mut SeededRng(7));
+    let verified = Bls24PublicKey::verify_batch_shares(&id, &items, &mut RngSeeded(7));
     assert_eq!(verified, Ok(vec![refused]));
   }
 }

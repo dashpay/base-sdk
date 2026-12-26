@@ -14,7 +14,7 @@ use bells::__private::{
 use bells::scheme::{PublicKey, SecretKey, Signature, Verifier};
 use bells::util::MultiScalarMul;
 use bells::{Bls24Params, G1, G2};
-use dash_dev::rng::SeededRng;
+use dash_dev::rng::RngSeeded;
 use divan::{black_box, Bencher};
 use ff::Field;
 
@@ -229,7 +229,7 @@ where
   let sigs: Vec<Signature<P>> = sks.iter().zip(&messages).map(|(sk, m)| sk.sign(m)).collect();
   let items: Vec<(&PublicKey<P>, &[u8], &Signature<P>)> =
     (0..n).map(|i| (&pks[i], messages[i].as_slice(), &sigs[i])).collect();
-  let mut rng = SeededRng(1);
+  let mut rng = RngSeeded(1);
   bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
 }
 
@@ -244,7 +244,7 @@ where
   let messages: Vec<[u8; 8]> = (0..n as u64).map(u64::to_be_bytes).collect();
   let sigs: Vec<Signature<P>> = messages.iter().map(|m| sk.sign(m)).collect();
   let items: Vec<_> = (0..n).map(|i| (&pk, messages[i].as_slice(), &sigs[i])).collect();
-  let mut rng = SeededRng(1);
+  let mut rng = RngSeeded(1);
   bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
 }
 
@@ -261,7 +261,7 @@ where
   let items: Vec<_> = (0..n)
     .map(|i| (&pks[i / 2], messages[i].as_slice(), &sigs[i]))
     .collect();
-  let mut rng = SeededRng(1);
+  let mut rng = RngSeeded(1);
   bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
 }
 
@@ -276,7 +276,7 @@ where
   let pks: Vec<PublicKey<P>> = sks.iter().map(SecretKey::public_key).collect();
   let sigs: Vec<Signature<P>> = sks.iter().map(|sk| sk.sign(b"bench")).collect();
   let items: Vec<_> = (0..n).map(|i| (&pks[i], b"bench".as_slice(), &sigs[i])).collect();
-  let mut rng = SeededRng(1);
+  let mut rng = RngSeeded(1);
   bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
 }
 
@@ -292,7 +292,7 @@ where
   let mut sigs: Vec<Signature<P>> = messages.iter().map(|m| sk.sign(m)).collect();
   sigs[n / 3] = sk.sign(b"another");
   let items: Vec<_> = (0..n).map(|i| (&pk, messages[i].as_slice(), &sigs[i])).collect();
-  let mut rng = SeededRng(1);
+  let mut rng = RngSeeded(1);
   bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
 }
 
@@ -321,7 +321,7 @@ where
   let items: Vec<_> = (0..n)
     .map(|i| (&pks[i % keys], messages[i % messages.len()].as_slice(), &sigs[i]))
     .collect();
-  let mut rng = SeededRng(1);
+  let mut rng = RngSeeded(1);
   bencher.bench_local(|| Signature::verify_batch(black_box(&items), &mut rng));
 }
 

@@ -133,7 +133,7 @@ mod tests {
     bls12::Bls12SecretKey,
   };
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use rstest::rstest;
   #[cfg(feature = "bls24")]
   use zeroize::Zeroize;
@@ -164,9 +164,9 @@ mod tests {
         .zip(order)
         .map(|((k, d), sig)| (&keys[*k], &digests[*d], &sigs[sig]))
         .collect();
-      assert_eq!(K::verify_digests(&items, &mut SeededRng(7)), expected);
+      assert_eq!(K::verify_digests(&items, &mut RngSeeded(7)), expected);
     }
-    assert_eq!(K::verify_digests(&[], &mut SeededRng(7)), vec![]);
+    assert_eq!(K::verify_digests(&[], &mut RngSeeded(7)), vec![]);
   }
 
   /// Three dealers of two coefficients each. A share handed to the wrong
@@ -181,7 +181,7 @@ mod tests {
     let vvecs: Vec<&[K]> = keys.chunks(2).collect();
     let run = |order: [usize; 3], id: &BlsShareId| {
       let items: Vec<(&[K], &K::SecretKey)> = vvecs.iter().zip(order).map(|(v, s)| (*v, &shares[s])).collect();
-      K::verify_shares(id, &items, &mut SeededRng(7))
+      K::verify_shares(id, &items, &mut RngSeeded(7))
     };
     let failed = Err(BlsError::VerifyFailed);
     assert_eq!(run([0, 1, 2], &id), Ok(vec![Ok(()); 3]));
@@ -202,7 +202,7 @@ mod tests {
     ];
     let short = Err(BlsError::InsufficientCoefficients);
     assert_eq!(
-      K::verify_shares(&id, &items, &mut SeededRng(7)),
+      K::verify_shares(&id, &items, &mut RngSeeded(7)),
       Ok(vec![
         short,
         Ok(()),

@@ -85,7 +85,7 @@ mod tests {
   use crate::scheme::SecretKey;
   use crate::tests::{key, per_curve};
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
 
   use core::cell::RefCell;
 
@@ -96,14 +96,14 @@ mod tests {
     G1<P>: MultiScalarMul<Scalar = P::Fr>,
     G2<P>: MultiScalarMul<Scalar = P::Fr>,
   {
-    let mut rng = SeededRng(11);
+    let mut rng = RngSeeded(11);
     let sks: Vec<SecretKey<P>> = (1..=4).map(key::<P>).collect();
     let pks: Vec<PublicKey<P>> = sks.iter().map(SecretKey::public_key).collect();
     let messages: [&[u8]; 4] = [b"a", b"b", b"a", b""];
     let sigs: Vec<Signature<P>> = sks.iter().zip(messages).map(|(sk, m)| sk.sign(m)).collect();
     let items = |sigs: &[Signature<P>], pks: &[PublicKey<P>]| -> Vec<Result<(), Error>> {
       let items: Vec<_> = (0..4).map(|i| (&pks[i], messages[i], &sigs[i])).collect();
-      Signature::verify_batch(&items, &mut SeededRng(12))
+      Signature::verify_batch(&items, &mut RngSeeded(12))
     };
     assert_eq!(items(&sigs, &pks), [Ok(()); 4]);
     assert_eq!(Signature::<P>::verify_batch(&[], &mut rng), []);
@@ -164,7 +164,7 @@ mod tests {
           })
           .collect();
         assert_eq!(
-          Signature::verify_batch(&items, &mut SeededRng(13)),
+          Signature::verify_batch(&items, &mut RngSeeded(13)),
           expected,
           "{failing:?}"
         );
@@ -221,7 +221,7 @@ mod tests {
     let mut all = sigs.clone();
     all.iter_mut().for_each(|sig| *sig = Signature(-sig.0));
     cases.push(all);
-    let mut rng = SeededRng(13);
+    let mut rng = RngSeeded(13);
     for round in 0..2 {
       if round == 1 {
         pks[3] = PublicKey(G2::infinity());
@@ -287,7 +287,7 @@ mod tests {
       })
       .collect();
     CHECKS.take();
-    let verified = batch::verify_sigs::<Counted<P>, _>(&items, &mut SeededRng(5));
+    let verified = batch::verify_sigs::<Counted<P>, _>(&items, &mut RngSeeded(5));
     assert_eq!((verified, CHECKS.take()), (vec![true; 6], vec![3]));
   }
 
@@ -326,13 +326,13 @@ mod tests {
       (&pks[3], messages[3], &infinity),
     ];
     for items in [by_key, by_message] {
-      assert_eq!(Signature::verify_batch(&items, &mut SeededRng(3)), [failed; 4]);
+      assert_eq!(Signature::verify_batch(&items, &mut RngSeeded(3)), [failed; 4]);
     }
 
     let negated = PublicKey::<P>(-pks[0].0);
     let sigs = [sks[0].sign(messages[0]), sks[0].sign(messages[1])];
     let items = [(&pks[0], messages[0], &sigs[0]), (&negated, messages[1], &sigs[1])];
-    assert_eq!(Signature::verify_batch(&items, &mut SeededRng(3)), [Ok(()), failed]);
+    assert_eq!(Signature::verify_batch(&items, &mut RngSeeded(3)), [Ok(()), failed]);
   }
 
   per_curve!(forgeries, assert_forgeries);

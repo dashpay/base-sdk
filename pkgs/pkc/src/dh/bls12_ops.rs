@@ -500,7 +500,7 @@ mod tests {
   use crate::tests::bls12::RSEED;
 
   use cfg_if::cfg_if;
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use hex_conservative::DisplayHex;
   use rstest::rstest;
@@ -781,7 +781,7 @@ mod tests {
   fn assert_encrypt_decrypt_roundtrip<S: BlsScheme>() {
     let sk = make_sk::<S>(0);
     let plaintext = [0x42u8; 32];
-    let mut rng = SeededRng(1);
+    let mut rng = RngSeeded(1);
 
     let envelope = sk
       .public_key()
@@ -806,7 +806,7 @@ mod tests {
     let pk_refs: Vec<&Bls12PublicKey<S>> = pks.iter().collect();
     let plaintexts: Vec<Vec<u8>> = (0..2u8).map(|i| vec![i; 32]).collect();
     let pt_refs: Vec<&[u8]> = plaintexts.iter().map(Vec::as_slice).collect();
-    let mut rng = SeededRng(2);
+    let mut rng = RngSeeded(2);
 
     let envelope = pks[0]
       .encrypt_es_aes256cbc_unauth_rawdh_as::<T>(&plaintexts[0], &mut rng)
@@ -846,7 +846,7 @@ mod tests {
     let pk_refs: Vec<&Bls12PublicKey<S>> = pks.iter().collect();
     let plaintexts: Vec<Vec<u8>> = (0..3u8).map(|i| vec![i; 48]).collect();
     let pt_refs: Vec<&[u8]> = plaintexts.iter().map(Vec::as_slice).collect();
-    let mut rng = SeededRng(3);
+    let mut rng = RngSeeded(3);
 
     let multi = Bls12PublicKey::encrypt_multi_es_aes256cbc_unauth_rawdh_as::<S>(&pk_refs, &pt_refs, &mut rng).unwrap();
     for (i, sk) in sks.iter().enumerate() {
@@ -877,7 +877,7 @@ mod tests {
     let sk = make_sk::<BlsScIetf>(0);
     let pk = sk.public_key();
     let plaintext = [0x77u8; 16];
-    let mut rng = SeededRng(4);
+    let mut rng = RngSeeded(4);
 
     let multi = Bls12PublicKey::encrypt_multi_es_aes256cbc_unauth_rawdh_as::<BlsScIetf>(
       &[&pk, &pk],
@@ -892,7 +892,7 @@ mod tests {
   fn decrypting_with_the_wrong_key_yields_junk() {
     let sk = make_sk::<BlsScIetf>(0);
     let plaintext = [0xddu8; 32];
-    let mut rng = SeededRng(5);
+    let mut rng = RngSeeded(5);
 
     let envelope = sk
       .public_key()
@@ -931,7 +931,7 @@ mod tests {
     let sk = make_sk::<BlsScIetf>(0);
     let pk = sk.public_key();
     let plaintext = vec![0xffu8; len];
-    let mut rng = SeededRng(6);
+    let mut rng = RngSeeded(6);
 
     assert_eq!(
       pk.encrypt_es_aes256cbc_unauth_rawdh_as::<BlsScIetf>(&plaintext, &mut rng)
@@ -1032,7 +1032,7 @@ mod tests {
   fn rejects_mismatched_recipient_count() {
     let pk = make_sk::<BlsScIetf>(0).public_key();
     let plaintext = [0u8; 16];
-    let mut rng = SeededRng(7);
+    let mut rng = RngSeeded(7);
 
     assert_eq!(
       Bls12PublicKey::encrypt_multi_es_aes256cbc_unauth_rawdh_as::<BlsScIetf>(&[&pk, &pk], &[&plaintext[..]], &mut rng)
@@ -1045,7 +1045,7 @@ mod tests {
   fn rejects_index_past_the_last_recipient() {
     let sk = make_sk::<BlsScIetf>(0);
     let plaintext = [0u8; 16];
-    let mut rng = SeededRng(8);
+    let mut rng = RngSeeded(8);
 
     let multi = Bls12PublicKey::encrypt_multi_es_aes256cbc_unauth_rawdh_as::<BlsScIetf>(
       &[&sk.public_key()],

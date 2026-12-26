@@ -17,9 +17,9 @@ use core::convert::Infallible;
 ///
 /// - "Random Number" <https://xkcd.com/221/>
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct Xkcd221;
+pub struct RngXkcd221;
 
-impl TryRng for Xkcd221 {
+impl TryRng for RngXkcd221 {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Infallible> {
@@ -36,14 +36,14 @@ impl TryRng for Xkcd221 {
   }
 }
 
-impl TryCryptoRng for Xkcd221 {}
+impl TryCryptoRng for RngXkcd221 {}
 
 /// A SplitMix64 stream from a seed, for property tests that need varied
 /// draws which reproduce from run to run.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct SeededRng(pub u64);
+pub struct RngSeeded(pub u64);
 
-impl TryRng for SeededRng {
+impl TryRng for RngSeeded {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
@@ -67,14 +67,14 @@ impl TryRng for SeededRng {
   }
 }
 
-impl TryCryptoRng for SeededRng {}
+impl TryCryptoRng for RngSeeded {}
 
 /// Hands out fixed bytes as randomness, so encapsulation reproduces a
 /// vector. Drawing past the end is a test bug and panics.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct ReplayRng<'a>(pub &'a [u8]);
+pub struct RngPattern<'a>(pub &'a [u8]);
 
-impl TryRng for ReplayRng<'_> {
+impl TryRng for RngPattern<'_> {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Infallible> {
@@ -98,21 +98,21 @@ impl TryRng for ReplayRng<'_> {
   }
 }
 
-impl TryCryptoRng for ReplayRng<'_> {}
+impl TryCryptoRng for RngPattern<'_> {}
 
 /// Fills zeros on the first `fill_bytes`, then draws from the inner RNG. It
 /// tests that sampling draws again after a zero.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct ZeroOnce<R>(bool, R);
+pub struct RngZeroOnce<R>(bool, R);
 
-impl<R> ZeroOnce<R> {
+impl<R> RngZeroOnce<R> {
   /// Wraps `inner`, whose stream follows the first fill of zeros.
   pub fn new(inner: R) -> Self {
     Self(false, inner)
   }
 }
 
-impl<R: TryRng<Error = Infallible>> TryRng for ZeroOnce<R> {
+impl<R: TryRng<Error = Infallible>> TryRng for RngZeroOnce<R> {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
@@ -133,4 +133,4 @@ impl<R: TryRng<Error = Infallible>> TryRng for ZeroOnce<R> {
   }
 }
 
-impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for ZeroOnce<R> {}
+impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for RngZeroOnce<R> {}

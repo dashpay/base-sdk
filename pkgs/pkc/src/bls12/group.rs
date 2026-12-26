@@ -137,11 +137,11 @@ mod tests {
   use crate::tests::bls12::{G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF};
 
   use bells::util::MultiScalarMul;
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use rstest::rstest;
 
   fn assert_group_axioms<G: Group<Scalar = Fr>>() {
-    let mut rng = SeededRng(1);
+    let mut rng = RngSeeded(1);
     let a = G::random(&mut rng);
     let b = G::random(&mut rng);
 
@@ -165,7 +165,7 @@ mod tests {
   /// short and full scalars, a repeated point and the point at infinity. The
   /// lengths lie on both sides of the one that takes the thread pool.
   fn assert_msm<G: MultiScalarMul<Scalar = Fr>>() {
-    let mut rng = SeededRng(2);
+    let mut rng = RngSeeded(2);
     let mut points: Vec<G> = (0..33).map(|_| G::random(&mut rng)).collect();
     points[3] = points[2];
     points[5] = G::identity();

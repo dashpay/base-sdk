@@ -139,7 +139,7 @@ mod tests {
   use crate::mlkem::MLKEM_EK_LEN;
   use crate::tests::mlkem::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, vec_from_hex, WycheExpected};
   use rstest::rstest;
   use serde::Deserialize;
@@ -218,7 +218,7 @@ mod tests {
 
   #[rstest]
   fn generate_yields_a_working_key() {
-    let mut rng = SeededRng(1);
+    let mut rng = RngSeeded(1);
     let dk = MlKemDecapKey::generate(&mut rng);
     let (shared, capsule) = dk.encap_key().encapsulate(&mut rng);
 

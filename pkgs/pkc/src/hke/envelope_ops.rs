@@ -98,7 +98,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::hke::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use rstest::rstest;
   use serde::Deserialize;
@@ -132,7 +132,7 @@ mod tests {
   }
 
   fn seal(ek: &HkeEncapKey, plaintext: &[u8], aad: &[u8]) -> HkeEnvelope {
-    ek.encrypt_es_aes256gcm_hkdfsha256(plaintext, aad, &mut SeededRng(1))
+    ek.encrypt_es_aes256gcm_hkdfsha256(plaintext, aad, &mut RngSeeded(1))
       .unwrap()
   }
 

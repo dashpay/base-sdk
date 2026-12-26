@@ -113,7 +113,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::eddsa::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, Corpus};
   use dash_types::Hashable;
   use hex_conservative::DisplayHex;
@@ -180,7 +180,7 @@ mod tests {
 
   #[rstest]
   fn generate_yields_a_working_key() {
-    let mut rng = SeededRng(1);
+    let mut rng = RngSeeded(1);
     let sk = EddsaSecretKey::generate(&mut rng);
 
     assert!(sk.verify_pubkey(&sk.public_key()));

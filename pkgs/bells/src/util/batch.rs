@@ -262,7 +262,7 @@ mod tests {
   use super::*;
 
   use curve25519_dalek::{RistrettoPoint, Scalar};
-  use dash_dev::rng::{SeededRng, Xkcd221};
+  use dash_dev::rng::{RngSeeded, RngXkcd221};
   use group::Group;
   use rstest::rstest;
 
@@ -283,7 +283,7 @@ mod tests {
   /// A weight takes all of its 128 bits from the generator.
   #[rstest]
   fn weights_are_full_width() {
-    let weights: Vec<Scalar> = random_weights(2, &mut Xkcd221);
+    let weights: Vec<Scalar> = random_weights(2, &mut RngXkcd221);
     assert_eq!(weights, [Scalar::from(u128::from_be_bytes([4; 16])); 2]);
   }
 
@@ -368,7 +368,7 @@ mod tests {
       items[*index].1 += if *fault < 0 { -shift } else { shift };
       expected[*index] = false;
     }
-    assert_eq!(verify_shares(&id, &items, &mut SeededRng(3)), expected);
+    assert_eq!(verify_shares(&id, &items, &mut RngSeeded(3)), expected);
   }
 
   /// An honest batch takes one weighted check. Its sums hold the points that
@@ -392,7 +392,7 @@ mod tests {
       .map(|p| (p.as_slice(), eval_poly_vartime(p, &id)))
       .collect();
     SUMS.take();
-    assert_eq!(verify_shares(&id, &items, &mut SeededRng(3)), [true; 4]);
+    assert_eq!(verify_shares(&id, &items, &mut RngSeeded(3)), [true; 4]);
     assert_eq!(SUMS.take(), expected);
   }
 }

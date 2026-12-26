@@ -104,7 +104,7 @@ mod tests {
 
   #[cfg(feature = "serde")]
   use dash_dev::assert_json_rt;
-  use dash_dev::rng::ReplayRng;
+  use dash_dev::rng::RngPattern;
   use dash_dev::{vec_from_hex, WycheExpected};
   use rstest::rstest;
   use serde::Deserialize;
@@ -134,7 +134,7 @@ mod tests {
         continue;
       };
       assert_ne!(case.result, WycheExpected::Invalid, "tcId {}", case.tc_id);
-      let (shared, capsule) = ek.encapsulate(&mut ReplayRng(&vec_from_hex(&case.m)));
+      let (shared, capsule) = ek.encapsulate(&mut RngPattern(&vec_from_hex(&case.m)));
       assert_eq!(
         capsule.to_bytes().as_slice(),
         vec_from_hex(&case.c),

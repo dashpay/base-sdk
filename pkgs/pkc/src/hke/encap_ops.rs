@@ -67,10 +67,10 @@ impl HkeEncapKey {
     use super::ug::UgKem;
     use crate::ecdsa::{Compression, EcdsaSecretKey};
 
-    use dash_dev::rng::ReplayRng;
+    use dash_dev::rng::RngPattern;
 
     let sk_e = EcdsaSecretKey::from_bytes(e, Compression::Compressed).ok()?;
-    let pq = MlKem768::encapsulate(&self.ek_pq, &mut ReplayRng(m));
+    let pq = MlKem768::encapsulate(&self.ek_pq, &mut RngPattern(m));
     let (shared, capsule) = Hke::encapsulate_with(&self.ek_pq, &self.ek_t, &sk_e, pq);
     Some((HkeShared::from_bytes(*shared), capsule_from(&capsule)))
   }

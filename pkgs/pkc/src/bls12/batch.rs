@@ -125,7 +125,7 @@ mod tests {
   use crate::tests::bls12::{G1_OFF_SUBGROUP_CHIA, G2_OFF_SUBGROUP_CHIA, GROUP_ORDER};
 
   use blst::{blst_p1_affine, blst_p2_affine};
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, Corpus, Value};
   use group::Group;
   use hex_conservative::hex;
@@ -235,7 +235,7 @@ mod tests {
     for seed in 0..64 {
       let items = [(&pk, &digest, &honest), (&pk, &digest, &forged)];
       assert_eq!(
-        Signature::verify_batch_digests(&items, &mut SeededRng(seed)),
+        Signature::verify_batch_digests(&items, &mut RngSeeded(seed)),
         alone,
         "{seed}"
       );
@@ -284,7 +284,7 @@ mod tests {
       })
       .collect();
     CHECKS.take();
-    let verified = batch::verify_sigs::<Counted, _>(&items, &mut SeededRng(5));
+    let verified = batch::verify_sigs::<Counted, _>(&items, &mut RngSeeded(5));
     assert_eq!((verified, CHECKS.take()), (vec![true; LAYOUT.len()], vec![4]));
   }
 
@@ -305,7 +305,7 @@ mod tests {
       .map(|index| (&pks[layout[index].0], &digests[index], handed[index]))
       .collect();
     let failed = Err(BlsError::VerifyFailed);
-    assert_eq!(Signature::verify_batch_digests(&items, &mut SeededRng(3)), [failed; 4]);
+    assert_eq!(Signature::verify_batch_digests(&items, &mut RngSeeded(3)), [failed; 4]);
   }
 
   /// A batch gives each signature the result of verifying it alone. Faults
@@ -374,7 +374,7 @@ mod tests {
     assert_eq!(refused, failing);
     for seed in 0..4 {
       assert_eq!(
-        Signature::verify_batch_digests(&items, &mut SeededRng(seed)),
+        Signature::verify_batch_digests(&items, &mut RngSeeded(seed)),
         alone,
         "{seed}"
       );
@@ -454,7 +454,7 @@ mod tests {
       assert_eq!(verified.is_ok(), alone.is_ok());
     }
     for seed in 0..4 {
-      let verified = PublicKey::verify_batch_shares(&id, &items, &mut SeededRng(seed)).unwrap();
+      let verified = PublicKey::verify_batch_shares(&id, &items, &mut RngSeeded(seed)).unwrap();
       assert_eq!(verified, alone, "{seed}");
     }
   }
@@ -488,7 +488,7 @@ mod tests {
       assert_eq!((vvecs.len(), shares.len()), (expected.len(), expected.len()));
 
       let items: Vec<(&[PublicKey], &SecretKey)> = vvecs.iter().map(Vec::as_slice).zip(&shares).collect();
-      let verified = PublicKey::verify_batch_shares(&id, &items, &mut SeededRng(7)).unwrap();
+      let verified = PublicKey::verify_batch_shares(&id, &items, &mut RngSeeded(7)).unwrap();
       let verified: Vec<bool> = verified.iter().map(Result::is_ok).collect();
       assert_eq!(verified, expected, "member {index}");
     }

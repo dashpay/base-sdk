@@ -367,7 +367,7 @@ mod tests {
   use crate::tests::bls::make_id;
   use crate::tests::bls24::{nested_rows, small_scalar, SEEDS};
 
-  use dash_dev::rng::{ReplayRng, SeededRng};
+  use dash_dev::rng::{RngPattern, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex};
   use dash_types::Numeric;
   use rstest::rstest;
@@ -390,7 +390,7 @@ mod tests {
   #[rstest]
   fn split_recovers() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
-    let shares = sk.split(3, &ids(5), &mut SeededRng(1)).unwrap();
+    let shares = sk.split(3, &ids(5), &mut RngSeeded(1)).unwrap();
     let pk_shares: Vec<_> = shares
       .iter()
       .map(|share| Bls24PkShare::new(*share.id(), share.secret_key().public_key()))
@@ -416,9 +416,9 @@ mod tests {
   fn split_draws_coefficients_from_the_whole_field() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
     let mut draw = [7; BLS24_SK_LEN + 16];
-    let first = sk.split(2, &ids(2), &mut ReplayRng(&draw)).unwrap();
+    let first = sk.split(2, &ids(2), &mut RngPattern(&draw)).unwrap();
     draw[BLS24_SK_LEN + 15] ^= 1;
-    let second = sk.split(2, &ids(2), &mut ReplayRng(&draw)).unwrap();
+    let second = sk.split(2, &ids(2), &mut RngPattern(&draw)).unwrap();
     for (a, b) in first.iter().zip(&second) {
       assert_ne!(a.secret_key(), b.secret_key());
     }
@@ -429,7 +429,7 @@ mod tests {
   #[rstest]
   fn split_refuses_bad_thresholds_and_ids() {
     let sk = Bls24SecretKey::from_ikm(&SEEDS[0]).unwrap();
-    let rng = &mut SeededRng(2);
+    let rng = &mut RngSeeded(2);
     for threshold in [0, 1, 6] {
       assert_eq!(
         sk.split(threshold, &ids(5), rng).err(),
@@ -517,7 +517,7 @@ mod tests {
   #[rstest]
   fn zeroized_keys_are_refused() {
     let [live, mut zeroized, _] = SEEDS.map(|seed| Bls24SecretKey::from_ikm(&seed).unwrap());
-    let (id, rng) = (make_id(1), &mut SeededRng(3));
+    let (id, rng) = (make_id(1), &mut RngSeeded(3));
     let recover = |zeroized: &Bls24SecretKey| {
       let shares = [
         Bls24SkShare::new(id, live.clone()),

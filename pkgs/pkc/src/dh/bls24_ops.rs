@@ -417,7 +417,7 @@ mod tests {
   use super::*;
   use crate::tests::bls24::SEEDS;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use hex_conservative::hex;
   use rstest::rstest;
 
@@ -427,12 +427,12 @@ mod tests {
 
   fn encrypt(sk: &Bls24SecretKey, plaintext: &[u8]) -> Bls24EsEnvelope {
     let pk = sk.public_key();
-    pk.encrypt_es_aes256gcm_hkdfsha256(plaintext, b"aad", &mut SeededRng(1))
+    pk.encrypt_es_aes256gcm_hkdfsha256(plaintext, b"aad", &mut RngSeeded(1))
       .unwrap()
   }
 
   fn encrypt_multi(recipients: &[&Bls24PublicKey], plaintexts: &[&[u8]]) -> Result<Bls24EsMultiEnvelope, BlsError> {
-    Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfsha256(recipients, plaintexts, b"aad", &mut SeededRng(2))
+    Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfsha256(recipients, plaintexts, b"aad", &mut RngSeeded(2))
   }
 
   #[rstest]
@@ -646,7 +646,7 @@ mod tests {
     assert!(*sk.decrypt_es_aes256gcm_hkdfsha256(&envelope, 0, b"aad").unwrap() == plaintext);
 
     plaintext.push(0x11);
-    let refused = pk.encrypt_es_aes256gcm_hkdfsha256(&plaintext, b"aad", &mut SeededRng(3));
+    let refused = pk.encrypt_es_aes256gcm_hkdfsha256(&plaintext, b"aad", &mut RngSeeded(3));
     assert_eq!(refused.err(), Some(BlsError::EnvelopeTooLarge));
     let ciphertext = [envelope.ciphertext(), &[0]].concat();
     assert_eq!(

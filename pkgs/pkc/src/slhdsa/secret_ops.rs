@@ -133,7 +133,7 @@ mod tests {
   use crate::slhdsa::SLHDSA_PK_LEN;
   use crate::tests::slhdsa::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, vec_from_hex};
   use rstest::rstest;
   use serde::Deserialize;
@@ -209,7 +209,7 @@ mod tests {
 
   #[rstest]
   fn generate_yields_a_working_key() {
-    let mut rng = SeededRng(1);
+    let mut rng = RngSeeded(1);
     let sk = SlhDsaSecretKey::generate(&mut rng);
     let sig = sk.sign_message(MSG, SlhDsaCtxStr::default());
 
