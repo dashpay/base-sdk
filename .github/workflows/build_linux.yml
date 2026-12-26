@@ -5,39 +5,14 @@ name: Build on Linux
 on:
   workflow_call:
     inputs:
-      package:
-        description: Cargo package that names the crate (e.g. dash-num), or `meta` for the meta crates
+      crates:
+        description: JSON list of the crates to build, as the entry workflow lists them
         required: true
         type: string
-      package_dir:
-        description: Package directory relative to pkgs/, which names its just module, or `meta`
-        required: true
-        type: string
-      packages:
-        description: JSON list of the cargo packages to build and test
-        required: true
-        type: string
-      fuzz_package_dir:
-        description: Fuzz package directory relative to fuzz/, empty without one
-        required: false
-        type: string
-        default: ""
-      bindings:
-        description: JSON list of the languages of its bindings, of c, cxx and go
-        required: false
-        type: string
-        default: "[]"
-      upload:
-        description: Lets the run upload to the caches, for a crate the push changed
-        required: false
-        type: boolean
-        default: false
     secrets:
       CACHE_BZL_AUTH:
         required: false
       CACHE_SCC_AUTH:
-        required: false
-      CODECOV_TOKEN:
         required: false
 
 permissions:
@@ -51,11 +26,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      HAS_CODECOV: ${{ secrets.CODECOV_TOKEN != '' }}
-      META: ${{ inputs.package_dir == 'meta' }}
-      PACKAGE: ${{ inputs.package }}
-      PACKAGE_DIR: ${{ inputs.package_dir }}
-      PACKAGES: ${{ inputs.packages }}
+      CRATES: ${{ inputs.crates }}
 
     defaults:
       run:
@@ -77,8 +48,10 @@ jobs:
         id: cache
         shell: bash
         env:
-          ALLOWED: ${{ steps.cache_config.outputs.allowed == 'true' && inputs.upload }}
-        run: echo "upload=${ALLOWED}" >> "${GITHUB_OUTPUT}"
+          ALLOWED: ${{ steps.cache_config.outputs.allowed }}
+        run: |
+          upload="$(jq --argjson allowed "${ALLOWED}" '$allowed and any(.[]; .upload)' <<< "${CRATES}")"
+          echo "upload=${upload}" >> "${GITHUB_OUTPUT}"
 
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2
@@ -96,7 +69,7 @@ jobs:
           skip-push: ${{ steps.cache.outputs.upload != 'true' }}
 
       - name: Manage cargo registry
-        if: inputs.package_dir == 'meta' && steps.cache.outputs.upload == 'true'
+        if: steps.cache.outputs.upload == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -106,7 +79,7 @@ jobs:
           restore-keys: cargo-deps-
 
       - name: Restore cargo registry
-        if: inputs.package_dir != 'meta' || steps.cache.outputs.upload != 'true'
+        if: steps.cache.outputs.upload != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -128,196 +101,184 @@ jobs:
 
       - name: Build debug and release (Bazel)
         run: |
-          if [ "${META}" = true ]; then recipe=zbuild; else recipe="${PACKAGE_DIR}::zbuild"; fi
-          just "${recipe}" --//bazel:portable
-          just "${recipe}" -c opt --//bazel:portable
-          just "${recipe}"
-          just "${recipe}" -c opt
+          # A push reports every crate. A pull request stops at the first failure.
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
+            recipes=zbuild
+          else
+            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
+          fi
+          args=(${{ github.event_name == 'push' && '--keep_going' || '' }})
+          for recipe in ${recipes}; do
+            echo "::group::${recipe}"
+            just "${recipe}" "${args[@]}" --//bazel:portable
+            just "${recipe}" "${args[@]}" -c opt --//bazel:portable
+            just "${recipe}" "${args[@]}"
+            just "${recipe}" "${args[@]}" -c opt
+            echo "::endgroup::"
+          done
 
       - name: Validate toolchains
         if: >-
-          inputs.package_dir == 'meta' &&
+          contains(fromJSON(inputs.crates).*.dir, 'meta') &&
           (success() || (!cancelled() && github.event_name == 'push'))
         run: ./contrib/smoke_test.py
 
       - name: Go FFI / Test
-        if: >-
-          contains(fromJSON(inputs.bindings), 'go') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         env:
           CGO_ENABLED: "1"
         run: |
-          module="${PACKAGE_DIR}::ffi::go"
-          just "${module}::ztest" -c opt
-          just "${module}::install" "${RUNNER_TEMP}/go"
-          go -C "${RUNNER_TEMP}/go" build ./...
-          just "${module}::build"
-          just "${module}::test" -count=1 -v
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for dir in $(jq -r '.[] | select(.bindings | index("go")) | .dir' <<< "${CRATES}"); do
+            echo "::group::${dir}"
+            just "${dir}::ffi::go::ztest" -c opt
+            just "${dir}::ffi::go::install" "${RUNNER_TEMP}/go-${dir}"
+            go -C "${RUNNER_TEMP}/go-${dir}" build ./...
+            just "${dir}::ffi::go::build"
+            just "${dir}::ffi::go::test" -count=1 -v
+            echo "::endgroup::"
+          done
 
       - name: C FFI / Build (native)
-        if: >-
-          contains(fromJSON(inputs.bindings), 'c') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          module="${PACKAGE_DIR}::ffi::c"
-          just "${module}::zbuild"
-          just "${module}::zbuild" -c opt
-          just "${module}::install" "${RUNNER_TEMP}/c"
-          prefix="${RUNNER_TEMP}/c"
-          find "${prefix}" | sort
-          test -n "$(find "${prefix}/include" -name '*.h')"
-          test -n "$(find "${prefix}/lib" -name 'lib*.a')"
-          test -f "${prefix}/lib/pkgconfig/${PACKAGE}.pc"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for crate in $(jq -c '.[] | select(.bindings | index("c"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::c::zbuild"
+            just "${dir}::ffi::c::zbuild" -c opt
+            just "${dir}::ffi::c::install" "${RUNNER_TEMP}/c-${dir}"
+            prefix="${RUNNER_TEMP}/c-${dir}"
+            test -n "$(find "${prefix}/include" -name '*.h')"
+            test -n "$(find "${prefix}/lib" -name 'lib*.a')"
+            test -f "${prefix}/lib/pkgconfig/${package}.pc"
+            echo "::endgroup::"
+          done
 
       - name: C FFI / Test
-        if: >-
-          contains(fromJSON(inputs.bindings), 'c') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          module="${PACKAGE_DIR}::ffi::c"
-          just "${module}::ztest"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for crate in $(jq -c '.[] | select(.bindings | index("c"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::c::ztest"
+            echo "::endgroup::"
+          done
 
       - name: C++ FFI / Build (native)
-        if: >-
-          contains(fromJSON(inputs.bindings), 'cxx') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          module="${PACKAGE_DIR}::ffi::cxx"
-          just "${module}::zbuild"
-          just "${module}::zbuild" -c opt
-          just "${module}::install" "${RUNNER_TEMP}/cxx"
-          prefix="${RUNNER_TEMP}/cxx"
-          find "${prefix}" | sort
-          test -n "$(find "${prefix}/include" -name '*.hpp')"
-          test -n "$(find "${prefix}/lib" -name 'lib*++.a')"
-          test -f "${prefix}/lib/pkgconfig/${PACKAGE}.pc"
-          test -f "${prefix}/lib/pkgconfig/${PACKAGE}++.pc"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for crate in $(jq -c '.[] | select(.bindings | index("cxx"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::cxx::zbuild"
+            just "${dir}::ffi::cxx::zbuild" -c opt
+            just "${dir}::ffi::cxx::install" "${RUNNER_TEMP}/cxx-${dir}"
+            prefix="${RUNNER_TEMP}/cxx-${dir}"
+            test -n "$(find "${prefix}/include" -name '*.hpp')"
+            test -n "$(find "${prefix}/lib" -name 'lib*++.a')"
+            test -f "${prefix}/lib/pkgconfig/${package}.pc"
+            test -f "${prefix}/lib/pkgconfig/${package}++.pc"
+            echo "::endgroup::"
+          done
 
       - name: C++ FFI / Test
-        if: >-
-          contains(fromJSON(inputs.bindings), 'cxx') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          module="${PACKAGE_DIR}::ffi::cxx"
-          just "${module}::ztest" --test_output=errors
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for crate in $(jq -c '.[] | select(.bindings | index("cxx"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::cxx::ztest" --test_output=errors
+            echo "::endgroup::"
+          done
 
       - name: C FFI / Build (cross)
-        if: >-
-          contains(fromJSON(inputs.bindings), 'c') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          module="${PACKAGE_DIR}::ffi::c"
-          just "${module}::zbuild" -c opt --platforms=//bazel:windows_x86_64
-          just "${module}::install" "${RUNNER_TEMP}/c-windows" --platforms=//bazel:windows_x86_64
-          read -ra flags <<< "$(PKG_CONFIG_PATH="${RUNNER_TEMP}/c-windows/lib/pkgconfig" pkg-config --cflags --libs "${PACKAGE}")"
-          "${CC_x86_64_pc_windows_gnu}" -static "pkgs/${PACKAGE_DIR}/ffi/c/tests/smoke.c" "${flags[@]}" -o "${RUNNER_TEMP}/smoke-c"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for crate in $(jq -c '.[] | select(.bindings | index("c"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::c::zbuild" -c opt --platforms=//bazel:windows_x86_64
+            just "${dir}::ffi::c::install" "${RUNNER_TEMP}/c-${dir}-windows" --platforms=//bazel:windows_x86_64
+            read -ra flags <<< "$(PKG_CONFIG_PATH="${RUNNER_TEMP}/c-${dir}-windows/lib/pkgconfig" pkg-config --cflags --libs "${package}")"
+            "${CC_x86_64_pc_windows_gnu}" -static "pkgs/${dir}/ffi/c/tests/smoke.c" "${flags[@]}" -o "${RUNNER_TEMP}/smoke-c-${dir}"
+            echo "::endgroup::"
+          done
 
       - name: C++ FFI / Build (cross)
-        if: >-
-          contains(fromJSON(inputs.bindings), 'cxx') &&
-          (success() || (!cancelled() && github.event_name == 'push'))
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          module="${PACKAGE_DIR}::ffi::cxx"
-          just "${module}::zbuild" -c opt --platforms=//bazel:windows_x86_64
-          just "${module}::install" "${RUNNER_TEMP}/cxx-windows" --platforms=//bazel:windows_x86_64
-          read -ra flags <<< "$(PKG_CONFIG_PATH="${RUNNER_TEMP}/cxx-windows/lib/pkgconfig" pkg-config --cflags --libs "${PACKAGE}++")"
-          "${CXX_x86_64_pc_windows_gnu}" -std=c++20 -static "pkgs/${PACKAGE_DIR}/ffi/c/tests/smoke.cpp" "${flags[@]}" -o "${RUNNER_TEMP}/smoke-cxx"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          for crate in $(jq -c '.[] | select(.bindings | index("cxx"))' <<< "${CRATES}"); do
+            dir="$(jq -r .dir <<< "${crate}")"; package="$(jq -r .package <<< "${crate}")"
+            echo "::group::${package}"
+            just "${dir}::ffi::cxx::zbuild" -c opt --platforms=//bazel:windows_x86_64
+            just "${dir}::ffi::cxx::install" "${RUNNER_TEMP}/cxx-${dir}-windows" --platforms=//bazel:windows_x86_64
+            read -ra flags <<< "$(PKG_CONFIG_PATH="${RUNNER_TEMP}/cxx-${dir}-windows/lib/pkgconfig" pkg-config --cflags --libs "${package}++")"
+            "${CXX_x86_64_pc_windows_gnu}" -std=c++20 -static "pkgs/${dir}/ffi/c/tests/smoke.cpp" "${flags[@]}" -o "${RUNNER_TEMP}/smoke-cxx-${dir}"
+            echo "::endgroup::"
+          done
 
       - name: Build every feature (MSRV)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
           export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
-          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature build
-
-      - name: Test every feature (MSRV)
-        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
-        run: |
-          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          if [ "${META}" = true ]; then
-            read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
-            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature clippy --all-targets -- -D warnings
-            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature nextest run --config-file .cargo/nextest.toml --no-tests=warn
-            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature test --doc
-          else
-            just "${PACKAGE_DIR}::test"
-          fi
-
-      - name: Test with coverage (MSRV)
-        if: >-
-          inputs.package_dir != 'meta' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        run: |
-          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          "$CARGO" llvm-cov clean --workspace
-          "$CARGO" llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package "${PACKAGE}" --features full --no-tests=warn
-          "$CARGO" llvm-cov report --lcov --output-path lcov.info
-
-      - name: Upload coverage to Codecov
-        if: >-
-          inputs.package_dir != 'meta' &&
-          env.HAS_CODECOV == 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        uses: codecov/codecov-action@v7
-        with:
-          files: lcov.info
-          flags: ${{ inputs.package }}
-          token: ${{ secrets.CODECOV_TOKEN }}
-
-      - name: Upload test results to Codecov
-        if: >-
-          !cancelled() &&
-          inputs.package_dir != 'meta' &&
-          env.HAS_CODECOV == 'true' &&
-          hashFiles('target/nextest/default/junit.xml') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          files: target/nextest/default/junit.xml
-          report_type: test_results
-          flags: ${{ inputs.package }}
-          token: ${{ secrets.CODECOV_TOKEN }}
-
-      - name: Replay fuzz corpora (MSRV)
-        if: >-
-          inputs.fuzz_package_dir != '' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        env:
-          FUZZ_DIR: ${{ inputs.fuzz_package_dir }}
-        run: |
-          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          just "${FUZZ_DIR}::fuzz::test"
+          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}")"
+          args=(${{ github.event_name == 'push' && '--keep-going' || '' }})
+          "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature "${args[@]}" build
 
       - name: Build for other targets (cargo)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
           targets=(
             aarch64-apple-darwin
             aarch64-unknown-linux-gnu
             x86_64-pc-windows-gnu
           )
-          for target in "${targets[@]}"; do
-            cargo build "${packages[@]}" --all-targets --features full --target "${target}"
+          for crate in $(jq -c '.[]' <<< "${CRATES}"); do
+            echo "::group::$(jq -r .package <<< "${crate}")"
+            read -ra packages <<< "$(jq -r '.packages | map("-p " + .) | join(" ")' <<< "${crate}")"
+            for target in "${targets[@]}"; do
+              cargo build "${packages[@]}" --all-targets --features full --target "${target}"
+            done
+            echo "::endgroup::"
           done
 
       - name: Build release for other platforms (Bazel)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          if [ "${META}" = true ]; then recipe=zbuild; else recipe="${PACKAGE_DIR}::zbuild"; fi
-          platforms=(
-            linux_arm64_glibc
-            linux_arm64_musl
-            linux_armv7_glibc
-            linux_ppc64_glibc
-            linux_riscv64_glibc
-            linux_x86_64_musl
-            macos_arm64
-            macos_x86_64
-            windows_x86_64
-          )
-          for platform in "${platforms[@]}"; do
-            just "${recipe}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
-            just "${recipe}" -c opt "--platforms=//bazel:${platform}"
+          [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
+          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
+            recipes=zbuild
+          else
+            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
+          fi
+          args=(${{ github.event_name == 'push' && '--keep_going' || '' }})
+          for recipe in ${recipes}; do
+            echo "::group::${recipe}"
+            platforms=(
+              linux_arm64_glibc
+              linux_arm64_musl
+              linux_armv7_glibc
+              linux_ppc64_glibc
+              linux_riscv64_glibc
+              linux_x86_64_musl
+              macos_arm64
+              macos_x86_64
+              windows_x86_64
+            )
+            for platform in "${platforms[@]}"; do
+              just "${recipe}" "${args[@]}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
+              just "${recipe}" "${args[@]}" -c opt "--platforms=//bazel:${platform}"
+            done
+            echo "::endgroup::"
           done
 
       - name: Show sccache statistics

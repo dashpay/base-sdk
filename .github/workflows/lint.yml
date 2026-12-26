@@ -250,10 +250,28 @@ jobs:
         run: '"${RUSTC_WRAPPER}" --show-stats'
 
   linux:
-    name: ${{ matrix.crate.package }}
+    name: Build
     needs:
       - changes
       - lint
+    if: >-
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.crates != '[]' &&
+      (success() || (!cancelled() && github.event_name == 'push'))
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/build_linux.yml
+    with:
+      crates: ${{ needs.changes.outputs.crates }}
+    secrets: inherit
+
+  test:
+    name: Test (${{ matrix.crate.package }})
+    needs:
+      - changes
+      - lint
+      - linux
     if: >-
       needs.changes.result == 'success' &&
       needs.changes.outputs.crates != '[]' &&
@@ -265,13 +283,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: $/.github/workflows/build_linux.yml
+    uses: $/.github/workflows/test_linux.yml
     with:
       package: ${{ matrix.crate.package }}
       package_dir: ${{ matrix.crate.dir }}
       packages: ${{ toJSON(matrix.crate.packages) }}
       fuzz_package_dir: ${{ matrix.crate.fuzz }}
-      bindings: ${{ toJSON(matrix.crate.bindings) }}
       upload: ${{ matrix.crate.upload }}
     secrets: inherit
 
