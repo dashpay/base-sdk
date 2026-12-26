@@ -7,8 +7,10 @@
 //! Script opcodes as defined by the consensus rules.
 
 #[cfg(feature = "codec")]
-use dash_types::type_id::TypeId;
+use bitcoin_primitives::opcodes;
 use dash_types::{enum_map, impl_num, Numeric};
+#[cfg(feature = "codec")]
+use dash_types::{type_cvrt, type_id::TypeId};
 
 use core::fmt;
 
@@ -299,6 +301,9 @@ impl fmt::Debug for Opcode {
     write!(f, "Opcode({:#04x})", self.to_base())
   }
 }
+
+#[cfg(feature = "codec")]
+type_cvrt!(From<Opcode> for opcodes::Opcode, |op| Self::from_u8(op.to_base()));
 
 #[cfg(test)]
 mod tests {

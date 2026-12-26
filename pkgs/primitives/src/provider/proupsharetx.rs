@@ -110,7 +110,6 @@ impl fmt::Display for ProUpShareTx {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::provider::share::tests::script;
   use crate::sign::tests::ecdsa_sign;
   use crate::Transaction;
 
@@ -192,7 +191,7 @@ mod tests {
 
   #[rstest]
   #[case::p2sh_reward(
-    |ptx: &mut ProUpShareTx| ptx.script_reward = script(Recipient::ScriptHash(ScriptHash::from([7; 20]))),
+    |ptx: &mut ProUpShareTx| ptx.script_reward = Recipient::ScriptHash(ScriptHash::from([7; 20])).to_script(),
     None
   )]
   #[case::no_sig(|ptx: &mut ProUpShareTx| ptx.sig.clear(), Some(ProTxInvalid::BadShareUpdateSigSize { size: 0 }))]

@@ -10,11 +10,11 @@ use crate::prelude::*;
 use crate::{opcode::Opcode, PubKeyHash, ScriptHash};
 
 use base58ck::decode_check;
-use bitcoin_primitives::script::ScriptPubKey;
+use bitcoin_primitives::script::{Builder, ScriptPubKey, ScriptPubKeyBuf};
 use dash_num::Hash160;
 use dash_params::AddrParams;
 use dash_pkc::ecdsa::EcdsaPkBytes;
-use dash_types::codec::{BaseCodec, EncodeBuf};
+use dash_types::codec::BaseCodec;
 use dash_types::{type_cvrt, type_id::Unencodable, Hashable, Numeric};
 
 /// Recipient of a transaction output.
@@ -93,33 +93,27 @@ impl Recipient {
   }
 
   /// Encode as a scriptPubKey.
-  pub fn to_script(&self, buf: &mut impl EncodeBuf) {
-    match self {
-      Self::PubKeyHash(h) => {
-        buf.push(Opcode::Dup.to_base());
-        buf.push(Opcode::Hash160.to_base());
-        buf.push(Hash160::LEN as u8);
-        h.encode(buf);
-        buf.push(Opcode::EqualVerify.to_base());
-        buf.push(Opcode::CheckSig.to_base());
-      }
-      Self::ScriptHash(h) => {
-        buf.push(Opcode::Hash160.to_base());
-        buf.push(Hash160::LEN as u8);
-        h.encode(buf);
-        buf.push(Opcode::Equal.to_base());
-      }
+  pub fn to_script(&self) -> ScriptPubKeyBuf {
+    let script = match self {
+      Self::PubKeyHash(h) => Builder::new()
+        .push_opcode(Opcode::Dup.into())
+        .push_opcode(Opcode::Hash160.into())
+        .push_slice(h.as_bytes())
+        .push_opcode(Opcode::EqualVerify.into())
+        .push_opcode(Opcode::CheckSig.into()),
+      Self::ScriptHash(h) => Builder::new()
+        .push_opcode(Opcode::Hash160.into())
+        .push_slice(h.as_bytes())
+        .push_opcode(Opcode::Equal.into()),
       Self::PubKey(pk) => {
-        let bytes = pk.as_bytes();
-        buf.push(bytes.len() as u8);
-        // nosemgrep: codec-no-raw-extend
-        buf.extend_from_slice(bytes);
-        buf.push(Opcode::CheckSig.to_base());
+        // The length prefix of an encoded key is also its push opcode.
+        let mut key = Vec::new();
+        pk.encode(&mut key);
+        Builder::from(key).push_opcode(Opcode::CheckSig.into())
       }
-      Self::Unspendable => {
-        buf.push(Opcode::Return.to_base());
-      }
-    }
+      Self::Unspendable => Builder::new().push_opcode(Opcode::Return.into()),
+    };
+    script.into_script()
   }
 }
 
@@ -257,17 +251,13 @@ mod tests {
   #[case::p2pk_uncomp(&P2PK_UNCOMP)]
   fn to_script_round_trips(#[case] script: &[u8]) {
     let recipient = Recipient::from_script(ScriptPubKey::from_bytes(script)).unwrap();
-    let mut buf = Vec::new();
-    recipient.to_script(&mut buf);
-    assert_eq!(buf.as_slice(), script);
+    assert_eq!(recipient.to_script().as_bytes(), script);
   }
 
   #[rstest]
   fn unspendable_to_script_drops_operand() {
     let recipient = Recipient::from_script(ScriptPubKey::from_bytes(&hex!("6a04deadbeef"))).unwrap();
-    let mut buf = Vec::new();
-    recipient.to_script(&mut buf);
-    assert_eq!(buf.as_slice(), &[Opcode::Return.to_base()]);
+    assert_eq!(recipient.to_script().as_bytes(), &[Opcode::Return.to_base()]);
   }
 
   #[rstest]
