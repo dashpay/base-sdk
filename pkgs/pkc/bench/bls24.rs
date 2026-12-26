@@ -189,6 +189,55 @@ fn derive_share_n(bencher: Bencher, n: usize) {
     .bench(|| Bls24SecretKey::derive_share(&master_refs, &id));
 }
 
+/// Verifying the shares of `n` dealers to one member against verification
+/// vectors of `threshold` keys, apart for a batch of one and together above.
+#[divan::bench(args = [(1, 67), (100, 67), (1, 240), (400, 240)], sample_count = 5)]
+fn verify_batch_shares(bencher: Bencher, (n, threshold): (usize, usize)) {
+  let sks: Vec<_> = (0..threshold)
+    .map(|i| Bls24SecretKey::from_ikm(&test_ikm(i)).unwrap())
+    .collect();
+  let vvec: Vec<_> = sks.iter().map(Bls24SecretKey::public_key).collect();
+  let id = sequential_ids(300)[299];
+  let share = Bls24SecretKey::derive_share(&sks.iter().collect::<Vec<_>>(), &id).unwrap();
+  let items = vec![(vvec.as_slice(), &share); n];
+  bencher
+    .counter(ItemsCount::new(n))
+    .bench(|| Bls24PublicKey::verify_batch_shares(&id, &items, &mut UnwrapErr(SysRng)));
+}
+
+/// Verifying the signatures of `n` keys over one digest.
+#[divan::bench(args = [1, 32, 100], sample_count = 10)]
+fn verify_batch_digests(bencher: Bencher, n: usize) {
+  let digest = test_msg(7);
+  let signed: Vec<_> = (0..n)
+    .map(|i| {
+      let sk = Bls24SecretKey::from_ikm(&test_ikm(i)).unwrap();
+      (sk.public_key(), sk.sign_digest(&digest))
+    })
+    .collect();
+  let items: Vec<_> = signed.iter().map(|(pk, sig)| (pk, &digest, sig)).collect();
+  bencher
+    .counter(ItemsCount::new(n))
+    .bench(|| Bls24Signature::verify_batch_digests(&items, &mut UnwrapErr(SysRng)));
+}
+
+/// Verifying the signatures of one key over `n` digests.
+#[divan::bench(args = [32, 100], sample_count = 10)]
+fn verify_batch_digests_one_key(bencher: Bencher, n: usize) {
+  let sk = Bls24SecretKey::from_ikm(&test_ikm(1)).unwrap();
+  let pk = sk.public_key();
+  let digests: Vec<_> = (0..n).map(test_msg).collect();
+  let sigs: Vec<_> = digests.iter().map(|digest| sk.sign_digest(digest)).collect();
+  let items: Vec<_> = digests
+    .iter()
+    .zip(&sigs)
+    .map(|(digest, sig)| (&pk, digest, sig))
+    .collect();
+  bencher
+    .counter(ItemsCount::new(n))
+    .bench(|| Bls24Signature::verify_batch_digests(&items, &mut UnwrapErr(SysRng)));
+}
+
 /// Sealing one envelope to one recipient, over a plaintext of `n` blocks.
 #[divan::bench(args = [1, 2, 16])]
 fn envelope_encrypt_n(bencher: Bencher, n: usize) {
