@@ -508,6 +508,17 @@ impl Point for G1 {
 }
 
 impl G1Affine {
+  /// Whether the point satisfies the curve equation, in any subgroup.
+  pub(crate) fn on_curve(&self) -> bool {
+    unsafe { blst_p1_affine_on_curve(&self.0) }
+  }
+
+  /// Whether the point is (0, 2) or (0, -2), the points of order 3. blst
+  /// reads no encoding of either.
+  pub(crate) fn has_order_3(&self) -> bool {
+    self.0.x.l == [0; 6] && self.0.y.l != [0; 6]
+  }
+
   /// The conventional G1 generator.
   pub(crate) fn generator() -> Self {
     Self(unsafe { read_const(blst_p1_affine_generator()) })
@@ -559,21 +570,6 @@ impl G1Affine {
       BLST_ERROR::BLST_POINT_NOT_IN_GROUP if x_is_zero && bytes[0] & 0x20 != 0 => Ok(Self(aff)),
       rc => Err(rc),
     }
-  }
-
-  /// Deserialize a 96-byte uncompressed G1 point.
-  ///
-  /// # Errors
-  ///
-  /// Returns the blst error code when the bytes do not encode a point on the
-  /// curve.
-  pub(crate) fn deserialize(bytes: &[u8; 96]) -> Result<Self, BLST_ERROR> {
-    let mut aff = blst_p1_affine::default();
-    let rc = unsafe { blst_p1_deserialize(&mut aff, bytes.as_ptr()) };
-    if rc != BLST_ERROR::BLST_SUCCESS {
-      return Err(rc);
-    }
-    Ok(Self(aff))
   }
 }
 
@@ -646,6 +642,11 @@ impl Point for G2 {
 }
 
 impl G2Affine {
+  /// Whether the point satisfies the curve equation, in any subgroup.
+  pub(crate) fn on_curve(&self) -> bool {
+    unsafe { blst_p2_affine_on_curve(&self.0) }
+  }
+
   /// Convert to projective coordinates.
   pub(crate) fn to_projective(self) -> G2 {
     let mut out = blst_p2::default();
@@ -681,21 +682,6 @@ impl G2Affine {
   pub(crate) fn uncompress(bytes: &[u8; 96]) -> Result<Self, BLST_ERROR> {
     let mut aff = blst_p2_affine::default();
     let rc = unsafe { blst_p2_uncompress(&mut aff, bytes.as_ptr()) };
-    if rc != BLST_ERROR::BLST_SUCCESS {
-      return Err(rc);
-    }
-    Ok(Self(aff))
-  }
-
-  /// Deserialize a 192-byte uncompressed G2 point.
-  ///
-  /// # Errors
-  ///
-  /// Returns the blst error code when the bytes do not encode a point on the
-  /// curve.
-  pub(crate) fn deserialize(bytes: &[u8; 192]) -> Result<Self, BLST_ERROR> {
-    let mut aff = blst_p2_affine::default();
-    let rc = unsafe { blst_p2_deserialize(&mut aff, bytes.as_ptr()) };
     if rc != BLST_ERROR::BLST_SUCCESS {
       return Err(rc);
     }
