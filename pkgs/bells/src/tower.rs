@@ -65,28 +65,79 @@ impl<P: Bls24Params> QuadraticConfig for Fp2Config<P> {
 /// The quadratic extension of the base field.
 pub type Fp2<P> = Quadratic<Fp2Config<P>>;
 
+/// A coefficient over the base field ahead of its reduction.
+type Wide<P> = <<P as Bls24Params>::Fp as BaseField>::Wide;
+
 impl<P: Bls24Params> Fp2<P> {
-  /// Returns the sum of the products of the `N` pairs, for `M = 2 * N`. Each
-  /// coefficient is one sum of products of the base field.
-  fn sum_of_products<const N: usize, const M: usize>(pairs: &[(Self, Self); N]) -> Self {
-    const { assert!(M == 2 * N, "a product in Fp2 is two of the base field") };
-    let mut plus = [(P::Fp::ZERO, P::Fp::ZERO); N];
-    let mut minus = plus;
-    let mut imaginary = [(P::Fp::ZERO, P::Fp::ZERO); M];
-    for (i, (a, b)) in pairs.iter().enumerate() {
-      (plus[i], minus[i]) = ((a.c0, b.c0), (a.c1, b.c1));
-      (imaginary[2 * i], imaginary[2 * i + 1]) = ((a.c0, b.c1), (a.c1, b.c0));
+  /// Returns the sum of the products of the `pairs` ahead of its reduction,
+  /// each by the method of Karatsuba. A factor is the sum of its `N` elements,
+  /// for `M = 2 * N`.
+  #[inline(always)]
+  fn wide_sum_of_products<const K: usize, const N: usize, const M: usize>(
+    pairs: [([&Self; N], [&Self; N]); K],
+  ) -> [Wide<P>; 2] {
+    const { assert!(M == 2 * N, "the cross product sums both coefficients") };
+    let [mut low, mut high, mut cross] = [Wide::<P>::default(); 3];
+    for (a, b) in pairs {
+      low = low + P::Fp::wide_product(a.map(|element| &element.c0), b.map(|element| &element.c0));
+      high = high + P::Fp::wide_product(a.map(|element| &element.c1), b.map(|element| &element.c1));
+      cross = cross + P::Fp::wide_product::<M>(Self::coefficients(a), Self::coefficients(b));
     }
-    Self::new(
-      P::Fp::sum_of_products(&plus, &minus),
-      P::Fp::sum_of_products(&imaginary, &[]),
-    )
+    [low - high, cross - (low + high)]
+  }
+
+  /// Returns the `M = 2 * N` coefficients of the `elements`, those of `c0`
+  /// first.
+  #[inline(always)]
+  fn coefficients<const N: usize, const M: usize>(elements: [&Self; N]) -> [&P::Fp; M] {
+    core::array::from_fn(|index| {
+      if index < N {
+        &elements[index].c0
+      } else {
+        &elements[index - N].c1
+      }
+    })
   }
 }
 
 /// `Fp4 = Fp2[v] / (v^2 - (1 + u))` over `Fp2` of `P`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Fp4Config<P>(PhantomData<P>);
+
+impl<P: Bls24Params> Fp4Config<P> {
+  /// Returns the sum of the products of the `pairs`, two at most, reduced
+  /// once for each coefficient. Of the 16 products of the base field that one
+  /// takes term by term, the method of Karatsuba keeps nine.
+  ///
+  /// For elements below the modulus `p`, a product in `Fp2` has a real part
+  /// within `p^2` of zero and an imaginary part from zero to `2 p^2`. Each
+  /// coefficient of a product here sums at most three such parts, which lie
+  /// within `5 p^2` of zero, and within `10 p^2` for two products.
+  ///
+  /// # References
+  ///
+  /// - Theorem 1, "Faster Explicit Formulas for Computing Pairings over Ordinary Curves", IACR ePrint 2010/526 <https://eprint.iacr.org/2010/526>
+  fn karatsuba<const K: usize>(pairs: [(&Fp4<P>, &Fp4<P>); K]) -> Fp4<P> {
+    const {
+      assert!(
+        5 * K <= P::Fp::WIDE_TERMS,
+        "the sum keeps to the bound of its reduction"
+      )
+    };
+    let low = Fp2::wide_sum_of_products::<K, 1, 2>(pairs.map(|(a, b)| ([&a.c0], [&b.c0])));
+    let high = Fp2::wide_sum_of_products::<K, 1, 2>(pairs.map(|(a, b)| ([&a.c1], [&b.c1])));
+    let cross = Fp2::wide_sum_of_products::<K, 2, 4>(pairs.map(|(a, b)| ([&a.c0, &a.c1], [&b.c0, &b.c1])));
+    let sum = [low[0] + high[0], low[1] + high[1]];
+    // `(1 + u) * high` is `high` and `high[0] * u - high[1]`.
+    Self::reduce([sum[0] - high[1], sum[1] + high[0], cross[0] - sum[0], cross[1] - sum[1]])
+  }
+
+  /// Returns the element of the coefficients `wide`.
+  #[inline(always)]
+  fn reduce(wide: [Wide<P>; 4]) -> Fp4<P> {
+    Fp4::from_coefficients(wide.map(P::Fp::reduce))
+  }
+}
 
 impl<P: Bls24Params> QuadraticConfig for Fp4Config<P> {
   type Base = Fp2<P>;
@@ -97,29 +148,26 @@ impl<P: Bls24Params> QuadraticConfig for Fp4Config<P> {
   }
 
   fn mul(a: Fp4<P>, b: Fp4<P>) -> Fp4<P> {
-    Fp4::new(
-      Fp2::sum_of_products::<2, 4>(&[(a.c0, b.c0), (Self::mul_by_non_residue(a.c1), b.c1)]),
-      Fp2::sum_of_products::<2, 4>(&[(a.c0, b.c1), (a.c1, b.c0)]),
-    )
+    Self::karatsuba([(&a, &b)])
   }
 
   fn sum_of_two_products(a: Fp4<P>, b: Fp4<P>, c: Fp4<P>, d: Fp4<P>) -> Fp4<P> {
-    Fp4::new(
-      Fp2::sum_of_products::<4, 8>(&[
-        (a.c0, b.c0),
-        (Self::mul_by_non_residue(a.c1), b.c1),
-        (c.c0, d.c0),
-        (Self::mul_by_non_residue(c.c1), d.c1),
-      ]),
-      Fp2::sum_of_products::<4, 8>(&[(a.c0, b.c1), (a.c1, b.c0), (c.c0, d.c1), (c.c1, d.c0)]),
-    )
+    Self::karatsuba([(&a, &b), (&c, &d)])
   }
 
   fn square(a: Fp4<P>) -> Fp4<P> {
-    Fp4::new(
-      Fp2::sum_of_products::<2, 4>(&[(a.c0, a.c0), (Self::mul_by_non_residue(a.c1), a.c1)]),
-      (a.c0 * a.c1).double(),
-    )
+    // `(c0 + c1) * (c0 + (1 + u) * c1)` holds `(2 + u) * c0 * c1` beside the
+    // even part of the square.
+    let shifted = Self::mul_by_non_residue(a.c1);
+    let product = Fp2::wide_sum_of_products::<1, 1, 2>([([&a.c0], [&a.c1])]);
+    let cross = Fp2::wide_sum_of_products::<1, 2, 4>([([&a.c0, &a.c1], [&a.c0, &shifted])]);
+    let double = [product[0] + product[0], product[1] + product[1]];
+    Self::reduce([
+      cross[0] - double[0] + product[1],
+      cross[1] - double[1] - product[0],
+      double[0],
+      double[1],
+    ])
   }
 }
 
@@ -564,4 +612,50 @@ mod tests {
   }
 
   per_curve!(shortcuts_agree_with_products, assert_shortcuts_agree_with_products);
+
+  /// The products of `Fp4` agree with products of the base field taken term
+  /// by term, for coefficients whose Montgomery form is zero or `p - 1`. The
+  /// sums ahead of a reduction are linear in each form, so they peak there.
+  fn assert_products_at_the_bounds<P: Bls24Params>() {
+    let radix_bits = 8 * size_of::<P::Fp>();
+    let radix = (0..radix_bits).fold(P::Fp::ONE, |power, _| power.double());
+    let most = -radix.invert().unwrap();
+    let corner = |bits: usize| {
+      let coefficient = |i: usize| if bits >> i & 1 == 1 { most } else { P::Fp::ZERO };
+      Fp4::<P>::from_coefficients(core::array::from_fn(coefficient))
+    };
+    let by_terms = |a: Fp4<P>, b: Fp4<P>| {
+      let fp2 = |a: Fp2<P>, b: Fp2<P>| Fp2::<P>::new(a.c0 * b.c0 - a.c1 * b.c1, a.c0 * b.c1 + a.c1 * b.c0);
+      let high = fp2(a.c1, b.c1);
+      let shifted = Fp2::new(high.c0 - high.c1, high.c0 + high.c1);
+      Fp4::new(fp2(a.c0, b.c0) + shifted, fp2(a.c0, b.c1) + fp2(a.c1, b.c0))
+    };
+    for bits in 0..256 {
+      let (a, b) = (corner(bits % 16), corner(bits / 16));
+      let product = by_terms(a, b);
+      assert_eq!(a * b, product);
+      assert_eq!(Fp4::sum_of_two_products(a, b, a, b), product.double());
+      assert_eq!(Fp4::sum_of_two_products(a, b, b, a), product.double());
+    }
+    for bits in 0..16 {
+      let a = corner(bits);
+      assert_eq!(a.square(), by_terms(a, a));
+    }
+
+    let square = most * most;
+    let (mut above, mut below) = (
+      <P::Fp as BaseField>::Wide::default(),
+      <P::Fp as BaseField>::Wide::default(),
+    );
+    let mut sum = P::Fp::ZERO;
+    for _ in 0..P::Fp::WIDE_TERMS {
+      above = above + P::Fp::wide_product([&most], [&most]);
+      below = below - P::Fp::wide_product([&most], [&most]);
+      sum = sum + square;
+      assert_eq!(P::Fp::reduce(above), sum);
+      assert_eq!(P::Fp::reduce(below), -sum);
+    }
+  }
+
+  per_curve!(products_at_the_bounds, assert_products_at_the_bounds);
 }

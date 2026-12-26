@@ -676,6 +676,20 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
     Self(monty::sum_of_products(&added, &taken))
   }
 
+  type Wide = monty::Wide<L>;
+
+  const WIDE_TERMS: usize = monty::wide_terms::<Prime<P>, L>();
+
+  #[inline(always)]
+  fn wide_product<const N: usize>(a: [&Self; N], b: [&Self; N]) -> Self::Wide {
+    monty::wide_product(a.map(|element| &element.0), b.map(|element| &element.0))
+  }
+
+  #[inline(always)]
+  fn reduce(wide: Self::Wide) -> Self {
+    Self(monty::reduce(wide))
+  }
+
   /// The power to `(p - 3) / 4`, timed by the public exponent alone.
   fn inverse_sqrt_or_of_negative(&self) -> Self {
     Self(monty::pow_vartime(&self.0, &Self::INVERSE_SQRT_EXPONENT))
