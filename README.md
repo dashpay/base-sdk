@@ -1,7 +1,7 @@
 [![GitHub License](https://img.shields.io/github/license/dashpay/base-sdk?style=flat&logo=readme&logoColor=white)](./LICENSE)
 ![Minimum Supported Rust Version](https://img.shields.io/badge/v1.89.0-msrv?style=flat&logo=rust&label=MSRV&color=orange)
 [![macOS](https://img.shields.io/github/check-runs/dashpay/base-sdk/develop?nameFilter=macOS%20%2F%20Test&style=flat&logo=apple&logoColor=white&label=macOS)](https://github.com/dashpay/base-sdk/actions/workflows/lint.yml?query=branch%3Adevelop)
-[![Windows](https://img.shields.io/github/check-runs/dashpay/base-sdk/develop?nameFilter=Windows%20%2F%20Test&style=flat&logo=windows&logoColor=white&label=Windows)](https://github.com/dashpay/base-sdk/actions/workflows/lint.yml?query=branch%3Adevelop)
+[![Windows](https://img.shields.io/github/check-runs/dashpay/base-sdk/develop?nameFilter=Windows%20%2F%20Test&style=flat&logo=data:image/svg%2Bxml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUgLSBJU0MgLS0%2BPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iMTQiIHg9IjIiIHk9IjMiIHJ4PSIyIi8%2BPGxpbmUgeDE9IjgiIHgyPSIxNiIgeTE9IjIxIiB5Mj0iMjEiLz48bGluZSB4MT0iMTIiIHgyPSIxMiIgeTE9IjE3IiB5Mj0iMjEiLz48L3N2Zz4=&label=Windows)](https://github.com/dashpay/base-sdk/actions/workflows/lint.yml?query=branch%3Adevelop)
 
 > [!WARNING]
 >
