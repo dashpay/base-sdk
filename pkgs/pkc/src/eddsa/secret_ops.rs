@@ -12,7 +12,7 @@ use super::sig_ops::EddsaSignature;
 
 use dash_types::{qtypestr, type_cvrt};
 use ed25519_dalek::{Signer, SigningKey};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -28,8 +28,14 @@ impl EddsaSecretKey {
   }
 
   /// Generates a new random secret key.
-  pub fn generate(rng: &mut impl CryptoRng) -> Self {
-    Self(SigningKey::generate(rng))
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
+    let mut seed = Zeroizing::new([0u8; EDDSA_SK_LEN]);
+    rng.try_fill_bytes(&mut *seed)?;
+    Ok(Self::from_bytes(&seed))
   }
 
   /// Emits the seed used to derive public key.
@@ -113,7 +119,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::eddsa::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, Corpus};
   use dash_types::Hashable;
   use hex_conservative::DisplayHex;
@@ -179,13 +185,19 @@ mod tests {
   }
 
   #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let key = EddsaSecretKey::generate(&mut RngFailAfter::new(0, RngSeeded(1)));
+    assert_eq!(key, Err(FailedDraw));
+  }
+
+  #[rstest]
   fn generate_yields_a_working_key() {
-    let mut rng = SeededRng(1);
-    let sk = EddsaSecretKey::generate(&mut rng);
+    let mut rng = RngSeeded(1);
+    let sk = EddsaSecretKey::generate(&mut rng).unwrap();
 
     assert!(sk.verify_pubkey(&sk.public_key()));
     assert!(sk.public_key().verify_message(MSG, &sk.sign_message(MSG)).is_ok());
-    assert_ne!(sk, EddsaSecretKey::generate(&mut rng));
+    assert_ne!(sk, EddsaSecretKey::generate(&mut rng).unwrap());
   }
 
   #[rstest]

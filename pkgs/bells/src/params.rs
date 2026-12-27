@@ -243,7 +243,7 @@ pub(crate) fn naf(mut value: u64) -> Vec<i8> {
 mod tests {
   use super::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use rand_core::Rng;
   use rstest::rstest;
 
@@ -251,7 +251,7 @@ mod tests {
   /// ends of `u64`.
   #[rstest]
   fn naf_digits_weigh_to_the_value() {
-    let mut rng = SeededRng(1);
+    let mut rng = RngSeeded(1);
     let edges = [0, 1, 3, u64::MAX - 1, u64::MAX];
     for value in edges.into_iter().chain((0..256).map(|_| rng.next_u64())) {
       let digits = naf(value);

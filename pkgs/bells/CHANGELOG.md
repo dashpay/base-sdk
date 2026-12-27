@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Signature::verify_batch`, which verifies signatures with one weighted pairing check and gives each item the result of
-  Verify.
+  Verify. It returns the failure of its random source.
 - `util::batch`, which verifies batches of signatures over any pairing and of secret key shares over any group. It needs
   none of the curves of this crate.
 - `scheme::Verifier`, which verifies many signatures over one curve with the pairing lines of the generator prepared

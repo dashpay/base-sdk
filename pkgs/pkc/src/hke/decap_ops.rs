@@ -15,7 +15,7 @@ use crate::ecdsa::{EcdsaPublicKey, EcdsaSecretKey};
 use crate::mlkem::{MlKemDecapKey, MlKemEncapKey};
 
 use dash_types::{qtypestr, type_cvrt};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -56,12 +56,16 @@ impl HkeDecapKey {
   }
 
   /// Generates a new random decapsulation key.
-  pub fn generate(rng: &mut impl CryptoRng) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
     loop {
       let mut seed = Zeroizing::new([0u8; HKE_DK_LEN]);
-      rng.fill_bytes(&mut *seed);
+      rng.try_fill_bytes(&mut *seed)?;
       if let Ok(dk) = Self::from_bytes(&seed) {
-        return dk;
+        return Ok(dk);
       }
     }
   }
@@ -148,7 +152,7 @@ mod tests {
   use crate::hke::HKE_CAPSULE_LEN;
   use crate::tests::hke::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex};
   use rstest::rstest;
 
@@ -211,10 +215,16 @@ mod tests {
   }
 
   #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let key = HkeDecapKey::generate(&mut RngFailAfter::new(0, RngSeeded(1)));
+    assert_eq!(key, Err(FailedDraw));
+  }
+
+  #[rstest]
   fn generate_yields_a_working_key() {
-    let mut rng = SeededRng(1);
-    let dk = HkeDecapKey::generate(&mut rng);
-    let (shared, capsule) = dk.encap_key().encapsulate(&mut rng);
+    let mut rng = RngSeeded(1);
+    let dk = HkeDecapKey::generate(&mut rng).unwrap();
+    let (shared, capsule) = dk.encap_key().encapsulate(&mut rng).unwrap();
     assert_eq!(dk.decapsulate(&capsule).unwrap(), shared);
     assert_eq!(HkeDecapKey::from_bytes(&dk.to_bytes()).unwrap(), dk);
   }

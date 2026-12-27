@@ -23,7 +23,7 @@ use dash_types::dlgt_codec;
 use dash_types::type_id::TypeId;
 use dash_types::{qtypestr, type_cvrt};
 use hkdf::Hkdf;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use sha2::Sha256;
 use zeroize::{zeroize_stack, Zeroizing};
 
@@ -313,15 +313,16 @@ impl Bls24PublicKey {
   /// # Errors
   ///
   /// Returns `EnvelopeTooLarge` when the envelope would encode to more than
-  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes.
+  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes, or
+  /// `EntropyUnavailable` when `rng` fails.
   pub fn encrypt_es_aes256gcm_hkdfsha256(
     &self,
     plaintext: &[u8],
     aad: &[u8],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Bls24EsEnvelope, BlsError> {
     check_envelope(plaintext.len().saturating_add(BLS24_TAG_LEN))?;
-    let eph_sk = Bls24SecretKey::generate(rng);
+    let eph_sk = Bls24SecretKey::generate(rng).map_err(|_| BlsError::EntropyUnavailable)?;
     let eph_pk = eph_sk.public_key();
     let ciphertext = seal(&eph_sk, &eph_pk.to_bytes(), self, 0, plaintext, aad)?;
     Bls24EsEnvelope::new(eph_pk, ciphertext)
@@ -341,14 +342,15 @@ impl Bls24PublicKey {
   /// # Errors
   ///
   /// Returns `CountMismatch` on differing plaintext and recipient counts,
-  /// `IndexTooLarge` above [`BLS24_MAX_MULTI_RECIPIENTS`] recipients, and
+  /// `IndexTooLarge` above [`BLS24_MAX_MULTI_RECIPIENTS`] recipients,
   /// `EnvelopeTooLarge` when the message would encode to more than
-  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes.
+  /// [`BLS24_MAX_ENVELOPE_LEN`](super::BLS24_MAX_ENVELOPE_LEN) bytes, and
+  /// `EntropyUnavailable` when `rng` fails.
   pub fn encrypt_multi_es_aes256gcm_hkdfsha256(
     recipients: &[&Self],
     plaintexts: &[&[u8]],
     aad: &[u8],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Bls24EsMultiEnvelope, BlsError> {
     if plaintexts.len() != recipients.len() {
       return Err(BlsError::CountMismatch);
@@ -359,7 +361,7 @@ impl Bls24PublicKey {
         .map(|plaintext| plaintext.len().saturating_add(BLS24_TAG_LEN)),
     )?;
 
-    let eph_sk = Bls24SecretKey::generate(rng);
+    let eph_sk = Bls24SecretKey::generate(rng).map_err(|_| BlsError::EntropyUnavailable)?;
     let eph_pk = eph_sk.public_key();
     let eph_pk_bytes = eph_pk.to_bytes();
     let ciphertexts = recipients
@@ -417,7 +419,7 @@ mod tests {
   use super::*;
   use crate::tests::bls24::SEEDS;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::{RngFailAfter, RngSeeded};
   use hex_conservative::hex;
   use rstest::rstest;
 
@@ -427,12 +429,22 @@ mod tests {
 
   fn encrypt(sk: &Bls24SecretKey, plaintext: &[u8]) -> Bls24EsEnvelope {
     let pk = sk.public_key();
-    pk.encrypt_es_aes256gcm_hkdfsha256(plaintext, b"aad", &mut SeededRng(1))
+    pk.encrypt_es_aes256gcm_hkdfsha256(plaintext, b"aad", &mut RngSeeded(1))
       .unwrap()
   }
 
   fn encrypt_multi(recipients: &[&Bls24PublicKey], plaintexts: &[&[u8]]) -> Result<Bls24EsMultiEnvelope, BlsError> {
-    Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfsha256(recipients, plaintexts, b"aad", &mut SeededRng(2))
+    Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfsha256(recipients, plaintexts, b"aad", &mut RngSeeded(2))
+  }
+
+  #[rstest]
+  fn encrypt_reports_a_failed_draw() {
+    let pk = keys()[0].public_key();
+    let rng = &mut RngFailAfter::new(0, RngSeeded(1));
+    let single = pk.encrypt_es_aes256gcm_hkdfsha256(b"msg", b"aad", rng);
+    assert_eq!(single.err(), Some(BlsError::EntropyUnavailable));
+    let multi = Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfsha256(&[&pk], &[b"msg"], b"aad", rng);
+    assert_eq!(multi.err(), Some(BlsError::EntropyUnavailable));
   }
 
   #[rstest]
@@ -646,7 +658,7 @@ mod tests {
     assert!(*sk.decrypt_es_aes256gcm_hkdfsha256(&envelope, 0, b"aad").unwrap() == plaintext);
 
     plaintext.push(0x11);
-    let refused = pk.encrypt_es_aes256gcm_hkdfsha256(&plaintext, b"aad", &mut SeededRng(3));
+    let refused = pk.encrypt_es_aes256gcm_hkdfsha256(&plaintext, b"aad", &mut RngSeeded(3));
     assert_eq!(refused.err(), Some(BlsError::EnvelopeTooLarge));
     let ciphertext = [envelope.ciphertext(), &[0]].concat();
     assert_eq!(

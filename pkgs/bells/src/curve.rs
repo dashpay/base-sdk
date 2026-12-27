@@ -750,7 +750,7 @@ mod tests {
   use crate::params::Bls24Params;
   use crate::tests::{increment, order_be, per_curve, sample_fp};
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use ff::{Field, PrimeField};
   use rand_core::Rng;
 
@@ -790,7 +790,7 @@ mod tests {
   /// scalar field and at random scalars, and the group order annihilates.
   fn assert_scalar_multiples<P: Bls24Params>() {
     fn check<C: CurveSpec>(generator: Projective<C>, order: &[u8]) {
-      let mut rng = SeededRng(5);
+      let mut rng = RngSeeded(5);
       let mut above = order.to_vec();
       increment(&mut above);
       let (a, b) = (C::Scalar::random(&mut rng), C::Scalar::random(&mut rng));
@@ -848,7 +848,7 @@ mod tests {
   fn msm_inputs<C: CurveSpec>(
     generator: Projective<C>,
     len: usize,
-    rng: &mut SeededRng,
+    rng: &mut RngSeeded,
   ) -> Vec<(Projective<C>, C::Scalar, C::Scalar)> {
     let step_log = C::Scalar::random(&mut *rng);
     let step = generator.mul_ct(&step_log);
@@ -881,7 +881,7 @@ mod tests {
   /// scalars, and with the sum of single products where those are cheap.
   fn assert_msm<P: Bls24Params>() {
     fn check<C: CurveSpec>(generator: Projective<C>) {
-      let mut rng = SeededRng(7);
+      let mut rng = RngSeeded(7);
       for len in [0, 1, 2, 3, 17, 240, 2000] {
         let inputs = msm_inputs(generator, len, &mut rng);
         let sum = Projective::msm_vartime(inputs.iter().map(|(point, _, scalar)| (*point, scalar)));
@@ -925,7 +925,7 @@ mod tests {
   /// The buckets agree with the tables at the edge cases of their rounds.
   fn assert_buckets<P: Bls24Params>() {
     fn check<C: CurveSpec>(generator: Projective<C>) {
-      let mut rng = SeededRng(9);
+      let mut rng = RngSeeded(9);
       let points: Vec<Projective<C>> = msm_inputs(generator, 300, &mut rng)
         .into_iter()
         .map(|(point, _, _)| point)

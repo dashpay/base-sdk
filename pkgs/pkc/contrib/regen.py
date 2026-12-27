@@ -7,7 +7,7 @@
 # See the accompanying file LICENSE or https://opensource.org/license/MIT
 #
 
-"""Write the BLS corpora from the pinned reference implementation release.
+"""Write corpora from the pinned reference implementation release.
 
 Fetches the release's `src` tree from `third_party/dash`, applies the patches
 in `util` and builds each `gen_*.cpp` program against it. The corpora are
@@ -59,6 +59,9 @@ BUILD = ROOT / "target" / "bls-corpus"
 PROGRAMS = sorted(
   path.stem.removeprefix("gen_") for path in HERE.glob("gen_*.cpp")
 )
+
+# The corpora named other than `bls12_` and their program.
+NAMES = {"chacha20": "chacha20_keystream"}
 
 # The environment CMake reads when it first configures a build.
 BUILD_ENV = ["CC", "CFLAGS", "CMAKE_GENERATOR", "CXX", "CXXFLAGS", "LDFLAGS"]
@@ -237,7 +240,8 @@ def main() -> None:
   output = {name: run([out / f"gen_{name}"]) for name in programs}
   args.corpus.mkdir(parents=True, exist_ok=True)
   for name, text in output.items():
-    write_atomic(args.corpus / f"bls12_{name}.json5", text)
+    corpus = NAMES.get(name, f"bls12_{name}")
+    write_atomic(args.corpus / f"{corpus}.json5", text)
 
 
 if __name__ == "__main__":

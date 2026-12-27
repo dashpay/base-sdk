@@ -93,8 +93,8 @@ public:
 
   /**
    * Encrypts one plaintext per recipient under one fresh ephemeral key, with
-   * AES-256-GCM keyed by HKDF-SHA256. The process aborts when the system's
-   * random source fails. The header defining the envelope completes the result.
+   * AES-256-GCM keyed by HKDF-SHA256. The header defining the envelope
+   * completes the result.
    *
    * @param[in] recipients The recipients' keys.
    * @param[in] plaintexts One plaintext per recipient.
@@ -173,8 +173,8 @@ public:
 
   /**
    * Encrypts a plaintext to this key under a fresh ephemeral key, with
-   * AES-256-GCM keyed by HKDF-SHA256. The process aborts when the system's
-   * random source fails. The header defining the envelope completes the result.
+   * AES-256-GCM keyed by HKDF-SHA256. The header defining the envelope
+   * completes the result.
    *
    * @param[in] plaintext The plaintext.
    * @param[in] aad       The associated data authenticated alongside.

@@ -12,6 +12,7 @@ target_library_rust(
         "hke",
         "mldsa",
         "mlkem",
+        "rng",
         "serde",
         "slhdsa",
         "std",

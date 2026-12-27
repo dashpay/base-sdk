@@ -163,8 +163,11 @@ var _ = Describe("Bls24SecretKeyFromBytes", func() {
 
 var _ = Describe("Bls24SecretKeyGenerate", func() {
 	It("draws a fresh key each call", func() {
-		sk := bls24.Bls24SecretKeyGenerate()
-		Expect(sk.Equal(bls24.Bls24SecretKeyGenerate())).To(BeFalse())
+		sk, err := bls24.Bls24SecretKeyGenerate()
+		Expect(err).NotTo(HaveOccurred())
+		other, err := bls24.Bls24SecretKeyGenerate()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sk.Equal(other)).To(BeFalse())
 		Expect(sk.VerifyPubkey(pubOf(sk))).To(BeTrue())
 	})
 })

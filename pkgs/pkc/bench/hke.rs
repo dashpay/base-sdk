@@ -35,7 +35,7 @@ fn encapsulate(bencher: divan::Bencher) {
 #[divan::bench]
 fn decapsulate(bencher: divan::Bencher) {
   let dk = test_key();
-  let (_, capsule) = dk.encap_key().encapsulate(&mut UnwrapErr(SysRng));
+  let (_, capsule) = dk.encap_key().encapsulate(&mut UnwrapErr(SysRng)).unwrap();
   bencher
     .counter(divan::counter::ItemsCount::new(1u32))
     .bench(|| dk.decapsulate(&capsule).unwrap());

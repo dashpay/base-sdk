@@ -70,6 +70,8 @@ pub mod eddsa;
 pub mod hke;
 pub mod mldsa;
 pub mod mlkem;
+#[cfg(feature = "rng")]
+pub mod rng;
 pub mod slhdsa;
 
 #[doc(hidden)]
@@ -92,15 +94,7 @@ pub mod __deps {
   pub use ml_dsa;
   #[cfg(feature = "mlkem")]
   pub use ml_kem;
-  #[cfg(any(
-    feature = "bls",
-    feature = "bls24",
-    feature = "ecdsa",
-    feature = "eddsa",
-    feature = "mldsa",
-    feature = "mlkem",
-    feature = "slhdsa"
-  ))]
+  #[cfg(feature = "rng")]
   pub use rand_core;
   #[cfg(feature = "ecdsa")]
   pub use secp256k1;

@@ -99,8 +99,7 @@ func (s *Bls24SigShare) Signature() *Bls24Signature {
 }
 
 // Split splits sk into one share per id, any threshold of which recover it.
-// The polynomial draws from the operating system's random source, and the
-// process aborts when the source fails.
+// The polynomial draws from the operating system's random source.
 func (sk *Bls24SecretKey) Split(threshold int, ids []BlsShareID) ([]*Bls24SkShare, error) {
 	if threshold < 0 {
 		return nil, ErrInvalidThreshold

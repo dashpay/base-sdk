@@ -11,13 +11,16 @@ use crate::sealed::Sealed;
 
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use zeroize::Zeroizing;
 
 use core::marker::PhantomData;
 
 /// Length of every shared secret, of each component and of the combiner.
 pub(crate) const SS_LEN: usize = 32;
+
+/// A shared secret and the ciphertext that carries it.
+pub(crate) type Encapsulated = (Zeroizing<[u8; SS_LEN]>, Vec<u8>);
 
 /// The traditional component, a prime-order group with Diffie-Hellman.
 pub(crate) trait UgGroup: Sealed {
@@ -31,7 +34,11 @@ pub(crate) trait UgGroup: Sealed {
   fn random_scalar(seed: &[u8]) -> Option<Self::Scalar>;
 
   /// A fresh nonzero scalar.
-  fn generate_scalar(rng: &mut impl CryptoRng) -> Self::Scalar;
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  fn generate_scalar<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self::Scalar, R::Error>;
 
   /// `Exp(g, scalar)`.
   fn exp_base(scalar: &Self::Scalar) -> Self::Element;
@@ -69,8 +76,12 @@ pub(crate) trait UgKem: Sealed {
   /// Parses an encoding, or `None` unless it is a valid encapsulation key.
   fn decode_ek(bytes: &[u8]) -> Option<Self::EncapKey>;
 
-  /// `Encaps`, returning the shared secret and the ciphertext.
-  fn encapsulate(ek: &Self::EncapKey, rng: &mut impl CryptoRng) -> (Zeroizing<[u8; SS_LEN]>, Vec<u8>);
+  /// `Encaps` with fresh randomness.
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  fn encapsulate<R: TryCryptoRng + ?Sized>(ek: &Self::EncapKey, rng: &mut R) -> Result<Encapsulated, R::Error>;
 
   /// `Decaps` of a `CT_LEN`-byte ciphertext.
   fn decapsulate(dk: &Self::DecapKey, ct: &[u8]) -> Zeroizing<[u8; SS_LEN]>;
@@ -140,8 +151,8 @@ impl<G: UgGroup, K: UgKem, P: UgParams> Ug<G, K, P> {
     ek_pq: &K::EncapKey,
     ek_t: &G::Element,
     sk_e: &G::Scalar,
-    pq: (Zeroizing<[u8; SS_LEN]>, Vec<u8>),
-  ) -> (Zeroizing<[u8; SS_LEN]>, Vec<u8>) {
+    pq: Encapsulated,
+  ) -> Encapsulated {
     let (ss_pq, mut ct) = pq;
     let ct_t = G::encode(&G::exp_base(sk_e));
     let ss_t = P::element_to_shared_secret(&G::exp(ek_t, sk_e));
@@ -151,14 +162,18 @@ impl<G: UgGroup, K: UgKem, P: UgParams> Ug<G, K, P> {
   }
 
   /// `Encaps` with fresh randomness.
-  pub(crate) fn encapsulate(
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub(crate) fn encapsulate<R: TryCryptoRng + ?Sized>(
     ek_pq: &K::EncapKey,
     ek_t: &G::Element,
-    rng: &mut impl CryptoRng,
-  ) -> (Zeroizing<[u8; SS_LEN]>, Vec<u8>) {
-    let sk_e = G::generate_scalar(rng);
-    let pq = K::encapsulate(ek_pq, rng);
-    Self::encapsulate_with(ek_pq, ek_t, &sk_e, pq)
+    rng: &mut R,
+  ) -> Result<Encapsulated, R::Error> {
+    let sk_e = G::generate_scalar(rng)?;
+    let pq = K::encapsulate(ek_pq, rng)?;
+    Ok(Self::encapsulate_with(ek_pq, ek_t, &sk_e, pq))
   }
 
   /// `Decaps` of `ct_PQ || ct_T`, or `None` when `ct_T` is not an element.

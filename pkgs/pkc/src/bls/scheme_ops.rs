@@ -549,12 +549,13 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
   /// Returns `InvalidThreshold` when `threshold < 2` (a 1-of-n split hands
   /// the master key to every participant), `ids` is empty, or `threshold >
   /// ids.len()`; `ZeroScalar`/`DuplicateShareId` on bad ids;
-  /// `InvalidSecretKey` when share generation or parsing fails.
+  /// `InvalidSecretKey` when share generation or parsing fails;
+  /// `EntropyUnavailable` when `rng` fails.
   fn split_sk<S>(
     sk: &Self::InnerSk,
     threshold: usize,
     ids: &[BlsShareId],
-    rng: &mut impl rand_core::CryptoRng,
+    rng: &mut impl rand_core::TryCryptoRng,
     mut into_share: impl FnMut(BlsShareId, Self::InnerSk) -> S,
   ) -> Result<Vec<S>, BlsError> {
     if threshold < 2 || ids.is_empty() || threshold > ids.len() {
@@ -567,7 +568,7 @@ pub trait BlsScheme: BlsSchemeId + Sealed + Sized {
     let xs = reduce_share_ids(&id_refs)?;
 
     let sk_bytes = Self::sk_to_bytes(sk);
-    let raw = generate_shares(&sk_bytes, threshold, ids, &xs, rng).map_err(|()| BlsError::InvalidSecretKey)?;
+    let raw = generate_shares(&sk_bytes, threshold, ids, &xs, rng)?;
 
     raw
       .into_iter()
@@ -818,13 +819,18 @@ impl core::fmt::Debug for RawShare {
 /// Generate secret key shares from a polynomial with the
 /// given constant term. Returns a Vec of (id, share_bytes)
 /// pairs.
+///
+/// # Errors
+///
+/// Returns `EntropyUnavailable` when `rng` fails, or `InvalidSecretKey` when
+/// a draw derives no coefficient.
 fn generate_shares(
   sk_bytes: &[u8; 32],
   threshold: usize,
   ids: &[BlsShareId],
   xs: &[Fr],
-  rng: &mut impl rand_core::CryptoRng,
-) -> Result<Vec<RawShare>, ()> {
+  rng: &mut impl rand_core::TryCryptoRng,
+) -> Result<Vec<RawShare>, BlsError> {
   let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
 
   let mut sk_scalar = blst_ffi::scalar_from_bendian(sk_bytes);
@@ -834,8 +840,10 @@ fn generate_shares(
   for _ in 1..threshold {
     // Generate random 32-byte IKM from CSPRNG
     let mut ikm = Zeroizing::new([0u8; 32]);
-    rng.fill_bytes(&mut *ikm);
-    let rand_sk = blst::min_pk::SecretKey::key_gen_v3(ikm.as_ref(), &[]).map_err(|_| ())?;
+    rng
+      .try_fill_bytes(&mut *ikm)
+      .map_err(|_| BlsError::EntropyUnavailable)?;
+    let rand_sk = blst::min_pk::SecretKey::key_gen_v3(ikm.as_ref(), &[]).map_err(|_| BlsError::InvalidSecretKey)?;
     let mut rand_bytes = rand_sk.to_bytes();
     let mut rand_scalar = blst_ffi::scalar_from_bendian(&rand_bytes);
     coeffs.push(Fr::from(&rand_scalar));

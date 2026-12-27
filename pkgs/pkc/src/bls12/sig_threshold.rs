@@ -59,7 +59,7 @@ mod tests {
   use crate::tests::bls::{make_id, sequential_ids};
   use crate::tests::bls12::{MSG_DEADBEEF, RSEED};
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use dash_dev::{arr_from_hex, Corpus, Value};
   use dash_types::Numeric;
   use hex_conservative::DisplayHex;
@@ -70,7 +70,7 @@ mod tests {
     let pk = sk.public_key();
     let ids = sequential_ids(5);
 
-    let shares = sk.split(3, &ids, &mut SeededRng(1)).unwrap();
+    let shares = sk.split(3, &ids, &mut RngSeeded(1)).unwrap();
     assert_eq!(shares.len(), 5);
 
     // Any threshold-sized subset recovers the master signature. Comparing
@@ -164,7 +164,7 @@ mod tests {
   fn assert_sub_threshold_does_not_verify<S: BlsScheme>() {
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let pk = sk.public_key();
-    let shares = sk.split(3, &sequential_ids(5), &mut SeededRng(2)).unwrap();
+    let shares = sk.split(3, &sequential_ids(5), &mut RngSeeded(2)).unwrap();
     let msg = &MSG_DEADBEEF;
     let signed: Vec<Bls12SigShare<S>> = shares.iter().map(|s| s.sign_digest(msg)).collect();
 
@@ -190,7 +190,7 @@ mod tests {
 
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let ids = sequential_ids(3);
-    let shares = sk.split(2, &ids, &mut SeededRng(3)).unwrap();
+    let shares = sk.split(2, &ids, &mut RngSeeded(3)).unwrap();
     let one = shares[0].sign_digest(&MSG_DEADBEEF);
     assert!(matches!(
       Bls12Signature::<S>::recover_shares(&[&one]),
@@ -210,7 +210,7 @@ mod tests {
   fn assert_mismatched_id_count_rejected<S: BlsScheme>() {
     let sk = Bls12SecretKey::<S>::from_ikm(&RSEED[0]).unwrap();
     let ids = sequential_ids(3);
-    let shares = sk.split(2, &ids, &mut SeededRng(4)).unwrap();
+    let shares = sk.split(2, &ids, &mut RngSeeded(4)).unwrap();
     let signed: Vec<Bls12SigShare<S>> = shares.iter().map(|s| s.sign_digest(&MSG_DEADBEEF)).collect();
 
     let id_refs: Vec<&BlsShareId> = ids.iter().collect();

@@ -16,7 +16,7 @@ use crate::status::Status;
 
 use dash_pkc::bls24::{Bls24SecretKey, Bls24SkShare, BLS24_SK_LEN};
 use dash_pkc::dh::{Bls24EsEnvelope, Bls24EsMultiEnvelope};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use core::fmt;
@@ -61,8 +61,13 @@ impl SecretKey {
   }
 
   /// Generates a key from `rng`.
-  pub(crate) fn generate(rng: &mut impl CryptoRng) -> Self {
-    Self::new(&Bls24SecretKey::generate(rng))
+  ///
+  /// # Errors
+  ///
+  /// Returns `EntropyUnavailable` when `rng` fails.
+  pub(crate) fn generate(rng: &mut impl TryCryptoRng) -> Result<Self, Status> {
+    let key = Bls24SecretKey::generate(rng).map_err(|_| Status::EntropyUnavailable)?;
+    Ok(Self::new(&key))
   }
 
   /// Derives the public key.
@@ -162,7 +167,7 @@ impl SecretKey {
     &self,
     threshold: usize,
     ids: &[ShareId],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<Zeroizing<Vec<Self>>, Status> {
     let ids: Vec<_> = ids.iter().map(ShareId::to_pkc).collect();
     Ok(Zeroizing::new(

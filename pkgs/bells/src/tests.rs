@@ -19,7 +19,7 @@ use crate::scheme::SecretKey;
 use crate::tower::{Fp24, Fp4};
 
 use crypto_bigint::U4096;
-use dash_dev::rng::SeededRng;
+use dash_dev::rng::RngSeeded;
 use dash_dev::{vec_from_hex, Corpus};
 use digest::Digest;
 use ff::{Field, PrimeField};
@@ -57,7 +57,7 @@ pub(crate) fn small<P: Bls24Params>(value: u64) -> P::Fp {
 
 /// Elements of the base field that depend on `count` alone.
 pub(crate) fn sample_fp<P: Bls24Params>(count: usize) -> Vec<P::Fp> {
-  let (mut rng, mut wide) = (SeededRng(0), vec![0u8; 2 * P::Fp::BYTES]);
+  let (mut rng, mut wide) = (RngSeeded(0), vec![0u8; 2 * P::Fp::BYTES]);
   (0..count)
     .map(|_| {
       rng.fill_bytes(&mut wide);

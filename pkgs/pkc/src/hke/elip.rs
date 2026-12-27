@@ -6,7 +6,7 @@
 
 //! HKE v1 of ELIP-0222, the UG instance over secp256k1 and ML-KEM-768.
 
-use super::ug::{Ug, UgGroup, UgKem, UgParams, SS_LEN};
+use super::ug::{Encapsulated, Ug, UgGroup, UgKem, UgParams, SS_LEN};
 use crate::dh::{EcdsaShared, ECDSA_SHARED_LEN};
 use crate::ecdsa::{Compression, EcdsaPublicKey, EcdsaSecretKey};
 use crate::mlkem::{MlKemCapsule, MlKemDecapKey, MlKemEncapKey, MLKEM_CAPSULE_LEN, MLKEM_DK_LEN, MLKEM_EK_LEN};
@@ -15,7 +15,7 @@ use crate::sealed::Sealed;
 
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use secp256k1::constants::CURVE_ORDER;
 use sha2::{Digest, Sha256};
 use subtle::{Choice, ConditionallySelectable};
@@ -82,7 +82,7 @@ impl UgGroup for Secp256k1 {
     EcdsaSecretKey::from_bytes(&scalar, Compression::Compressed).ok()
   }
 
-  fn generate_scalar(rng: &mut impl CryptoRng) -> EcdsaSecretKey {
+  fn generate_scalar<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<EcdsaSecretKey, R::Error> {
     EcdsaSecretKey::generate(rng, Compression::Compressed)
   }
 
@@ -138,9 +138,9 @@ impl UgKem for MlKem768 {
     MlKemEncapKey::from_bytes(<&[u8; MLKEM_EK_LEN]>::try_from(bytes).ok()?).ok()
   }
 
-  fn encapsulate(ek: &MlKemEncapKey, rng: &mut impl CryptoRng) -> (Zeroizing<[u8; SS_LEN]>, Vec<u8>) {
-    let (shared, capsule) = ek.encapsulate(rng);
-    (Zeroizing::new(*shared.as_bytes()), capsule.to_bytes().to_vec())
+  fn encapsulate<R: TryCryptoRng + ?Sized>(ek: &MlKemEncapKey, rng: &mut R) -> Result<Encapsulated, R::Error> {
+    let (shared, capsule) = ek.encapsulate(rng)?;
+    Ok((Zeroizing::new(*shared.as_bytes()), capsule.to_bytes().to_vec()))
   }
 
   fn decapsulate(dk: &MlKemDecapKey, ct: &[u8]) -> Zeroizing<[u8; SS_LEN]> {

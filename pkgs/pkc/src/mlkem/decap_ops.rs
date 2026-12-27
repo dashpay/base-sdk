@@ -15,7 +15,7 @@ use crate::prelude::*;
 use dash_types::{qtypestr, type_cvrt};
 use ml_kem::array::Array;
 use ml_kem::{Decapsulate, DecapsulationKey, KeyInit, MlKem768};
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -45,10 +45,14 @@ impl MlKemDecapKey {
   }
 
   /// Generates a new random decapsulation key.
-  pub fn generate(rng: &mut impl CryptoRng) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `rng`.
+  pub fn generate<R: TryCryptoRng + ?Sized>(rng: &mut R) -> Result<Self, R::Error> {
     let mut seed = Zeroizing::new([0u8; MLKEM_DK_LEN]);
-    rng.fill_bytes(&mut *seed);
-    Self::from_bytes(&seed)
+    rng.try_fill_bytes(&mut *seed)?;
+    Ok(Self::from_bytes(&seed))
   }
 
   /// Emits the seed the key expands from.
@@ -139,7 +143,7 @@ mod tests {
   use crate::mlkem::MLKEM_EK_LEN;
   use crate::tests::mlkem::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex, WycheExpected};
   use rstest::rstest;
   use serde::Deserialize;
@@ -217,13 +221,19 @@ mod tests {
   }
 
   #[rstest]
+  fn generate_reports_a_failed_draw() {
+    let key = MlKemDecapKey::generate(&mut RngFailAfter::new(0, RngSeeded(1)));
+    assert_eq!(key, Err(FailedDraw));
+  }
+
+  #[rstest]
   fn generate_yields_a_working_key() {
-    let mut rng = SeededRng(1);
-    let dk = MlKemDecapKey::generate(&mut rng);
-    let (shared, capsule) = dk.encap_key().encapsulate(&mut rng);
+    let mut rng = RngSeeded(1);
+    let dk = MlKemDecapKey::generate(&mut rng).unwrap();
+    let (shared, capsule) = dk.encap_key().encapsulate(&mut rng).unwrap();
 
     assert_eq!(dk.decapsulate(&capsule), shared);
-    assert_ne!(dk, MlKemDecapKey::generate(&mut rng));
+    assert_ne!(dk, MlKemDecapKey::generate(&mut rng).unwrap());
   }
 
   #[rstest]

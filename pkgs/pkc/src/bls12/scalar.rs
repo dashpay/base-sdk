@@ -267,12 +267,12 @@ mod tests {
   use crate::tests::bls::make_id;
   use crate::tests::bls12::{GROUP_ORDER, RSEED};
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::RngSeeded;
   use rstest::rstest;
 
   #[rstest]
   fn repr_round_trips_and_rejects_the_order() {
-    let x = Fr::random(&mut SeededRng(1));
+    let x = Fr::random(&mut RngSeeded(1));
     assert_eq!(Fr::from_repr(x.to_repr()).unwrap(), x);
 
     // The order itself is the least non-canonical encoding.
@@ -291,7 +291,7 @@ mod tests {
 
   #[rstest]
   fn arithmetic_agrees_with_the_field_axioms() {
-    let mut rng = SeededRng(2);
+    let mut rng = RngSeeded(2);
     let a = Fr::random(&mut rng);
     let b = Fr::random(&mut rng);
 
@@ -307,7 +307,7 @@ mod tests {
   /// above and `sqrt_ratio` drives `ff`'s generic form off the constants.
   #[rstest]
   fn square_roots_recover_the_square() {
-    let a = Fr::random(&mut SeededRng(3));
+    let a = Fr::random(&mut RngSeeded(3));
     let root = a.square().sqrt().unwrap();
     assert!(root == a || root == -a);
 

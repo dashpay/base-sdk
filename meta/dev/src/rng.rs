@@ -9,6 +9,8 @@
 use rand_core::{TryCryptoRng, TryRng};
 
 use core::convert::Infallible;
+use core::error::Error;
+use core::fmt::{Display, Formatter, Result as FmtResult};
 
 /// Fills every byte with a fixed constant, for tests that pin a value
 /// derived from randomness.
@@ -17,9 +19,9 @@ use core::convert::Infallible;
 ///
 /// - "Random Number" <https://xkcd.com/221/>
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct Xkcd221;
+pub struct RngXkcd221;
 
-impl TryRng for Xkcd221 {
+impl TryRng for RngXkcd221 {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Infallible> {
@@ -36,14 +38,14 @@ impl TryRng for Xkcd221 {
   }
 }
 
-impl TryCryptoRng for Xkcd221 {}
+impl TryCryptoRng for RngXkcd221 {}
 
 /// A SplitMix64 stream from a seed, for property tests that need varied
 /// draws which reproduce from run to run.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct SeededRng(pub u64);
+pub struct RngSeeded(pub u64);
 
-impl TryRng for SeededRng {
+impl TryRng for RngSeeded {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
@@ -67,52 +69,21 @@ impl TryRng for SeededRng {
   }
 }
 
-impl TryCryptoRng for SeededRng {}
-
-/// Hands out fixed bytes as randomness, so encapsulation reproduces a
-/// vector. Drawing past the end is a test bug and panics.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct ReplayRng<'a>(pub &'a [u8]);
-
-impl TryRng for ReplayRng<'_> {
-  type Error = Infallible;
-
-  fn try_next_u32(&mut self) -> Result<u32, Infallible> {
-    let mut bytes = [0u8; 4];
-    self.try_fill_bytes(&mut bytes)?;
-    Ok(u32::from_le_bytes(bytes))
-  }
-
-  fn try_next_u64(&mut self) -> Result<u64, Infallible> {
-    let mut bytes = [0u8; 8];
-    self.try_fill_bytes(&mut bytes)?;
-    Ok(u64::from_le_bytes(bytes))
-  }
-
-  fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Infallible> {
-    assert!(dst.len() <= self.0.len(), "replayed randomness ran out");
-    let (head, rest) = self.0.split_at(dst.len());
-    dst.copy_from_slice(head);
-    self.0 = rest;
-    Ok(())
-  }
-}
-
-impl TryCryptoRng for ReplayRng<'_> {}
+impl TryCryptoRng for RngSeeded {}
 
 /// Fills zeros on the first `fill_bytes`, then draws from the inner RNG. It
 /// tests that sampling draws again after a zero.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct ZeroOnce<R>(bool, R);
+pub struct RngZeroOnce<R>(bool, R);
 
-impl<R> ZeroOnce<R> {
+impl<R> RngZeroOnce<R> {
   /// Wraps `inner`, whose stream follows the first fill of zeros.
   pub fn new(inner: R) -> Self {
     Self(false, inner)
   }
 }
 
-impl<R: TryRng<Error = Infallible>> TryRng for ZeroOnce<R> {
+impl<R: TryRng<Error = Infallible>> TryRng for RngZeroOnce<R> {
   type Error = Infallible;
 
   fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
@@ -133,4 +104,57 @@ impl<R: TryRng<Error = Infallible>> TryRng for ZeroOnce<R> {
   }
 }
 
-impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for ZeroOnce<R> {}
+impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for RngZeroOnce<R> {}
+
+/// Draws from the inner RNG until `left` draws are spent, then fails. It
+/// tests that a failed draw reaches the caller.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct RngFailAfter<R> {
+  left: usize,
+  inner: R,
+}
+
+impl<R> RngFailAfter<R> {
+  /// Wraps `inner`, whose stream ends after `left` draws.
+  pub fn new(left: usize, inner: R) -> Self {
+    Self { left, inner }
+  }
+}
+
+impl<R: TryRng<Error = Infallible>> RngFailAfter<R> {
+  fn draw<T>(&mut self, draw: impl FnOnce(&mut R) -> Result<T, Infallible>) -> Result<T, FailedDraw> {
+    self.left = self.left.checked_sub(1).ok_or(FailedDraw)?;
+    let Ok(drawn) = draw(&mut self.inner);
+    Ok(drawn)
+  }
+}
+
+impl<R: TryRng<Error = Infallible>> TryRng for RngFailAfter<R> {
+  type Error = FailedDraw;
+
+  fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+    self.draw(R::try_next_u32)
+  }
+
+  fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+    self.draw(R::try_next_u64)
+  }
+
+  fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+    self.draw(|inner| inner.try_fill_bytes(dst))
+  }
+}
+
+impl<R: TryCryptoRng<Error = Infallible>> TryCryptoRng for RngFailAfter<R> {}
+
+/// The error of a draw that [`RngFailAfter`] refuses.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FailedDraw;
+
+impl Display for FailedDraw {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("draw refused")
+  }
+}
+
+impl Error for FailedDraw {}

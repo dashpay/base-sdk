@@ -16,7 +16,7 @@ use crate::prelude::*;
 
 use aes_gcm::P_MAX;
 use hkdf::Hkdf;
-use rand_core::CryptoRng;
+use rand_core::TryCryptoRng;
 use sha2::Sha256;
 use zeroize::{zeroize_stack, Zeroizing};
 
@@ -52,17 +52,18 @@ impl HkeEncapKey {
   ///
   /// # Errors
   ///
-  /// Returns `Seal` when the plaintext is too long for AES-256-GCM.
+  /// Returns `Seal` when the plaintext is too long for AES-256-GCM, or
+  /// `EntropyUnavailable` when `rng` fails.
   pub fn encrypt_es_aes256gcm_hkdfsha256(
     &self,
     plaintext: &[u8],
     aad: &[u8],
-    rng: &mut impl CryptoRng,
+    rng: &mut impl TryCryptoRng,
   ) -> Result<HkeEnvelope, HkeError> {
     if !u64::try_from(plaintext.len()).is_ok_and(|len| len <= P_MAX) {
       return Err(HkeError::Seal);
     }
-    let (shared, capsule) = self.encapsulate(rng);
+    let (shared, capsule) = self.encapsulate(rng).map_err(|_| HkeError::EntropyUnavailable)?;
     seal(&shared, capsule, plaintext, aad)
   }
 }
@@ -98,7 +99,7 @@ mod tests {
   use crate::prelude::*;
   use crate::tests::hke::*;
 
-  use dash_dev::rng::SeededRng;
+  use dash_dev::rng::{RngFailAfter, RngSeeded};
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use rstest::rstest;
   use serde::Deserialize;
@@ -132,8 +133,20 @@ mod tests {
   }
 
   fn seal(ek: &HkeEncapKey, plaintext: &[u8], aad: &[u8]) -> HkeEnvelope {
-    ek.encrypt_es_aes256gcm_hkdfsha256(plaintext, aad, &mut SeededRng(1))
+    ek.encrypt_es_aes256gcm_hkdfsha256(plaintext, aad, &mut RngSeeded(1))
       .unwrap()
+  }
+
+  /// The scalar and the ML-KEM randomness take a draw each.
+  #[rstest]
+  fn seal_reports_a_failed_draw(alice_dk: HkeDecapKey) {
+    for draws in 0..2 {
+      let rng = &mut RngFailAfter::new(draws, RngSeeded(1));
+      let envelope = alice_dk
+        .encap_key()
+        .encrypt_es_aes256gcm_hkdfsha256(b"message", b"aad", rng);
+      assert_eq!(envelope.err(), Some(HkeError::EntropyUnavailable));
+    }
   }
 
   #[rstest]

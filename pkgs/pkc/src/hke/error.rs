@@ -9,6 +9,9 @@
 /// Errors produced by HKE operations.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
 pub enum HkeError {
+  /// random source failed
+  #[error("random source failed")]
+  EntropyUnavailable,
   /// capsule point is not a compressed secp256k1 point
   #[error("capsule point is not a compressed secp256k1 point")]
   InvalidCapsule,

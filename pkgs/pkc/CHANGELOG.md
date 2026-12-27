@@ -18,9 +18,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Bls12Signature::<BlsScIetf>::verify_batch_digests`, the BLS12-381 counterpart.
 - `Bls12PublicKey::<BlsScIetf>::verify_batch_shares` and `Bls24PublicKey::verify_batch_shares`, which verify the shares
   that many dealers made for one participant.
+- The `rng` module and feature, home to random sources.
+  - `rng::RngChaCha20`, a pseudorandom generator over ChaCha20 that implements `SeedableRng`.
+  - `rng::RngOs`, the random source of the operating system, under the `std` feature.
+  - `rng::RngPattern`, which hands out bytes that the caller supplies.
+  - `rng::RngError`, for a source that fails or runs out of bytes.
+- `BlsError::EntropyUnavailable` and `HkeError::EntropyUnavailable`, for a random source that fails.
 
 ### Changed
 
+- **Every operation that draws randomness accepts a `TryCryptoRng` and returns the failure of a draw.** An infallible
+  `CryptoRng` still fits.
+  - `generate` of every secret and decapsulation key returns a `Result`.
+  - `MlKemEncapKey::encapsulate`, `HkeEncapKey::encapsulate` and
+    `EcdsaSecretKey::encrypt_ss_aes256cbcpkcs7_unauth_sha256dh` return a `Result`.
+  - `split` and the ephemeral-static encryption of BLS12-381, BLS24-509 and HKE return `EntropyUnavailable`.
 - Owned conversions between the BLS12-381 or BLS24-509 envelopes and their byte types move the ciphertexts into the
   result.
 - **`Bls12SecretKey`, `Bls12SkShare`, `Bls24SecretKey` and `Bls24SkShare` no longer implement `Zeroize`.** Drop a key or
