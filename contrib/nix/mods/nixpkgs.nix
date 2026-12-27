@@ -21,6 +21,23 @@ let
   zensical = pkgs.zensical.overridePythonAttrs (old: {
     dependencies = old.dependencies ++ [ pygmentsStyles ];
   });
+
+  # nixpkgs' wrapper hands its own libc++ to clang-tidy, which finds the pinned
+  # macOS SDK's as well. Mixing the two fails, so the SDK's is left out.
+  clangTools =
+    if !pkgs.stdenv.hostPlatform.isDarwin then
+      llvm.clang-tools
+    else
+      pkgs.symlinkJoin {
+        name = "clang-tools";
+        paths = [ llvm.clang-tools ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          rm "$out/bin/clang-tidy"
+          makeWrapper ${llvm.clang-tools}/bin/clang-tidy "$out/bin/clang-tidy" \
+            --add-flags --extra-arg-before=-nostdinc++
+        '';
+      };
 in
 {
   packages = [
@@ -39,7 +56,7 @@ in
     pkgs.wasm-pack
 
     # Packages synced with '.tools' from 'pyproject.toml'.
-    llvm.clang-tools
+    clangTools
     pkgs.check-jsonschema
     pkgs.ruff
     pkgs.semgrep
