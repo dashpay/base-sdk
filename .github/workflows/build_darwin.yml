@@ -169,6 +169,10 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Lint C/C++
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: python3 maint/lint/lint_cxx.py
+
       - name: Build and test every feature (MSRV)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
