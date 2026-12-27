@@ -141,6 +141,6 @@ in
         }
         // lib.foldl' (a: s: a // s.env) { } used
         // lib.foldl' (a: w: a // w.env) { } wired;
-      shellHook = lib.concatMapStrings (w: w.shellHook) wired;
+      shellHook = lib.concatMapStrings (m: m.shellHook or "") (used ++ wired);
     };
 }
