@@ -110,8 +110,8 @@ impl BaseCodec for QrCommitment {
     self.version.encode(buf);
     self.llmq_type.encode(buf);
     self.quorum_hash.encode(buf);
-    if let Some(idx) = self.quorum_index {
-      idx.encode(buf);
+    if self.is_indexed() {
+      self.quorum_index.unwrap_or(0).encode(buf);
     }
     self.signers.encode(buf);
     self.valid_members.encode(buf);
@@ -135,5 +135,41 @@ impl QrCommitment {
 impl fmt::Display for QrCommitment {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "QrCommitment {{ v{}, llmq: {} }}", self.version, self.llmq_type,)
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
+mod tests {
+  use super::*;
+  use crate::prelude::*;
+
+  use dash_types::Numeric;
+  use rstest::rstest;
+
+  fn commitment(version: u16, quorum_index: Option<i16>) -> QrCommitment {
+    QrCommitment {
+      version,
+      llmq_type: QrType::new(100),
+      quorum_hash: QrHash::ZERO,
+      quorum_index,
+      signers: DynBitset::new(3, vec![0]).unwrap(),
+      valid_members: DynBitset::new(3, vec![0]).unwrap(),
+      quorum_public_key: BlsPkBytes::default(),
+      quorum_vvec_hash: QrVvecHash::ZERO,
+      quorum_sig: BlsSigBytes::default(),
+      members_sig: BlsSigBytes::default(),
+    }
+  }
+
+  /// The version alone decides whether an index is on the wire, and a missing
+  /// index is written as zero.
+  #[rstest]
+  #[case::stray_index(3, Some(7), None)]
+  #[case::missing_index(4, None, Some(0))]
+  fn version_decides_index_layout(#[case] version: u16, #[case] given: Option<i16>, #[case] wire: Option<i16>) {
+    let mut buf = Vec::new();
+    commitment(version, given).encode(&mut buf);
+    assert_eq!(QrCommitment::decode(&mut &buf[..]), Ok(commitment(version, wire)));
   }
 }
