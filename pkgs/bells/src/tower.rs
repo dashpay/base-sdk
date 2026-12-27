@@ -273,8 +273,7 @@ impl<P: Bls24Params> Fp24<P> {
   ///
   /// # References
   ///
-  /// - Section 3.2, "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree
-  ///   Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
+  /// - Section 3.2, "Fq6 as a cubic over a quadratic extension", "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
   pub fn cyclotomic_square(&self) -> Self {
     let a = self.coefficients();
     let (t0, t1) = fp8_square(a[0], a[3]);
@@ -322,8 +321,7 @@ impl<P: Bls24Params> Fp24<P> {
   ///
   /// # References
   ///
-  /// - Section 3.2, "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree
-  ///   Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
+  /// - Section 3.2, "Fq6 as a cubic over a quadratic extension", "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
   pub(crate) fn decompress(compressed: &[[Fp4<P>; 4]]) -> Vec<Self> {
     let mut inverses: Vec<Fp4<P>> = compressed
       .iter()

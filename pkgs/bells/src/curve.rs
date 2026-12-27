@@ -241,7 +241,7 @@ impl<C: CurveSpec> Projective<C> {
   ///
   /// # References
   ///
-  /// - "Exponentiating in Pairing Groups", IACR ePrint 2013/458 <https://eprint.iacr.org/2013/458>
+  /// - Section 3.4, "8-GLS on G2 for BLS curves k = 24", "Exponentiating in Pairing Groups", IACR ePrint 2013/458 <https://eprint.iacr.org/2013/458>
   pub(crate) fn mul_ct(&self, scalar: &C::Scalar) -> Self {
     // The scalar is `d0 + d1 |x0| + ... + d7 |x0|^7`. The maps of the curve
     // give `[|x0|^i] point`, so the eight digits share the doublings of one.
@@ -274,8 +274,8 @@ impl<C: CurveSpec> Projective<C> {
   ///
   /// - Sections 2 and 3, "Preliminaries" and "Complete addition formulas", "Complete addition formulas for prime order elliptic curves", IACR ePrint 2015/1060 <https://eprint.iacr.org/2015/1060>
   ///
-  ///   > Then either X3 , Y3 and Z3 are all zero at P and Q, or else
-  ///   > (X3 : Y3 : Z3 ) is an element of E(K) and is equal to P + Q. If the
+  ///   > Then either X3, Y3 and Z3 are all zero at P and Q, or else
+  ///   > (X3 : Y3 : Z3) is an element of E(K) and is equal to P + Q. If the
   ///   > first holds, we say that the pair (P, Q) is exceptional for the
   ///   > addition law.
   ///
@@ -423,7 +423,7 @@ impl<C: CurveSpec> Projective<C> {
   ///
   /// # References
   ///
-  /// - "Algorithms for Multi-exponentiation", Selected Areas in Cryptography 2001 <https://doi.org/10.1007/3-540-45537-X_13>
+  /// - Section 3.2, "wNAF-Based Interleaving Exponentiation Method", "Algorithms for Multi-exponentiation", Selected Areas in Cryptography 2001 <https://doi.org/10.1007/3-540-45537-X_13>
   fn sum_by_tables(terms: &[(Self, U256)]) -> Self {
     let terms: Vec<([Self; 4], Vec<i8>)> = terms
       .iter()

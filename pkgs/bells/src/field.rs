@@ -647,8 +647,7 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
   ///
   /// # References
   ///
-  /// - Algorithm 2, "Efficient Algorithms for Large Prime Characteristic Fields
-  ///   and Their Application to Bilinear Pairings", IACR ePrint 2022/367 <https://eprint.iacr.org/2022/367>
+  /// - Algorithm 2, "Merged sums of products using radix-r interleaved Montgomery multiplication in coarsely integrated form", "Efficient Algorithms for Large Prime Characteristic Fields and Their Application to Bilinear Pairings", IACR ePrint 2022/367 <https://eprint.iacr.org/2022/367>
   fn sum_of_products<const N: usize, const M: usize>(plus: &[(Self, Self); N], minus: &[(Self, Self); M]) -> Self {
     let mut added = [(ConstMontyForm::ZERO, ConstMontyForm::ZERO); N];
     for (form, (a, b)) in added.iter_mut().zip(plus) {
