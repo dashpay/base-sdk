@@ -165,6 +165,30 @@ pub trait QuadraticConfig: 'static + Copy + Debug + Default + Eq + Hash + Send +
     let c0 = (a.c0 + a.c1) * (a.c0 + Self::mul_by_non_residue(a.c1)) - product - Self::mul_by_non_residue(product);
     Quadratic::new(c0, product.double())
   }
+
+  /// Returns a square root of `a`, none for a non-square, in variable time.
+  /// The root comes by the norm and square roots in the base field.
+  fn sqrt_vartime(a: &Quadratic<Self>) -> Option<Quadratic<Self>>
+  where
+    Self::Base: SignedField,
+  {
+    let (a0, a1) = (a.c0, a.c1);
+    if bool::from(a1.is_zero()) {
+      if let Some(root) = a0.sqrt_vartime() {
+        return Some(Quadratic::new(root, Self::Base::ZERO));
+      }
+      let non_residue_inverse = Self::mul_by_non_residue(Self::Base::ONE).invert_vartime()?;
+      return (a0 * non_residue_inverse)
+        .sqrt_vartime()
+        .map(|root| Quadratic::new(Self::Base::ZERO, root));
+    }
+    let s = a.norm().sqrt_vartime()?;
+    [(a0 + s).halve(), (a0 - s).halve()].into_iter().find_map(|candidate| {
+      let x = candidate.sqrt_vartime()?;
+      let root = Quadratic::new(x, a1 * x.double().invert_vartime()?);
+      (root.square() == *a).then_some(root)
+    })
+  }
 }
 
 /// The element `c0 + c1 * j` of a quadratic extension, where `j^2` is the
@@ -190,7 +214,7 @@ impl<C: QuadraticConfig> Quadratic<C> {
   }
 
   /// Returns `c0^2 - c1^2 * j^2`.
-  fn norm(&self) -> C::Base {
+  pub(crate) fn norm(&self) -> C::Base {
     self.c0.square() - C::mul_by_non_residue(self.c1.square())
   }
 }
@@ -253,25 +277,8 @@ where
     self.c0.write_be_bytes(low);
   }
 
-  /// The root by the norm and square roots in the base field.
   fn sqrt_vartime(&self) -> Option<Self> {
-    let (a0, a1) = (self.c0, self.c1);
-    if bool::from(a1.is_zero()) {
-      if let Some(root) = a0.sqrt_vartime() {
-        return Some(Self::new(root, C::Base::ZERO));
-      }
-      let non_residue_inverse = Option::<C::Base>::from(C::mul_by_non_residue(C::Base::ONE).invert())?;
-      return (a0 * non_residue_inverse)
-        .sqrt_vartime()
-        .map(|root| Self::new(C::Base::ZERO, root));
-    }
-    let s = self.norm().sqrt_vartime()?;
-    [(a0 + s).halve(), (a0 - s).halve()].into_iter().find_map(|candidate| {
-      let x = candidate.sqrt_vartime()?;
-      let inverse = Option::<C::Base>::from(x.double().invert())?;
-      let root = Self::new(x, a1 * inverse);
-      (root.square() == *self).then_some(root)
-    })
+    C::sqrt_vartime(self)
   }
 
   fn is_larger_than_negative(&self) -> Choice {
@@ -405,8 +412,11 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
   /// `(p - 1) / 2`
   const HALF: Uint<L> = Self::MODULUS.shr_vartime(1);
 
+  /// `(p - 3) / 4`
+  const INVERSE_SQRT_EXPONENT: Uint<L> = Self::MODULUS.shr_vartime(2);
+
   /// `(p + 1) / 4`
-  const SQRT_EXPONENT: Uint<L> = Self::MODULUS.shr_vartime(2).wrapping_add(&Uint::ONE);
+  const SQRT_EXPONENT: Uint<L> = Self::INVERSE_SQRT_EXPONENT.wrapping_add(&Uint::ONE);
 
   /// Returns the element of a number below `p`, given as `16 * L` hex digits.
   pub(crate) const fn from_be_hex(hex: &str) -> Self {
@@ -464,11 +474,8 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
     let z = Self::monty(z);
     let (c1, c2) = (Self::g(z), z.div_by_2().neg());
     let three_z2 = z.square().mul(&Self::monty(3));
-    let c4 = c1
-      .double()
-      .double()
-      .neg()
-      .mul(&three_z2.invert().expect_copied("Z is nonzero"));
+    let inverse = three_z2.invert().expect_copied("Z is nonzero");
+    let c4 = c1.double().double().neg().mul(&inverse);
     // Criteria 1 to 3 ask that `1 / c4` is a nonzero square. As `-3` is a
     // square modulo `p`, `c1` is then a square, which meets criterion 4.
     if !matches!(c4.jacobi_symbol_vartime(), JacobiSymbol::One) {
@@ -480,12 +487,21 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
     } else {
       c3
     };
+    // `scaled` is `c3 / (9 * Z^4)` and `root`, `2 * BETA + 1`, squares to
+    // `-3`. As `c3` squares to `-3 * g(Z) * Z^2`, the root `c6` of `g(Z)` is
+    // `c3 / (Z * root)`, which is `-3 * Z^3 * root * scaled`.
+    let scaled = c3.mul(&inverse.square());
+    let root = <Self as BaseField>::BETA.0.double().add(&ConstMontyForm::ONE);
+    let c5 = scaled.mul(&Self::monty(8));
+    let c6 = scaled.mul(&root).mul(&z.square().mul(&z)).mul(&Self::monty(-3));
     Some(Svdw {
       z: Self(z),
       c1: Self(c1),
       c2: Self(c2),
       c3: Self(c3),
       c4: Self(c4),
+      c5: Self(c5),
+      c6: Self(c6),
     })
   }
 }
@@ -647,8 +663,7 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
   ///
   /// # References
   ///
-  /// - Algorithm 2, "Efficient Algorithms for Large Prime Characteristic Fields
-  ///   and Their Application to Bilinear Pairings", IACR ePrint 2022/367 <https://eprint.iacr.org/2022/367>
+  /// - Algorithm 2, "Merged sums of products using radix-r interleaved Montgomery multiplication in coarsely integrated form", "Efficient Algorithms for Large Prime Characteristic Fields and Their Application to Bilinear Pairings", IACR ePrint 2022/367 <https://eprint.iacr.org/2022/367>
   fn sum_of_products<const N: usize, const M: usize>(plus: &[(Self, Self); N], minus: &[(Self, Self); M]) -> Self {
     let mut added = [(ConstMontyForm::ZERO, ConstMontyForm::ZERO); N];
     for (form, (a, b)) in added.iter_mut().zip(plus) {
@@ -661,10 +676,29 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
     Self(monty::sum_of_products(&added, &taken))
   }
 
-  /// The power to `(p + 1) / 4`, timed by the public exponent alone.
-  fn sqrt(&self) -> CtOption<Self> {
-    let root = Self(monty::pow_vartime(&self.0, &Self::SQRT_EXPONENT));
-    CtOption::new(root, root.square().ct_eq(self))
+  type Wide = monty::Wide<L>;
+
+  const WIDE_TERMS: usize = monty::wide_terms::<Prime<P>, L>();
+
+  #[inline(always)]
+  fn wide_product<const N: usize>(a: [&Self; N], b: [&Self; N]) -> Self::Wide {
+    monty::wide_product(a.map(|element| &element.0), b.map(|element| &element.0))
+  }
+
+  #[inline(always)]
+  fn reduce(wide: Self::Wide) -> Self {
+    Self(monty::reduce(wide))
+  }
+
+  /// The power to `(p - 3) / 4`, timed by the public exponent alone.
+  fn inverse_sqrt_or_of_negative(&self) -> Self {
+    Self(monty::pow_vartime(&self.0, &Self::INVERSE_SQRT_EXPONENT))
+  }
+
+  /// The Jacobi symbol, which takes fewer steps than the power of a square
+  /// root.
+  fn is_square(&self) -> Choice {
+    !(self.0.jacobi_symbol() as i8).ct_eq(&-1)
   }
 
   fn is_odd(&self) -> Choice {
@@ -938,7 +972,9 @@ mod tests {
       let root = a.square().sqrt().unwrap();
       assert!(root == a || root == -a);
       assert!(bool::from((-a.square()).sqrt().is_none()));
+      assert!(bool::from(a.square().is_square()) && !bool::from((-a.square()).is_square()));
     }
+    assert!(bool::from(P::Fp::ZERO.is_square()));
     let a = sample_fp::<P>(1)[0];
     for base in [a.square(), -a.square()] {
       let lifted = Fp2::<P>::new(base, P::Fp::ZERO);

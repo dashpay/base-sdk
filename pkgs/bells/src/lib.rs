@@ -35,7 +35,7 @@ pub mod __private {
   pub use crate::{
     field::{Element, SignedField},
     h2c::hash_to_g1,
-    pairing::{final_exponentiation, miller_loop},
+    pairing::{final_exponentiation, miller_loop, miller_loop_prepared, G2Prepared},
     params::{BaseField, ScalarField},
     tower::{Fp24, Fp4},
   };

@@ -7,9 +7,9 @@
 //! Pairing of a BLS24 curve.
 
 use crate::curve::{Affine, CurveSpec, Projective};
-use crate::field::{Element, SignedField};
+use crate::field::{batch_invert_vartime, Element, SignedField};
 use crate::group::{G2Curve, G1, G2};
-use crate::params::{naf, Bls24Params, Twist};
+use crate::params::{naf, Bls24Params};
 use crate::prelude::*;
 use crate::tower::{Fp24, Fp4};
 
@@ -71,24 +71,15 @@ impl<P: Bls24Params> Projective<G2Curve<P>> {
   }
 }
 
-impl<P: Bls24Params> Line<P> {
-  /// The powers of `w` of the terms in `y`, in `x` and the constant. The line
-  /// of an M-type twist comes times `w^3`, which the final exponentiation
-  /// takes to one.
-  const POWERS: [usize; 3] = match P::TWIST {
-    Twist::D => [0, 1, 3],
-    Twist::M => [3, 2, 0],
-  };
-}
-
-/// Returns `f` times the line evaluated at the point of G1.
+/// Returns `f` times the line evaluated at the point of G1. The line of an
+/// M-type twist comes times `w^3`, which the final exponentiation takes to
+/// one.
 fn mul_by_line<P: Bls24Params>(f: Fp24<P>, line: &Line<P>, point: &Affine<P::Fp>) -> Fp24<P> {
-  let [for_y, for_x, constant] = Line::<P>::POWERS;
-  let mut coefficients = [Fp4::ZERO; 4];
-  coefficients[for_y] = line.for_y.mul_by_fp(point.y);
-  coefficients[for_x] = line.for_x.mul_by_fp(point.x);
-  coefficients[constant] = line.constant;
-  f.mul_by_line(coefficients)
+  f.mul_by_line(
+    line.for_y.mul_by_fp(point.y),
+    line.for_x.mul_by_fp(point.x),
+    line.constant,
+  )
 }
 
 /// A pair of the loop, with its running point.
@@ -102,10 +93,67 @@ struct Pair<P: Bls24Params> {
   running: Projective<G2Curve<P>>,
 }
 
+/// The lines the Miller loop takes over the multiples of a point of G2, for
+/// a point that enters many pairings. The point at infinity has no lines.
+///
+/// # References
+///
+/// - Section 3, "R-dependent versus S-dependent Computations", "Fixed Argument Pairings", IACR ePrint 2010/342 <https://eprint.iacr.org/2010/342>
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct G2Prepared<P: Bls24Params>(Vec<[Fp4<P>; 2]>);
+
+impl<P: Bls24Params> G2Prepared<P> {
+  /// Returns the lines of `point` in the order the loop takes them, in
+  /// variable time. One inversion scales them all.
+  pub fn new(point: &G2<P>) -> Self {
+    let Some(g2) = point.0.affine_vartime() else {
+      return Self(Vec::new());
+    };
+    let mut running = Projective::from_affine(g2.x, g2.y);
+    let mut lines = Vec::new();
+    for digit in naf(P::SEED.unsigned_abs()).iter().rev().skip(1) {
+      lines.push(running.double_with_line());
+      if *digit != 0 {
+        let y = if *digit == 1 { g2.y } else { -g2.y };
+        lines.push(running.add_with_line(&Affine { x: g2.x, y }));
+      }
+    }
+    // A line keeps its factor of the abscissa and its constant, scaled to a
+    // factor of one for the ordinate. The final exponentiation takes the scale
+    // in `Fp4` to one.
+    let mut scales: Vec<Fp4<P>> = lines.iter().map(|line| line.for_y).collect();
+    batch_invert_vartime(&mut scales);
+    Self(
+      lines
+        .iter()
+        .zip(scales)
+        .map(|(line, scale)| [line.for_x * scale, line.constant * scale])
+        .collect(),
+    )
+  }
+}
+
 /// Returns the product of the Miller functions of length `x0` of the pairs, in
 /// time that varies with the public pairs. A pair with a point at infinity
 /// counts as one.
 pub fn miller_loop<P: Bls24Params>(pairs: &[(G1<P>, G2<P>)]) -> Fp24<P> {
+  miller_loop_prepared(&[], pairs)
+}
+
+/// Returns the product of [`miller_loop`] of the `pairs` with the Miller
+/// functions of the `prepared` pairs, in variable time.
+///
+/// A prepared pair takes its lines as they are, which spares it the group law
+/// of G2. The first term of each line is in the base field, which shortens the
+/// product by it.
+///
+/// Prepared lines are scaled, so the result agrees with [`miller_loop`] over
+/// every pair once both pass [`final_exponentiation`].
+pub fn miller_loop_prepared<P: Bls24Params>(prepared: &[(G1<P>, &G2Prepared<P>)], pairs: &[(G1<P>, G2<P>)]) -> Fp24<P> {
+  let mut prepared: Vec<_> = prepared
+    .iter()
+    .filter_map(|(g1, g2)| Some((g1.0.affine_vartime()?, g2.0.iter())))
+    .collect();
   let mut pairs: Vec<Pair<P>> = pairs
     .iter()
     .filter_map(|(g1, g2)| {
@@ -123,6 +171,15 @@ pub fn miller_loop<P: Bls24Params>(pairs: &[(G1<P>, G2<P>)]) -> Fp24<P> {
   let mut f = Fp24::<P>::ONE;
   for digit in digits.iter().rev().skip(1) {
     f = f.square();
+    // A doubling takes one line of each prepared pair, and an addition one
+    // more.
+    for _ in 0..1 + usize::from(*digit != 0) {
+      for (g1, lines) in &mut prepared {
+        if let Some([for_x, constant]) = lines.next() {
+          f = f.mul_by_monic_line(g1.y, for_x.mul_by_fp(g1.x), *constant);
+        }
+      }
+    }
     for pair in &mut pairs {
       let line = pair.running.double_with_line();
       f = mul_by_line(f, &line, &pair.g1);
@@ -195,9 +252,12 @@ pub fn final_exponentiation<P: Bls24Params>(f: Fp24<P>) -> Fp24<P> {
   e * f.cyclotomic_square() * f
 }
 
-/// Whether the product of the pairings of the pairs is one.
-pub(crate) fn pairing_product_is_one<P: Bls24Params>(pairs: &[(G1<P>, G2<P>)]) -> bool {
-  final_exponentiation(miller_loop(pairs)) == Fp24::ONE
+/// Whether the product of the pairings of the pairs of both kinds is one.
+pub(crate) fn pairing_product_is_one<P: Bls24Params>(
+  prepared: &[(G1<P>, &G2Prepared<P>)],
+  pairs: &[(G1<P>, G2<P>)],
+) -> bool {
+  final_exponentiation(miller_loop_prepared(prepared, pairs)) == Fp24::ONE
 }
 
 #[cfg(all(test, feature = "p509"))]
@@ -268,10 +328,33 @@ mod tests {
 
     let pairs = [(g1 * fa, g2), (g1, g2 * fb)];
     assert_eq!(miller_loop(&pairs), miller_loop(&pairs[..1]) * miller_loop(&pairs[1..]));
-    assert!(pairing_product_is_one(&[(g1 * fa, g2 * fb), (-(g1 * fb), g2 * fa)]));
-    assert!(!pairing_product_is_one(&[(g1, g2)]));
-    assert!(pairing_product_is_one::<P>(&[]));
-    assert!(pairing_product_is_one(&[(G1::identity(), g2), (g1, G2::identity())]));
+    assert!(pairing_product_is_one(
+      &[],
+      &[(g1 * fa, g2 * fb), (-(g1 * fb), g2 * fa)]
+    ));
+    assert!(!pairing_product_is_one(&[], &[(g1, g2)]));
+    assert!(pairing_product_is_one::<P>(&[], &[]));
+    assert!(pairing_product_is_one(
+      &[],
+      &[(G1::identity(), g2), (g1, G2::identity())]
+    ));
+
+    // Prepared lines give the pairing of their point, alone and beside
+    // other pairs, and a point at infinity on either side counts as one.
+    let (point, lines) = (g1 * c, G2Prepared::new(&(g2 * d)));
+    let prepared = [(point, &lines)];
+    assert_eq!(final_exponentiation(miller_loop_prepared(&prepared, &[])), wide);
+    assert_eq!(
+      final_exponentiation(miller_loop_prepared(&prepared, &pairs)),
+      final_exponentiation(miller_loop(&pairs)) * wide
+    );
+    assert!(pairing_product_is_one(&[(-point, &lines)], &[(point, g2 * d)]));
+    assert!(!pairing_product_is_one(&prepared, &[]));
+    let infinity = G2Prepared::new(&G2::identity());
+    assert!(pairing_product_is_one(
+      &[(g1, &infinity), (G1::identity(), &lines)],
+      &[]
+    ));
   }
 
   per_curve!(bilinearity, assert_bilinearity);

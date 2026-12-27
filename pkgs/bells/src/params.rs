@@ -9,6 +9,7 @@
 use crate::curve::PointOps;
 use crate::field::SignedField;
 use crate::group::{G1Curve, G2Curve, G1, G2};
+use crate::pairing::G2Prepared;
 use crate::prelude::*;
 
 use digest::block_api::{BlockSizeUser, EagerHash};
@@ -18,6 +19,7 @@ use subtle::{Choice, CtOption};
 use zeroize::Zeroize;
 
 use core::fmt::Debug;
+use core::ops::{Add, Sub};
 
 /// The sextic twist that carries G2, over `Fp4 = Fp2[v] / (v^2 - (1 + u))`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -28,7 +30,8 @@ pub enum Twist {
   M,
 }
 
-/// The constants of the Shallue-van de Woestijne map to a curve.
+/// The constants of the Shallue-van de Woestijne map to a curve. `c1` to `c4`
+/// are those of the reference, and `c5` and `c6` serve the square roots.
 ///
 /// # References
 ///
@@ -45,6 +48,11 @@ pub struct Svdw<F> {
   pub(crate) c3: F,
   /// `-4 * g(Z) / (3 * Z^2)`
   pub(crate) c4: F,
+  /// `8 * c3 / (9 * Z^4)`, a root of `g(x3) / (g(x1) * g(x2))` over the sixth
+  /// power of `tv2 / tv1`.
+  pub(crate) c5: F,
+  /// `sqrt(g(Z))`, which exists as `c3` and a square root of `-3` do.
+  pub(crate) c6: F,
 }
 
 /// The base field of a curve, with the constants that follow from the seed,
@@ -90,8 +98,46 @@ pub trait BaseField: SignedField {
   /// of the `minus` pairs.
   fn sum_of_products<const N: usize, const M: usize>(plus: &[(Self, Self); N], minus: &[(Self, Self); M]) -> Self;
 
+  /// A signed sum of products ahead of its reduction, zero by default.
+  type Wide: Copy + Default + Add<Output = Self::Wide> + Sub<Output = Self::Wide>;
+
+  /// The squares of the modulus that bound a [`Self::Wide`] at its
+  /// reduction, above or below zero.
+  const WIDE_TERMS: usize;
+
+  /// Returns the product of the sum of `a` with the sum of `b`, four elements
+  /// at most each.
+  fn wide_product<const N: usize>(a: [&Self; N], b: [&Self; N]) -> Self::Wide;
+
+  /// Returns the element of `wide`.
+  fn reduce(wide: Self::Wide) -> Self;
+
   /// Returns a square root in constant time, none for a non-square.
-  fn sqrt(&self) -> CtOption<Self>;
+  fn sqrt(&self) -> CtOption<Self> {
+    let root = self.sqrt_or_of_negative();
+    CtOption::new(root, root.square().ct_eq(self))
+  }
+
+  /// Returns a square root of the element, or of its negative for a
+  /// non-square, in constant time.
+  fn sqrt_or_of_negative(&self) -> Self {
+    self.inverse_sqrt_or_of_negative() * *self
+  }
+
+  /// Returns a square root of the inverse of the element, or of the inverse
+  /// of its negative for a non-square, in constant time. Zero gives zero.
+  ///
+  /// Times the element, the root is a square root of the element or of its
+  /// negative. For a non-square, that product is the negative of the inverse
+  /// of the root.
+  fn inverse_sqrt_or_of_negative(&self) -> Self;
+
+  /// `is_square`, in constant time. Zero is a square.
+  ///
+  /// # References
+  ///
+  /// - Section 4, "Utility Functions", RFC 9380 <https://datatracker.ietf.org/doc/rfc9380>
+  fn is_square(&self) -> Choice;
 
   /// `sgn0`, whether the number is odd.
   ///
@@ -177,8 +223,8 @@ pub trait CurveOps<P: Bls24Params = Self>: PointOps<G1Curve<P>> + PointOps<G2Cur
   /// `hash_to_curve` into G1.
   fn hash_to_g1(message: &[u8], dst: &[u8]) -> G1<P>;
 
-  /// Whether the product of the pairings of the pairs is one.
-  fn pairing_product_is_one(pairs: &[(G1<P>, G2<P>)]) -> bool;
+  /// Whether the product of the pairings of the pairs of both kinds is one.
+  fn pairing_product_is_one(prepared: &[(G1<P>, &G2Prepared<P>)], pairs: &[(G1<P>, G2<P>)]) -> bool;
 }
 
 /// Returns the non-adjacent form of `value`, least significant digit first.

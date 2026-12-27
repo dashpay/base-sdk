@@ -106,8 +106,11 @@ macro_rules! impl_curve_ops {
         $crate::h2c::hash_to_g1(message, dst)
       }
 
-      fn pairing_product_is_one(pairs: &[($crate::group::G1<Self>, $crate::group::G2<Self>)]) -> bool {
-        $crate::pairing::pairing_product_is_one(pairs)
+      fn pairing_product_is_one(
+        prepared: &[($crate::group::G1<Self>, &$crate::pairing::G2Prepared<Self>)],
+        pairs: &[($crate::group::G1<Self>, $crate::group::G2<Self>)],
+      ) -> bool {
+        $crate::pairing::pairing_product_is_one(prepared, pairs)
       }
     }
   };

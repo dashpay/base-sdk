@@ -13,10 +13,12 @@ use crate::bls12::blst_ffi;
 use crate::bls12::chia_h2c;
 use crate::bls12::curve_consts::HALF_P;
 use crate::bls12::group::{G1Affine, G2Affine, Point, G1, G2};
-use crate::bls12::scalar::FR_BITS;
+use crate::bls12::scalar::{Fr, FR_BITS};
 use crate::prelude::*;
 use crate::sealed::Sealed;
 
+use bells::util::threshold::{self, ThresholdError};
+use bells::util::MultiScalarMul;
 use blst::{min_pk, BLST_ERROR};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
@@ -66,6 +68,17 @@ impl BlsScheme for BlsScChia {
   /// Wipe the scalar limbs.
   fn zeroize_sk(sk: &mut Self::InnerSk) {
     sk.b.zeroize();
+  }
+
+  /// Takes one product for each point. Decoding admits points outside the
+  /// prime-order subgroup, where a sum of products gives a different point.
+  fn interpolate<G: MultiScalarMul<Scalar = Fr>>(ids: &[Fr], points: &[G]) -> Result<G, ThresholdError> {
+    threshold::interpolate(ids, points)
+  }
+
+  /// Takes Horner's method, for the reason given at `interpolate`.
+  fn eval_poly<G: MultiScalarMul<Scalar = Fr>>(coeffs: &[G], x: &Fr) -> G {
+    threshold::eval_poly(coeffs, x)
   }
 
   /// Decode a G1 point from the legacy 48-byte format.
@@ -354,10 +367,18 @@ impl BlsScheme for BlsScChia {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::tests::bls12::{ser_pairs, SerType, MSG_8BADFOOD, MSG_DEADBEEF, RSEED};
+  use crate::bls::BlsShareId;
+  use crate::tests::bls::sequential_ids;
+  use crate::tests::bls12::{
+    ser_pairs, SerType, G1_OFF_SUBGROUP_CHIA, G2_OFF_SUBGROUP_CHIA, MSG_8BADFOOD, MSG_DEADBEEF, RSEED,
+  };
 
+  use bells::util::threshold::interpolate_scalar;
   use dash_dev::{arr_from_hex, Corpus};
+  use dash_types::Numeric;
+  use ff::Field;
   use hex_conservative::DisplayHex;
+  use rstest::rstest;
   use serde::Deserialize;
 
   #[derive(Deserialize)]
@@ -451,5 +472,68 @@ mod tests {
       Err(BlsError::InvalidSecretKey)
     );
     assert_eq!(BlsScChia::negate_sk(&zero), Err(BlsError::InvalidSecretKey));
+  }
+
+  /// `n` points outside the prime-order subgroup, each `odd` plus a multiple
+  /// of the generator.
+  fn off_subgroup<G: group::Group<Scalar = Fr>>(odd: G, n: usize) -> Vec<G> {
+    (1..=n as u64)
+      .map(|i| odd + G::generator() * Fr::from_u64(i * i))
+      .collect()
+  }
+
+  /// The points summed after a product of each with its Lagrange coefficient,
+  /// which is the value at zero of the polynomial that is one at its id alone.
+  fn sum_of_products<G: group::Group<Scalar = Fr>>(ids: &[Fr], points: &[G]) -> G {
+    let mut unit = vec![Fr::ZERO; ids.len()];
+    let mut sum = G::identity();
+    for (i, point) in points.iter().enumerate() {
+      unit[i] = Fr::ONE;
+      sum += *point * interpolate_scalar(ids, &unit).unwrap();
+      unit[i] = Fr::ZERO;
+    }
+    sum
+  }
+
+  /// The value at `x` of the polynomial of `coeffs`, by Horner's method.
+  fn horner<G: group::Group<Scalar = Fr>>(coeffs: &[G], x: Fr) -> G {
+    coeffs.iter().rev().fold(G::identity(), |acc, coeff| acc * x + coeff)
+  }
+
+  /// Chia reads points outside the prime-order subgroup, where the product by
+  /// a scalar depends on how it is taken. Shares keep one product for each
+  /// point, so that every size gives the bytes of those products.
+  #[rstest]
+  fn shares_off_the_subgroup_keep_their_products(#[values(2, 3, 10, 31, 32, 40)] n: usize) {
+    let odd_pk = BlsScChia::pk_from_bytes(&G1_OFF_SUBGROUP_CHIA).unwrap();
+    let odd_sig = BlsScChia::sig_from_bytes(&G2_OFF_SUBGROUP_CHIA).unwrap();
+    let g1 = off_subgroup(BlsScChia::pk_to_g1(&odd_pk).unwrap(), n);
+    let g2 = off_subgroup(BlsScChia::sig_to_g2(&odd_sig).unwrap(), n);
+    let pks: Vec<G1Affine> = g1.iter().map(|p| BlsScChia::g1_to_pk(*p).unwrap()).collect();
+    let sigs: Vec<G2Affine> = g2.iter().map(|p| BlsScChia::g2_to_sig(*p).unwrap()).collect();
+    let (pks, sigs): (Vec<_>, Vec<_>) = (pks.iter().collect(), sigs.iter().collect());
+
+    let ids = sequential_ids(n);
+    let reduced: Vec<Fr> = (1..=n as u64).map(Fr::from_u64).collect();
+    let ids: Vec<&BlsShareId> = ids.iter().collect();
+    assert_eq!(
+      BlsScChia::recover_pk_shares(&ids, &pks),
+      BlsScChia::g1_to_pk(sum_of_products(&reduced, &g1))
+    );
+    assert_eq!(
+      BlsScChia::recover_sig_shares(&ids, &sigs),
+      BlsScChia::g2_to_sig(sum_of_products(&reduced, &g2))
+    );
+
+    let id = BlsShareId::from_lendian([0x11; 32]);
+    let x = Fr::from_bendian_reduce(id.as_bytes()).unwrap();
+    assert_eq!(
+      BlsScChia::derive_pk_share(&pks, &id),
+      BlsScChia::g1_to_pk(horner(&g1, x))
+    );
+    assert_eq!(
+      BlsScChia::derive_sig_share(&sigs, &id),
+      BlsScChia::g2_to_sig(horner(&g2, x))
+    );
   }
 }

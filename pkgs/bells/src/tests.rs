@@ -219,7 +219,7 @@ fn assert_curve_constants<P: Bls24Params>() {
     P::Fr::from(u64::from(d.scalar_generator)),
     P::Fr::MULTIPLICATIVE_GENERATOR
   );
-  let Svdw { z, c1, c2, c3, c4 } = P::Fp::SVDW;
+  let Svdw { z, c1, c2, c3, c4, .. } = P::Fp::SVDW;
   assert_eq!(
     (signed(d.svdw_z), d.svdw_c.each_ref().map(fp::<P>)),
     (z, [c1, c2, c3, c4])

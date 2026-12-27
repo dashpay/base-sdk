@@ -196,6 +196,29 @@ fn assert_sums_of_products<P: Bls24Params>(values: &[Int; OPERANDS], p: &NonZero
   // Past the eight products that one interleaved sum holds.
   assert_sum_of_products::<P, 24, 0>(values, p);
   assert_sum_of_products::<P, 9, 15>(values, p);
+  assert_wide_products::<P>(values, p);
+}
+
+/// Asserts a sum of products of the base field of `P` that reduces once
+/// agrees with the integers modulo its prime. The sum is the product of two
+/// sums, plus one product and less five, within nine squares of the prime.
+fn assert_wide_products<P: Bls24Params>(values: &[Int; OPERANDS], p: &NonZero<Int>) {
+  let element = values.each_ref().map(base::<P>);
+  let product = |index: usize| values[index].mul_mod(&values[index + 1], p);
+  let wide = |index: usize| P::Fp::wide_product([&element[index]], [&element[index + 1]]);
+  let mut expected = values[0]
+    .add_mod(&values[1], p)
+    .mul_mod(&values[2].add_mod(&values[3], p), p)
+    .add_mod(&product(4), p);
+  let mut sum = P::Fp::wide_product([&element[0], &element[1]], [&element[2], &element[3]]) + wide(4);
+  for index in [6, 8, 10, 12, 14] {
+    (expected, sum) = (expected.sub_mod(&product(index), p), sum - wide(index));
+    assert_eq!(
+      base_integer::<P>(&P::Fp::reduce(sum)),
+      expected,
+      "products reduced once"
+    );
+  }
 }
 
 /// Asserts the sum of `N` products of the base field of `P` less `Q` more is

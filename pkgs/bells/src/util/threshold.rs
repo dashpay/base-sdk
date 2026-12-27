@@ -65,33 +65,26 @@ fn check_shares<F: PrimeField>(ids: &[F], count: usize) -> Result<(), ThresholdE
 }
 
 /// Returns the Lagrange coefficients at zero for ids that pass [`check_ids`].
-///
-/// The coefficient of `ids[i]` is the product of `ids[j] / (ids[j] - ids[i])`
-/// over every other `j`.
 fn lagrange_at_zero<F: Field>(ids: &[F]) -> Vec<F> {
-  let (nums, mut dens): (Vec<F>, Vec<F>) = ids
+  // The coefficient of `ids[i]` is the product of every id over `ids[i]` times
+  // the product of `ids[j] - ids[i]` for every other `j`. One inversion gives
+  // the inverses of all denominators.
+  let mut denominators: Vec<F> = ids
     .iter()
     .enumerate()
     .map(|(i, id_i)| {
-      let mut num = F::ONE;
-      let mut den = F::ONE;
-      for (j, id_j) in ids.iter().enumerate() {
-        if i == j {
-          continue;
-        }
-        num *= id_j;
-        den *= *id_j - id_i;
-      }
-      (num, den)
+      let others = ids.iter().enumerate().filter(|(j, _)| i != *j);
+      others.fold(*id_i, |product, (_, id_j)| product * (*id_j - id_i))
     })
-    .unzip();
-  // One inversion serves every denominator. A zero denominator stays zero.
-  let mut scratch = vec![F::ONE; ids.len()];
-  BatchInverter::invert_with_external_scratch(&mut dens, &mut scratch);
-  nums.into_iter().zip(dens).map(|(num, den)| num * den).collect()
+    .collect();
+  let mut scratch = denominators.clone();
+  BatchInverter::invert_with_external_scratch(&mut denominators, &mut scratch);
+  let numerator: F = ids.iter().product();
+  denominators.into_iter().map(|inverse| numerator * inverse).collect()
 }
 
-/// Returns the value at zero of the polynomial through `points` at `ids`.
+/// Returns the value at zero of the polynomial through `points` at `ids`, by
+/// one product for each point.
 ///
 /// # Errors
 ///
@@ -104,6 +97,19 @@ pub fn interpolate<G: Group>(ids: &[G::Scalar], points: &[G]) -> Result<G, Thres
     .zip(points)
     .fold(G::identity(), |sum, (coeff, point)| sum + *point * coeff);
   Ok(sum)
+}
+
+/// Returns the value at zero of the polynomial through `points` at `ids`, by
+/// one sum of products in variable time.
+///
+/// Every point must lie in the prime-order subgroup.
+///
+/// # Errors
+///
+/// Returns the errors of [`interpolate`].
+pub fn interpolate_vartime<G: MultiScalarMul>(ids: &[G::Scalar], points: &[G]) -> Result<G, ThresholdError> {
+  check_shares(ids, points.len())?;
+  Ok(G::msm_vartime(points, &lagrange_at_zero(ids)))
 }
 
 /// Returns the value at zero of the polynomial through `scalars` at `ids`.
@@ -134,6 +140,21 @@ pub fn eval_poly<G: Group>(coeffs: &[G], x: &G::Scalar) -> G {
     return G::identity();
   };
   lower.iter().rev().fold(*highest, |acc, coeff| acc * x + coeff)
+}
+
+/// Returns `coeffs[0] + coeffs[1] * x + coeffs[2] * x^2 + ...` by one sum of
+/// products in variable time, the identity for no coefficients.
+///
+/// Every point must lie in the prime-order subgroup.
+pub fn eval_poly_vartime<G: MultiScalarMul>(coeffs: &[G], x: &G::Scalar) -> G {
+  if let [constant] = coeffs {
+    return *constant;
+  }
+  let mut powers = vec![G::Scalar::ONE; coeffs.len()];
+  for i in 1..powers.len() {
+    powers[i] = powers[i - 1] * x;
+  }
+  G::msm_vartime(coeffs, &powers)
 }
 
 /// Returns `coeffs[0] + coeffs[1] * x + coeffs[2] * x^2 + ...` by Horner's
@@ -184,14 +205,20 @@ mod tests {
     let points: Vec<RistrettoPoint> = coeffs.iter().map(|c| g * c).collect();
     let ys: Vec<RistrettoPoint> = ids.iter().map(|x| eval_poly(&points, x)).collect();
     assert_eq!(interpolate(&ids, &ys), Ok(points[0]));
+    assert_eq!(interpolate_vartime(&ids, &ys), Ok(points[0]));
+    for (x, y) in ids.iter().zip(&ys) {
+      assert_eq!(eval_poly_vartime(&points, x), *y);
+    }
   }
 
   #[test]
   fn interpolate_rejects_bad_shares() {
     let g = RistrettoPoint::generator();
     let ids = scalars(&[1, 2, 2]);
-    assert_eq!(interpolate(&ids[..2], &[g]), Err(ThresholdError::CountMismatch));
-    assert_eq!(interpolate(&ids, &[g; 3]), Err(ThresholdError::DuplicateShareId));
+    for interpolate in [interpolate, interpolate_vartime] {
+      assert_eq!(interpolate(&ids[..2], &[g]), Err(ThresholdError::CountMismatch));
+      assert_eq!(interpolate(&ids, &[g; 3]), Err(ThresholdError::DuplicateShareId));
+    }
     assert_eq!(
       interpolate_scalar(&ids[..2], &[Scalar::ONE]),
       Err(ThresholdError::CountMismatch)
@@ -204,10 +231,9 @@ mod tests {
 
   #[test]
   fn eval_poly_of_nothing() {
-    assert_eq!(
-      eval_poly::<RistrettoPoint>(&[], &Scalar::ONE),
-      RistrettoPoint::identity()
-    );
+    for eval_poly in [eval_poly::<RistrettoPoint>, eval_poly_vartime] {
+      assert_eq!(eval_poly(&[], &Scalar::ONE), RistrettoPoint::identity());
+    }
     assert_eq!(eval_poly_scalar(&[], &Scalar::ONE), Scalar::ZERO);
   }
 }

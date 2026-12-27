@@ -92,7 +92,7 @@ class Choice:
 
 
 # Table 4 of ePrint 2011/465 lists the seed, with weight 4. Table 5 of ePrint
-# 2024/1223 estimates the level at 193 bits. BLS24_509_PARAMS of
+# 2024/1223 lists an estimate of 193 bits. BLS24_509_PARAMS of
 # kamel78/efficient-rust-pairings bc646242 holds the generators of the seed.
 CHOICE = Choice(bits=509, seed="-2^51 - 2^28 + 2^11 - 2^0", level=192)
 
@@ -494,7 +494,7 @@ class Derived:
   def endomorphisms(self) -> None:
     """Derive `BETA` and the constants of the Frobenius maps."""
     x0, p = self.x0, self.p
-    # Equation 1 of ePrint 2011/465 gives `4 p = t^2 + 3 f^2`, so `t / f` is
+    # Section 2 of ePrint 2011/465 gives `4 p - t^2 = 3 f^2`, so `t / f` is
     # a square root of -3 and `(t / f - 1) / 2` a cube root of one.
     t, f = x0 + 1, (x0 - 1) * (2 * x0**4 - 1) // 3
     require(4 * p == t * t + 3 * f * f, "4 p = t^2 + 3 f^2")

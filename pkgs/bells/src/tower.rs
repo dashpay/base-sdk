@@ -6,9 +6,9 @@
 
 //! Extension fields of a BLS24 curve.
 
-use crate::field::{batch_invert_vartime, Element, Quadratic, QuadraticConfig};
+use crate::field::{batch_invert_vartime, Element, Quadratic, QuadraticConfig, SignedField};
 use crate::macros::impl_coefficient_ops;
-use crate::params::{BaseField, Bls24Params};
+use crate::params::{BaseField, Bls24Params, Twist};
 use crate::prelude::*;
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
@@ -39,33 +39,105 @@ impl<P: Bls24Params> QuadraticConfig for Fp2Config<P> {
   fn square(a: Fp2<P>) -> Fp2<P> {
     Fp2::new((a.c0 + a.c1) * (a.c0 - a.c1), (a.c0 * a.c1).double())
   }
+
+  /// The root by two powers in the base field.
+  fn sqrt_vartime(a: &Fp2<P>) -> Option<Fp2<P>> {
+    // `half` is `(c0 + s) / 2` for the root `s` of the norm. Its product with
+    // `(c0 - s) / 2` is `-c1^2 / 4`, so one of the two is a square.
+    let half = if bool::from(a.c1.is_zero()) {
+      a.c0
+    } else {
+      (a.c0 + a.norm().sqrt_vartime()?).halve()
+    };
+    let inverse = half.inverse_sqrt_or_of_negative();
+    let (x, y) = (inverse * half, (a.c1 * inverse).halve());
+    // The inverse is `1 / x` for a square `half` and `-1 / x` else. The root
+    // is `x + (c1 / (2 x)) u` for a square `half` and `c1 / (2 x) + x u` else.
+    let root = if x.square() == half {
+      Fp2::new(x, y)
+    } else {
+      Fp2::new(-y, x)
+    };
+    (root.square() == *a).then_some(root)
+  }
 }
 
 /// The quadratic extension of the base field.
 pub type Fp2<P> = Quadratic<Fp2Config<P>>;
 
+/// A coefficient over the base field ahead of its reduction.
+type Wide<P> = <<P as Bls24Params>::Fp as BaseField>::Wide;
+
 impl<P: Bls24Params> Fp2<P> {
-  /// Returns the sum of the products of the `N` pairs, for `M = 2 * N`. Each
-  /// coefficient is one sum of products of the base field.
-  fn sum_of_products<const N: usize, const M: usize>(pairs: &[(Self, Self); N]) -> Self {
-    const { assert!(M == 2 * N, "a product in Fp2 is two of the base field") };
-    let mut plus = [(P::Fp::ZERO, P::Fp::ZERO); N];
-    let mut minus = plus;
-    let mut imaginary = [(P::Fp::ZERO, P::Fp::ZERO); M];
-    for (i, (a, b)) in pairs.iter().enumerate() {
-      (plus[i], minus[i]) = ((a.c0, b.c0), (a.c1, b.c1));
-      (imaginary[2 * i], imaginary[2 * i + 1]) = ((a.c0, b.c1), (a.c1, b.c0));
+  /// Returns the sum of the products of the `pairs` ahead of its reduction,
+  /// each by the method of Karatsuba. A factor is the sum of its `N` elements,
+  /// for `M = 2 * N`.
+  #[inline(always)]
+  fn wide_sum_of_products<const K: usize, const N: usize, const M: usize>(
+    pairs: [([&Self; N], [&Self; N]); K],
+  ) -> [Wide<P>; 2] {
+    const { assert!(M == 2 * N, "the cross product sums both coefficients") };
+    let [mut low, mut high, mut cross] = [Wide::<P>::default(); 3];
+    for (a, b) in pairs {
+      low = low + P::Fp::wide_product(a.map(|element| &element.c0), b.map(|element| &element.c0));
+      high = high + P::Fp::wide_product(a.map(|element| &element.c1), b.map(|element| &element.c1));
+      cross = cross + P::Fp::wide_product::<M>(Self::coefficients(a), Self::coefficients(b));
     }
-    Self::new(
-      P::Fp::sum_of_products(&plus, &minus),
-      P::Fp::sum_of_products(&imaginary, &[]),
-    )
+    [low - high, cross - (low + high)]
+  }
+
+  /// Returns the `M = 2 * N` coefficients of the `elements`, those of `c0`
+  /// first.
+  #[inline(always)]
+  fn coefficients<const N: usize, const M: usize>(elements: [&Self; N]) -> [&P::Fp; M] {
+    core::array::from_fn(|index| {
+      if index < N {
+        &elements[index].c0
+      } else {
+        &elements[index - N].c1
+      }
+    })
   }
 }
 
 /// `Fp4 = Fp2[v] / (v^2 - (1 + u))` over `Fp2` of `P`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Fp4Config<P>(PhantomData<P>);
+
+impl<P: Bls24Params> Fp4Config<P> {
+  /// Returns the sum of the products of the `pairs`, two at most, reduced
+  /// once for each coefficient. Of the 16 products of the base field that one
+  /// takes term by term, the method of Karatsuba keeps nine.
+  ///
+  /// For elements below the modulus `p`, a product in `Fp2` has a real part
+  /// within `p^2` of zero and an imaginary part from zero to `2 p^2`. Each
+  /// coefficient of a product here sums at most three such parts, which lie
+  /// within `5 p^2` of zero, and within `10 p^2` for two products.
+  ///
+  /// # References
+  ///
+  /// - Theorem 1, "Faster Explicit Formulas for Computing Pairings over Ordinary Curves", IACR ePrint 2010/526 <https://eprint.iacr.org/2010/526>
+  fn karatsuba<const K: usize>(pairs: [(&Fp4<P>, &Fp4<P>); K]) -> Fp4<P> {
+    const {
+      assert!(
+        5 * K <= P::Fp::WIDE_TERMS,
+        "the sum keeps to the bound of its reduction"
+      )
+    };
+    let low = Fp2::wide_sum_of_products::<K, 1, 2>(pairs.map(|(a, b)| ([&a.c0], [&b.c0])));
+    let high = Fp2::wide_sum_of_products::<K, 1, 2>(pairs.map(|(a, b)| ([&a.c1], [&b.c1])));
+    let cross = Fp2::wide_sum_of_products::<K, 2, 4>(pairs.map(|(a, b)| ([&a.c0, &a.c1], [&b.c0, &b.c1])));
+    let sum = [low[0] + high[0], low[1] + high[1]];
+    // `(1 + u) * high` is `high` and `high[0] * u - high[1]`.
+    Self::reduce([sum[0] - high[1], sum[1] + high[0], cross[0] - sum[0], cross[1] - sum[1]])
+  }
+
+  /// Returns the element of the coefficients `wide`.
+  #[inline(always)]
+  fn reduce(wide: [Wide<P>; 4]) -> Fp4<P> {
+    Fp4::from_coefficients(wide.map(P::Fp::reduce))
+  }
+}
 
 impl<P: Bls24Params> QuadraticConfig for Fp4Config<P> {
   type Base = Fp2<P>;
@@ -76,29 +148,26 @@ impl<P: Bls24Params> QuadraticConfig for Fp4Config<P> {
   }
 
   fn mul(a: Fp4<P>, b: Fp4<P>) -> Fp4<P> {
-    Fp4::new(
-      Fp2::sum_of_products::<2, 4>(&[(a.c0, b.c0), (Self::mul_by_non_residue(a.c1), b.c1)]),
-      Fp2::sum_of_products::<2, 4>(&[(a.c0, b.c1), (a.c1, b.c0)]),
-    )
+    Self::karatsuba([(&a, &b)])
   }
 
   fn sum_of_two_products(a: Fp4<P>, b: Fp4<P>, c: Fp4<P>, d: Fp4<P>) -> Fp4<P> {
-    Fp4::new(
-      Fp2::sum_of_products::<4, 8>(&[
-        (a.c0, b.c0),
-        (Self::mul_by_non_residue(a.c1), b.c1),
-        (c.c0, d.c0),
-        (Self::mul_by_non_residue(c.c1), d.c1),
-      ]),
-      Fp2::sum_of_products::<4, 8>(&[(a.c0, b.c1), (a.c1, b.c0), (c.c0, d.c1), (c.c1, d.c0)]),
-    )
+    Self::karatsuba([(&a, &b), (&c, &d)])
   }
 
   fn square(a: Fp4<P>) -> Fp4<P> {
-    Fp4::new(
-      Fp2::sum_of_products::<2, 4>(&[(a.c0, a.c0), (Self::mul_by_non_residue(a.c1), a.c1)]),
-      (a.c0 * a.c1).double(),
-    )
+    // `(c0 + c1) * (c0 + (1 + u) * c1)` holds `(2 + u) * c0 * c1` beside the
+    // even part of the square.
+    let shifted = Self::mul_by_non_residue(a.c1);
+    let product = Fp2::wide_sum_of_products::<1, 1, 2>([([&a.c0], [&a.c1])]);
+    let cross = Fp2::wide_sum_of_products::<1, 2, 4>([([&a.c0, &a.c1], [&a.c0, &shifted])]);
+    let double = [product[0] + product[0], product[1] + product[1]];
+    Self::reduce([
+      cross[0] - double[0] + product[1],
+      cross[1] - double[1] - product[0],
+      double[0],
+      double[1],
+    ])
   }
 }
 
@@ -114,6 +183,11 @@ impl<P: Bls24Params> Fp4<P> {
   /// Returns the product with an element of the base field.
   pub(crate) fn mul_by_fp(&self, factor: P::Fp) -> Self {
     Self::new(self.c0.mul_by_base(factor), self.c1.mul_by_base(factor))
+  }
+
+  /// Returns the sum with an element of the base field.
+  pub(crate) fn add_fp(&self, term: P::Fp) -> Self {
+    Self::new(Fp2::new(self.c0.c0 + term, self.c0.c1), self.c1)
   }
 
   /// Returns the product with `v`.
@@ -171,14 +245,14 @@ impl<P: Bls24Params> Fp12<P> {
     Self::new(self.c2.mul_by_v(), self.c0, self.c1)
   }
 
-  /// Returns the product with `b0 + b1 * s`.
+  /// Returns the product with `b0 + b1 * s`, each coefficient a sum of two
+  /// products.
   pub(crate) fn mul_by_01(&self, b0: Fp4<P>, b1: Fp4<P>) -> Self {
-    let v0 = self.c0 * b0;
-    let v1 = self.c1 * b1;
-    let c0 = v0 + ((self.c1 + self.c2) * b1 - v1).mul_by_v();
-    let c1 = (self.c0 + self.c1) * (b0 + b1) - v0 - v1;
-    let c2 = (self.c0 + self.c2) * b0 - v0 + v1;
-    Self::new(c0, c1, c2)
+    Self::new(
+      Fp4::sum_of_two_products(self.c0, b0, self.c2.mul_by_v(), b1),
+      Fp4::sum_of_two_products(self.c0, b1, self.c1, b0),
+      Fp4::sum_of_two_products(self.c1, b1, self.c2, b0),
+    )
   }
 
   /// Returns the norm to `Fp4` and the coefficients of the norm over the
@@ -189,6 +263,20 @@ impl<P: Bls24Params> Fp12<P> {
     let t2 = self.c1.square() - self.c0 * self.c2;
     let norm = self.c0 * t0 + (self.c2 * t1 + self.c1 * t2).mul_by_v();
     (norm, [t0, t1, t2])
+  }
+
+  /// Returns the product with an element of `Fp4`.
+  pub(crate) fn mul_by_fp4(&self, factor: Fp4<P>) -> Self {
+    Self::new(self.c0 * factor, self.c1 * factor, self.c2 * factor)
+  }
+
+  /// Returns the product with an element of the base field.
+  pub(crate) fn mul_by_fp(&self, factor: P::Fp) -> Self {
+    Self::new(
+      self.c0.mul_by_fp(factor),
+      self.c1.mul_by_fp(factor),
+      self.c2.mul_by_fp(factor),
+    )
   }
 }
 
@@ -273,8 +361,7 @@ impl<P: Bls24Params> Fp24<P> {
   ///
   /// # References
   ///
-  /// - Section 3.2, "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree
-  ///   Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
+  /// - Section 3.2, "Fq6 as a cubic over a quadratic extension", "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
   pub fn cyclotomic_square(&self) -> Self {
     let a = self.coefficients();
     let (t0, t1) = fp8_square(a[0], a[3]);
@@ -322,8 +409,7 @@ impl<P: Bls24Params> Fp24<P> {
   ///
   /// # References
   ///
-  /// - Section 3.2, "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree
-  ///   Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
+  /// - Section 3.2, "Fq6 as a cubic over a quadratic extension", "Faster Squaring in the Cyclotomic Subgroup of Sixth Degree Extensions", IACR ePrint 2009/565 <https://eprint.iacr.org/2009/565>
   pub(crate) fn decompress(compressed: &[[Fp4<P>; 4]]) -> Vec<Self> {
     let mut inverses: Vec<Fp4<P>> = compressed
       .iter()
@@ -345,12 +431,51 @@ impl<P: Bls24Params> Fp24<P> {
       .collect()
   }
 
-  /// Returns the product with `c0 + c1 * w + c2 * w^2 + c3 * w^3`.
-  pub(crate) fn mul_by_line(&self, [c0, c1, c2, c3]: [Fp4<P>; 4]) -> Self {
-    let low = self.c0.mul_by_01(c0, c2);
-    let high = self.c1.mul_by_01(c1, c3);
-    let cross = (self.c0 + self.c1).mul_by_01(c0 + c1, c2 + c3) - low - high;
-    Self::new(low + high.mul_by_s(), cross)
+  /// Returns the product with the line of a point of the twist `P::TWIST`,
+  /// `for_y + for_x w + constant w^3` of a D-type twist and
+  /// `constant + for_x w^2 + for_y w^3` of an M-type.
+  pub(crate) fn mul_by_line(&self, for_y: Fp4<P>, for_x: Fp4<P>, constant: Fp4<P>) -> Self {
+    self.mul_by_terms(P::TWIST, |half| half.mul_by_fp4(for_y), for_y + for_x, for_x, constant)
+  }
+
+  /// Returns the product with a line of [`Self::mul_by_line`] whose first term
+  /// `for_y` is an element of the base field.
+  pub(crate) fn mul_by_monic_line(&self, for_y: P::Fp, for_x: Fp4<P>, constant: Fp4<P>) -> Self {
+    self.mul_by_terms(
+      P::TWIST,
+      |half| half.mul_by_fp(for_y),
+      for_x.add_fp(for_y),
+      for_x,
+      constant,
+    )
+  }
+
+  /// Returns the product with a line of [`Self::mul_by_line`] on `twist`.
+  /// `by_y` takes an element of `Fp12` to its product with the term `for_y`,
+  /// and `for_xy` is the sum of `for_x` with that term.
+  #[cfg_attr(not(debug_assertions), inline(always))]
+  fn mul_by_terms(
+    &self,
+    twist: Twist,
+    by_y: impl Fn(&Fp12<P>) -> Fp12<P>,
+    for_xy: Fp4<P>,
+    for_x: Fp4<P>,
+    constant: Fp4<P>,
+  ) -> Self {
+    let sum = self.c0 + self.c1;
+    let (low, high, cross) = match twist {
+      Twist::D => (
+        by_y(&self.c0),
+        self.c1.mul_by_01(for_x, constant),
+        sum.mul_by_01(for_xy, constant),
+      ),
+      Twist::M => (
+        self.c0.mul_by_01(constant, for_x),
+        by_y(&self.c1).mul_by_s(),
+        sum.mul_by_01(constant, for_xy),
+      ),
+    };
+    Self::new(low + high.mul_by_s(), cross - low - high)
   }
 }
 
@@ -435,8 +560,23 @@ mod tests {
     let fp24 = sample_fp24::<P>(4);
     for pair in fp24.chunks(2) {
       let (f, g) = (pair[0], pair[1]);
-      let line = Fp24::from_coefficients([a, b, c, g.c0.c0, zero, zero]);
-      assert_eq!(f.mul_by_line([a, b, c, g.c0.c0]), f * line);
+      // A curve takes one twist, so both are tested by name.
+      let by_y = |half: &Fp12<P>| half.mul_by_fp4(a);
+      let lines = [
+        (Twist::D, [a, b, zero, c, zero, zero]),
+        (Twist::M, [c, zero, b, a, zero, zero]),
+      ];
+      for (twist, line) in lines {
+        let product = f * Fp24::from_coefficients(line);
+        assert_eq!(f.mul_by_terms(twist, by_y, a + b, b, c), product);
+        if twist == P::TWIST {
+          assert_eq!(f.mul_by_line(a, b, c), product);
+        }
+      }
+      let k = c.c1.c0;
+      let lifted = Fp4::new(Fp2::new(k, P::Fp::ZERO), Fp2::ZERO);
+      assert_eq!(f.mul_by_monic_line(k, b, c), f.mul_by_line(lifted, b, c));
+      assert_eq!(f.c0.mul_by_fp4(a), f.c0 * Fp12::new(a, zero, zero));
       assert_eq!(Fp4::sum_of_two_products(a, b, c, g.c0.c0), a * b + c * g.c0.c0);
       assert_eq!(f.c0.mul_by_01(a, b), f.c0 * Fp12::new(a, b, zero));
       assert_eq!(f.c0.mul_by_s(), f.c0 * Fp12::new(zero, Fp4::ONE, zero));
@@ -472,4 +612,50 @@ mod tests {
   }
 
   per_curve!(shortcuts_agree_with_products, assert_shortcuts_agree_with_products);
+
+  /// The products of `Fp4` agree with products of the base field taken term
+  /// by term, for coefficients whose Montgomery form is zero or `p - 1`. The
+  /// sums ahead of a reduction are linear in each form, so they peak there.
+  fn assert_products_at_the_bounds<P: Bls24Params>() {
+    let radix_bits = 8 * size_of::<P::Fp>();
+    let radix = (0..radix_bits).fold(P::Fp::ONE, |power, _| power.double());
+    let most = -radix.invert().unwrap();
+    let corner = |bits: usize| {
+      let coefficient = |i: usize| if bits >> i & 1 == 1 { most } else { P::Fp::ZERO };
+      Fp4::<P>::from_coefficients(core::array::from_fn(coefficient))
+    };
+    let by_terms = |a: Fp4<P>, b: Fp4<P>| {
+      let fp2 = |a: Fp2<P>, b: Fp2<P>| Fp2::<P>::new(a.c0 * b.c0 - a.c1 * b.c1, a.c0 * b.c1 + a.c1 * b.c0);
+      let high = fp2(a.c1, b.c1);
+      let shifted = Fp2::new(high.c0 - high.c1, high.c0 + high.c1);
+      Fp4::new(fp2(a.c0, b.c0) + shifted, fp2(a.c0, b.c1) + fp2(a.c1, b.c0))
+    };
+    for bits in 0..256 {
+      let (a, b) = (corner(bits % 16), corner(bits / 16));
+      let product = by_terms(a, b);
+      assert_eq!(a * b, product);
+      assert_eq!(Fp4::sum_of_two_products(a, b, a, b), product.double());
+      assert_eq!(Fp4::sum_of_two_products(a, b, b, a), product.double());
+    }
+    for bits in 0..16 {
+      let a = corner(bits);
+      assert_eq!(a.square(), by_terms(a, a));
+    }
+
+    let square = most * most;
+    let (mut above, mut below) = (
+      <P::Fp as BaseField>::Wide::default(),
+      <P::Fp as BaseField>::Wide::default(),
+    );
+    let mut sum = P::Fp::ZERO;
+    for _ in 0..P::Fp::WIDE_TERMS {
+      above = above + P::Fp::wide_product([&most], [&most]);
+      below = below - P::Fp::wide_product([&most], [&most]);
+      sum = sum + square;
+      assert_eq!(P::Fp::reduce(above), sum);
+      assert_eq!(P::Fp::reduce(below), -sum);
+    }
+  }
+
+  per_curve!(products_at_the_bounds, assert_products_at_the_bounds);
 }

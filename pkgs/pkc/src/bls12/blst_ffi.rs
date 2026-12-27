@@ -16,7 +16,7 @@ use dash_types::type_cvrt;
 use zeroize::{Zeroize, Zeroizing};
 
 use core::ops::{Add, Mul, Neg, Sub};
-use core::ptr::null_mut;
+use core::ptr::{null, null_mut};
 
 /// Serialize a scalar to its 32-byte big-endian encoding.
 pub(crate) fn bendian_from_scalar(scalar: &blst_scalar) -> [u8; 32] {
@@ -111,24 +111,73 @@ fn pack_scalars(scalars: &[Fr]) -> (Vec<u8>, usize) {
   )
 }
 
+/// Terms from which a sum of products is worth the thread pool of blst.
+///
+/// The pool takes a shorter sum as products in constant time, which are more
+/// work in total than one sum on the calling thread.
+const POOLED_TERMS: usize = 32;
+
+/// Defines a sum of products on the calling thread, over one point or more.
+macro_rules! impl_sum {
+  ($name:ident, $point:ident, $affines:ident, $mult:ident, $scratch_size:ident) => {
+    fn $name(affines: &$affines, packed: &[u8], bits: usize) -> $point {
+      let points = affines.as_slice();
+      let mut out = $point::default();
+      unsafe {
+        let mut scratch: Vec<limb_t> = vec![0; $scratch_size(points.len()).div_ceil(size_of::<limb_t>())];
+        $mult(
+          &mut out,
+          [points.as_ptr(), null()].as_ptr(),
+          points.len(),
+          [packed.as_ptr(), null()].as_ptr(),
+          bits,
+          scratch.as_mut_ptr(),
+        );
+      }
+      out
+    }
+  };
+}
+
+impl_sum!(
+  sum_p1,
+  blst_p1,
+  p1_affines,
+  blst_p1s_mult_pippenger,
+  blst_p1s_mult_pippenger_scratch_sizeof
+);
+impl_sum!(
+  sum_p2,
+  blst_p2,
+  p2_affines,
+  blst_p2s_mult_pippenger,
+  blst_p2s_mult_pippenger_scratch_sizeof
+);
+
 impl MultiScalarMul for G1 {
   fn msm_vartime(points: &[Self], scalars: &[Fr]) -> Self {
-    let points: Vec<blst_p1> = points.iter().zip(scalars).map(|(point, _)| point.0).collect();
+    let points: Vec<blst_p1> = points.iter().take(scalars.len()).map(|point| point.0).collect();
     if points.is_empty() {
       return Self::default();
     }
     let (packed, bits) = pack_scalars(&scalars[..points.len()]);
+    if points.len() < POOLED_TERMS {
+      return Self(sum_p1(&p1_affines::from(&points), &packed, bits));
+    }
     Self(p1_affines::from(&points).mult(&packed, bits))
   }
 }
 
 impl MultiScalarMul for G2 {
   fn msm_vartime(points: &[Self], scalars: &[Fr]) -> Self {
-    let points: Vec<blst_p2> = points.iter().zip(scalars).map(|(point, _)| point.0).collect();
+    let points: Vec<blst_p2> = points.iter().take(scalars.len()).map(|point| point.0).collect();
     if points.is_empty() {
       return Self::default();
     }
     let (packed, bits) = pack_scalars(&scalars[..points.len()]);
+    if points.len() < POOLED_TERMS {
+      return Self(sum_p2(&p2_affines::from(&points), &packed, bits));
+    }
     Self(p2_affines::from(&points).mult(&packed, bits))
   }
 }

@@ -10,5 +10,5 @@ mod batch;
 mod keys;
 mod sig;
 
-pub use keys::{PublicKey, SecretKey};
+pub use keys::{PublicKey, SecretKey, Verifier};
 pub use sig::Signature;

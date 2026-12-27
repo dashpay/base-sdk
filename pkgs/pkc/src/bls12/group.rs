@@ -162,16 +162,17 @@ mod tests {
   }
 
   /// The sum of products agrees with the products summed one by one, for
-  /// short and full scalars, a repeated point and the point at infinity.
+  /// short and full scalars, a repeated point and the point at infinity. The
+  /// lengths lie on both sides of the one that takes the thread pool.
   fn assert_msm<G: MultiScalarMul<Scalar = Fr>>() {
     let mut rng = SeededRng(2);
-    let mut points: Vec<G> = (0..9).map(|_| G::random(&mut rng)).collect();
+    let mut points: Vec<G> = (0..33).map(|_| G::random(&mut rng)).collect();
     points[3] = points[2];
     points[5] = G::identity();
-    let short: Vec<Fr> = (0..9).map(|i| Fr::from_u64(i * 300)).collect();
-    let full: Vec<Fr> = (0..9).map(|_| Fr::random(&mut rng)).collect();
-    for scalars in [short, full, vec![Fr::ZERO; 9]] {
-      for len in [0, 1, 2, 9] {
+    let short: Vec<Fr> = (0..33).map(|i| Fr::from_u64(i * 300)).collect();
+    let full: Vec<Fr> = (0..33).map(|_| Fr::random(&mut rng)).collect();
+    for scalars in [short, full, vec![Fr::ZERO; 33]] {
+      for len in [0, 1, 2, 9, 31, 32, 33] {
         let sum = points
           .iter()
           .zip(&scalars[..len])

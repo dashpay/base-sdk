@@ -89,7 +89,7 @@ maps, of the subgroup checks and of the map to the curve are computed from the d
 
 | Property | Value | Notes |
 | --- | --- | --- |
-| Seed | `x0 = -2^51 - 2^28 + 2^11 - 1` | Table 4 of [CLN][cln]. Table 5 of [AFG][afg] estimates 193 bits |
+| Seed | `x0 = -2^51 - 2^28 + 2^11 - 1` | Table 4 of [CLN][cln]. Table 5 of [AFG][afg] lists an estimate of 193 bits |
 | E | `y^2 = x^3 + 1` | Table 1 of [CLN][cln], for seeds `7 mod 72` |
 | G2 | D-type twist `y^2 = x^3 + 1 / v` | Table 1 of [CLN][cln], `B24_P509_B0` to `B24_P509_B3` of [RELIC `97db921b`][relic] |
 | Generators | G1 `[h](3, y)` <br> G2 `[h2](2, y)` | The larger `y` of each, by `sign_GF_p`. `BLS24_509_PARAMS` of [kamel78 `bc646242`][kamel] holds these points |

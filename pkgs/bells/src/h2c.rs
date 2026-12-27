@@ -89,8 +89,17 @@ pub(crate) fn hash_to_field<P: Bls24Params>(message: &[u8], dst: &[u8]) -> [P::F
 /// # References
 ///
 /// - Appendix F.1, "Shallue-van de Woestijne Method", RFC 9380 <https://datatracker.ietf.org/doc/rfc9380>
+/// - Section 2.1, "The Shallue-van de Woestijne map", "An explicit, generic parameterization for the Shallue-van de Woestijne map" <https://github.com/cfrg/draft-irtf-cfrg-hash-to-curve/blob/664b1359/doc/svdw_params.pdf>
 pub(crate) fn map_to_curve<P: Bls24Params>(u: P::Fp) -> Projective<G1Curve<P>> {
-  let Svdw { z, c1, c2, c3, c4 } = P::Fp::SVDW;
+  let Svdw {
+    z,
+    c1,
+    c2,
+    c3,
+    c4,
+    c5,
+    c6,
+  } = P::Fp::SVDW;
   let g = |x: P::Fp| x.square() * x + P::Fp::B;
 
   let tv1 = u.square() * c1;
@@ -98,14 +107,34 @@ pub(crate) fn map_to_curve<P: Bls24Params>(u: P::Fp) -> Projective<G1Curve<P>> {
   let tv1 = P::Fp::ONE - tv1;
   let tv3 = (tv1 * tv2).invert().unwrap_or(P::Fp::ZERO);
   let tv4 = u * tv1 * tv3 * c3;
-  let x1 = c2 - tv4;
-  let e1 = g(x1).sqrt().is_some();
-  let x2 = c2 + tv4;
-  let e2 = g(x2).sqrt().is_some() & !e1;
-  let x3 = (tv2.square() * tv3).square() * c4 + z;
-  let x = P::Fp::conditional_select(&x3, &x1, e1);
-  let x = P::Fp::conditional_select(&x, &x2, e2);
-  let y = g(x).sqrt().unwrap_or(P::Fp::ZERO);
+  let (x1, x2) = (c2 - tv4, c2 + tv4);
+  let (gx1, gx2) = (g(x1), g(x2));
+  // `tv2 / tv1`, zero where `inv0` saw zero. There `x3` is `Z`.
+  let ratio = tv2.square() * tv3;
+  let x3 = ratio.square() * c4 + z;
+  // Returns the first for `e1`, the second for `e2` and else the third.
+  let pick = |third: P::Fp, first: P::Fp, second: P::Fp, e1, e2| {
+    P::Fp::conditional_select(&P::Fp::conditional_select(&third, &first, e1), &second, e2)
+  };
+  // On words of 64 bits, two powers decide the squares `g(x1)` and `g(x2)`
+  // and give their roots. Each power is a root of its base or of its negative.
+  let (x, y) = if cfg!(target_pointer_width = "64") {
+    let (y1, y2) = (gx1.sqrt_or_of_negative(), gx2.sqrt_or_of_negative());
+    let e1 = y1.square().ct_eq(&gx1);
+    let e2 = y2.square().ct_eq(&gx2) & !e1;
+    // Where both are roots of negatives, their product is a root of the
+    // product of `g(x1)` and `g(x2)`, and `g(x3)` is that product times the
+    // square of `c5 * ratio^3`.
+    let y3 = P::Fp::conditional_select(&(y1 * y2 * ratio.square() * ratio * c5), &c6, tv3.is_zero());
+    (pick(x3, x1, x2, e1, e2), pick(y3, y1, y2, e1, e2))
+  } else {
+    // On shorter words a power takes longer than two Jacobi symbols, so the
+    // symbols decide the squares and one power gives the root.
+    let e1 = gx1.is_square();
+    let e2 = gx2.is_square() & !e1;
+    let x = pick(x3, x1, x2, e1, e2);
+    (x, g(x).sqrt().unwrap_or(P::Fp::ZERO))
+  };
   let y = P::Fp::conditional_select(&-y, &y, u.is_odd().ct_eq(&y.is_odd()));
   Projective::from_affine(x, y)
 }
@@ -164,9 +193,10 @@ mod tests {
   }
 
   /// The map lands on the curve with the parity of `u`, the inputs where
-  /// `inv0` sees zero included.
+  /// `inv0` sees zero included. Such an input may take the root of `g(Z)`.
   fn assert_svdw<P: Bls24Params>() {
     let c1 = P::Fp::SVDW.c1;
+    assert_eq!(P::Fp::SVDW.c6.square(), c1);
     let exceptional = [c1, -c1]
       .into_iter()
       .filter_map(|c| Option::from(c.invert().and_then(|inverse| inverse.sqrt())));
