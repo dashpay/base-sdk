@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    name: Test
+    name: Windows
     runs-on: windows-latest
     permissions:
       contents: read

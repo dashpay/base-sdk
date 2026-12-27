@@ -26,7 +26,8 @@ let
       python = pkgs.python311;
     };
 
-  rsComponents = (lib.importTOML (root + "/rust-toolchain.toml")).toolchain.components;
+  rsToolchain = (lib.importTOML (root + "/rust-toolchain.toml")).toolchain;
+  rsComponents = rsToolchain.components;
 
   hostTriple = pkgs.stdenv.hostPlatform.rust.rustcTarget;
   sameOs = t: lib.hasInfix (if pkgs.stdenv.hostPlatform.isDarwin then "apple-darwin" else "linux") t;
@@ -46,6 +47,21 @@ let
       depsTargetTargetPropagated = [ ];
     });
 
+  # On Linux, rust-overlay points every library at what it needs in the store.
+  # NetBSD's carry no mark of their system, so they pass for the host's and the
+  # build stops. This leaves the standard library as Rust released it.
+  isNetbsd = lib.hasSuffix "netbsd";
+  releasedStd =
+    target:
+    pkgs.rust-bin.stable.${rsToolchain.channel}._components.${target}.rust-std.overrideAttrs (_: {
+      dontFixup = true;
+    });
+  withStds =
+    targets: toolchain:
+    toolchain.overrideAttrs (old: {
+      paths = old.paths ++ map (t: "${releasedStd t}") targets;
+    });
+
   rustWith =
     targets:
     import ../mods/rust.nix {
@@ -55,10 +71,12 @@ let
       # formats while the stable toolchain builds.
       rustfmt = pkgs.rust-bin.nightly."2026-02-24".rustfmt;
       toolchains = {
-        stable = bare (
-          (pkgs.rust-bin.fromRustupToolchainFile (root + "/rust-toolchain.toml")).override {
-            inherit targets;
-          }
+        stable = withStds (lib.filter isNetbsd targets) (
+          bare (
+            (pkgs.rust-bin.fromRustupToolchainFile (root + "/rust-toolchain.toml")).override {
+              targets = lib.filter (t: !isNetbsd t) targets;
+            }
+          )
         );
         # Must match `workspace.package.rust-version` in root Cargo.toml.
         msrv = bare (pkgs.rust-bin.stable."1.89.0".minimal.override { extensions = rsComponents; });

@@ -23,6 +23,12 @@ single_version_override(
         # 0.76.2 declares no platform for big-endian POWER, which a crate with
         # dependencies per target selects on.
         "//bazel/patches:rules_rust-powerpc64-triple.patch",
+        # 0.76.2 knows FreeBSD on x86_64 alone. This one follows the patch for
+        # POWER, as both edit one list.
+        "//bazel/patches:rules_rust-bsd-triples.patch",
+        # 0.76.2 stops on a FreeBSD host, whatever Cargo and `cargo-bazel` the
+        # environment names.
+        "//bazel/patches:rules_rust-bsd-host.patch",
     ],
 )
 
@@ -74,6 +80,7 @@ crate.from_cargo(
     skip_cargo_lockfile_overwrite = True,
     supported_platform_triples = [
         "aarch64-apple-darwin",
+        "aarch64-unknown-freebsd",
         "aarch64-unknown-linux-gnu",
         "armv7-unknown-linux-gnueabihf",
         "powerpc64-unknown-linux-gnu",
@@ -83,7 +90,9 @@ crate.from_cargo(
         # constraints, so this arm serves `x86_64-pc-windows-gnu` while no
         # dependency picks crates by `target_env`; the graph lint holds it.
         "x86_64-pc-windows-msvc",
+        "x86_64-unknown-freebsd",
         "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-netbsd",
     ],
 )
 

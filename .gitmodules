@@ -29,7 +29,7 @@
 	update = none
 [submodule "third_party/snark-2-chains"]
 	path = third_party/snark-2-chains
-	url = https://gitlab.inria.fr/zk-curves/snark-2-chains.git
+	url = https://github.com/kittywhiskers/snark-2-chains
 	shallow = true
 	update = none
 [submodule "third_party/sphlib"]

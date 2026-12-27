@@ -38,11 +38,16 @@ tool_path = rule(
 # code, out of those rustc reports with `--print=native-static-libs`. A glibc
 # compiler driver picks libgcc and libc itself, as `-static-libgcc` asks it to.
 _SYSTEM_LIBS = {
+    "@platforms//os:freebsd": "-lpthread -lm",
     "@platforms//os:linux": "-lpthread -lm -ldl",
     "@platforms//os:macos": "-lSystem -lc -lm",
+    "@platforms//os:netbsd": "-lpthread -lm -lgcc_s",
     "@platforms//os:windows": "-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lsynchronization",
     "//bazel:linux_musl": "-lunwind -lc",
 }
+
+# Systems whose shared libraries carry a soname, and take their names from Linux.
+_ELF_SYSTEMS = ["freebsd", "linux", "netbsd"]
 
 # `windres` writes the resource for current supported platform, x86-64.
 _WINDRES_TARGET = "pe-x86-64"
@@ -157,9 +162,9 @@ def target_library_ffi(name, library_name, version_from, copyright, product, cra
         # Both libraries share a crate name and a directory, where rustc puts
         # the object files it names after the crate's metadata.
         rustc_flags = RUSTC_LINTS + ["-Cmetadata=shared"] + select({
-            "@platforms//os:linux": [
-                "-Clink-arg=-Wl,-soname," + names["@platforms//os:linux"].soname,
-            ],
+            "@platforms//os:" + system: ["-Clink-arg=-Wl,-soname," + names["@platforms//os:linux"].soname]
+            for system in _ELF_SYSTEMS
+        } | {
             "@platforms//os:macos": [
                 "-Clink-arg=-Wl,-install_name,@rpath/" + names["@platforms//os:macos"].soname,
                 "-Clink-arg=-Wl,-compatibility_version," + ".".join((abi(version).split(".") + ["0", "0"])[:3]),

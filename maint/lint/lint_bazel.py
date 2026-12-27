@@ -134,9 +134,11 @@ _TARGET_ARCH_RE = re.compile(r'^cfg\(target_arch = "(\w+)"\)$')
 _PLATFORM_OS = {
   "apple-darwin": "macos_{}",
   "pc-windows-gnu": "windows_{}",
+  "unknown-freebsd": "freebsd_{}",
   "unknown-linux-gnu": "linux_{}_glibc",
   "unknown-linux-gnueabihf": "linux_{}_glibc",
   "unknown-linux-musl": "linux_{}_musl",
+  "unknown-netbsd": "netbsd_{}",
 }
 _PLATFORM_ARCH = {
   "aarch64": "arm64",

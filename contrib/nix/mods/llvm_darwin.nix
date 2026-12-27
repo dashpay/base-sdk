@@ -83,8 +83,13 @@ in
   env = {
     MACOS_SDK_VERSION = sysrootXcode.sdkVersion;
     MACOSX_DEPLOYMENT_TARGET = sysrootXcode.minVersion;
-    SDKROOT = sysrootXcode.sysroot;
   };
+
+  # The setup hook of nixpkgs' SDK exports this name on a macOS host, so the
+  # shell's hook sets it afterwards. That SDK has no libc++ to link.
+  shellHook = ''
+    export SDKROOT=${sysrootXcode.sysroot}
+  '';
 
   resourcePaths = [ compilerRt ];
 }

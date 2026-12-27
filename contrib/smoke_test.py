@@ -53,6 +53,15 @@ PROBES = Path(__file__).resolve().parent / "probes"
 # Rust needs nothing beyond its own standard library to greet.
 HELLO_RS = 'fn main() { println!("Hello, world!"); }\n'
 
+# Loaders each system names in its programs. Most ELF headers do not say which
+# system a program is for.
+ELF_LOADERS = {
+  "ld-elf.so.1": "FreeBSD",
+  "ld-linux-aarch64.so.1": "Linux",
+  "ld-linux-x86-64.so.2": "Linux",
+  "ld.elf_so": "NetBSD",
+}
+
 # LIEF reads no WebAssembly, which is told apart by its magic and version.
 WASM_PREAMBLE = b"\0asm\x01\0\0\0"
 
@@ -68,8 +77,11 @@ BAZEL_TIMEOUT = 1800
 TARGETS = [
   ("aarch64-apple-darwin", "Mach-O", "arm64"),
   ("x86_64-apple-darwin", "Mach-O", "x86_64"),
-  ("aarch64-unknown-linux-gnu", "ELF", "arm64"),
-  ("x86_64-unknown-linux-gnu", "ELF", "x86_64"),
+  ("aarch64-unknown-linux-gnu", "Linux ELF", "arm64"),
+  ("x86_64-unknown-linux-gnu", "Linux ELF", "x86_64"),
+  ("aarch64-unknown-freebsd", "FreeBSD ELF", "arm64"),
+  ("x86_64-unknown-freebsd", "FreeBSD ELF", "x86_64"),
+  ("x86_64-unknown-netbsd", "NetBSD ELF", "x86_64"),
   ("x86_64-pc-windows-gnu", "PE", "x86_64"),
   ("wasm32-unknown-unknown", "wasm", "wasm32"),
 ]
@@ -78,10 +90,13 @@ TARGETS = [
 # their binaries. Each probe is held to them, since a cross build that quietly
 # produced the host's binary would still exit 0. Mach-O versions are Bazel's.
 PLATFORMS = [
-  ("linux_arm64_glibc", "ELF", "arm64", ""),
-  ("linux_x86_64_glibc", "ELF", "x86_64", ""),
+  ("freebsd_arm64", "FreeBSD ELF", "arm64", ""),
+  ("freebsd_x86_64", "FreeBSD ELF", "x86_64", ""),
+  ("linux_arm64_glibc", "Linux ELF", "arm64", ""),
+  ("linux_x86_64_glibc", "Linux ELF", "x86_64", ""),
   ("macos_arm64", "Mach-O", "arm64", ""),
   ("macos_x86_64", "Mach-O", "x86_64", ""),
+  ("netbsd_x86_64", "NetBSD ELF", "x86_64", ""),
   ("windows_x86_64", "PE", "x86_64", ".exe"),
 ]
 
@@ -120,6 +135,9 @@ class Kind:
     if binary is None:
       return None
     fmt = binary.format.name.replace("MACHO", "Mach-O")
+    if isinstance(binary, lief.ELF.Binary):
+      loader = Path(binary.interpreter).name if binary.has_interpreter else ""
+      fmt = f"{ELF_LOADERS.get(loader, 'unknown')} {fmt}"
     arch = binary.abstract.header.architecture.name.lower()
     minos = sdk = None
     if isinstance(binary, lief.MachO.Binary) and binary.has_build_version:
@@ -311,7 +329,8 @@ def host_kind() -> Kind:
   """Return what a binary built for the host is."""
   machine = platform.machine().lower()
   machine = {"aarch64": "arm64", "amd64": "x86_64"}.get(machine, machine)
-  fmt = "Mach-O" if platform.system() == "Darwin" else "ELF"
+  system = platform.system()
+  fmt = "Mach-O" if system == "Darwin" else f"{system} ELF"
   return Kind(fmt, machine)
 
 
