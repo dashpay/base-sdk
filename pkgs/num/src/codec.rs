@@ -17,9 +17,8 @@ macro_rules! hash_impl {
       type Hash = $crate::Hash256;
 
       fn hash(&self) -> Self::Hash {
-        use $crate::__deps::dash_types::codec::BaseCodec;
         let mut buf = $crate::__private::alloc::vec::Vec::new();
-        self.encode(&mut buf);
+        $crate::__deps::dash_types::codec::BaseCodec::encode(self, &mut buf);
         <$crate::Hash256 as $crate::__deps::dash_types::Numeric>::from_lendian(
           $crate::__private::bitcoin_hashes::sha256d::Hash::hash(&buf).to_byte_array(),
         )
@@ -98,8 +97,11 @@ macro_rules! codec_type {
 #[cfg(test)]
 mod tests {
   use crate::prelude::*;
+  use crate::Hash256;
 
   use dash_types::codec::{BaseCodec, DecodeError};
+  use dash_types::type_id::TypeId;
+  use dash_types::{Hashable, Numeric};
   use rstest::rstest;
 
   #[derive(Debug, PartialEq)]
@@ -124,5 +126,31 @@ mod tests {
       value.encode(&mut buf);
       assert_eq!(buf, wire);
     }
+  }
+
+  #[derive(TypeId)]
+  struct Shadowed {
+    tag: u8,
+  }
+
+  codec_type!(Shadowed, dash_types::MAX_SER_SIZE, { tag });
+
+  impl Shadowed {
+    #[expect(clippy::same_name_method, reason = "shadows the trait method on purpose")]
+    fn encode(&self, buf: &mut Vec<u8>) {
+      buf.push(!self.tag);
+    }
+  }
+
+  /// `hash_impl!` hashes the wire encoding of a type that has an `encode`
+  /// method of its own.
+  #[rstest]
+  fn hash_covers_wire_encoding() {
+    let value = Shadowed { tag: 7 };
+    let mut shadow = Vec::new();
+    value.encode(&mut shadow);
+    assert_eq!(shadow, [!7]);
+    let expected = bitcoin_hashes::sha256d::Hash::hash(&[7]).to_byte_array();
+    assert_eq!(value.hash(), Hash256::from_lendian(expected));
   }
 }
