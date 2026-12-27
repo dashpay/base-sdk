@@ -9,7 +9,7 @@
 use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
-use dash_llmq::QrCommitment;
+use dash_llmq::{QrCommitment, QrHash};
 use dash_num::hash_impl;
 use dash_params::LlmqType;
 use dash_pkc::bls::{BlsPkBytes, BlsSigBytes};
@@ -33,7 +33,7 @@ pub struct DeletedQuorum {
   /// Quorum hash.
   #[cfg_attr(feature = "serde", serde(rename = "hash"))]
   #[getset(get_copy = "pub")]
-  quorum_hash: BlockHash,
+  quorum_hash: QrHash,
 }
 }
 
