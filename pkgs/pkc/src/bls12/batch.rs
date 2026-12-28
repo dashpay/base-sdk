@@ -13,7 +13,7 @@ use super::scalar::Fr;
 use super::secret_ops::Bls12SecretKey;
 use super::sig_basic::Bls12Signature;
 use crate::bls::scheme_ops::BlsScheme;
-use crate::bls::{admit_share, impl_batch, verify_admitted, BlsError, BlsScIetf, BlsShareId, SharePoints};
+use crate::bls::{admit_share, verify_admitted, BlsError, BlsScIetf, BlsShareId, SharePoints};
 use crate::prelude::*;
 
 use bells::util::batch::{self, PairingScheme};
@@ -113,12 +113,6 @@ impl Bls12PublicKey<BlsScIetf> {
     verify_admitted(&x, points, rng)
   }
 }
-
-impl_batch!(
-  Bls12PublicKey<BlsScIetf>,
-  Bls12SecretKey<BlsScIetf>,
-  Bls12Signature<BlsScIetf>
-);
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "test code")]
