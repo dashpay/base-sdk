@@ -25,6 +25,15 @@ pub(crate) const PLAIN: LlmqParams = LlmqParams {
   recovery_members: 3,
 };
 
+/// Twelve members, seven of which make a commitment and six a signature.
+pub(crate) const SESSION: LlmqParams = LlmqParams {
+  size: 12,
+  min_size: 7,
+  threshold: 6,
+  dkg_bad_votes_threshold: 7,
+  ..PLAIN
+};
+
 /// Four members, all of which make a commitment and three a signature, in two
 /// quorums that rotate.
 pub(crate) const ROTATED: LlmqParams = LlmqParams {

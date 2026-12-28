@@ -48,6 +48,19 @@ impl DkgPhase {
       _ => Self::Idle,
     })
   }
+
+  /// The phase that follows.
+  #[cfg(feature = "bls")]
+  pub(crate) fn next(self) -> Self {
+    match self {
+      Self::Initialize => Self::Contribute,
+      Self::Contribute => Self::Complain,
+      Self::Complain => Self::Justify,
+      Self::Justify => Self::Commit,
+      Self::Commit => Self::Finalize,
+      Self::Finalize | Self::Idle => Self::Idle,
+    }
+  }
 }
 
 #[cfg(test)]
