@@ -24,7 +24,7 @@ mod sign;
 mod tests;
 
 pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
-pub use commitment::{QrCommitment, QrHash, QrVvecHash};
+pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHash};
 pub use curve::QrEncoding;
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
