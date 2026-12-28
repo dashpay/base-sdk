@@ -11,7 +11,7 @@
 use dash_types::type_id::mix;
 use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::{visit_item_enum, visit_item_impl, visit_item_macro, visit_item_struct, Visit};
-use syn::{parse_file, Attribute, Generics, Ident, ItemEnum, ItemImpl, ItemMacro, ItemStruct};
+use syn::{parse2, parse_file, Attribute, Generics, Ident, ItemEnum, ItemImpl, ItemMacro, ItemStruct};
 use syn::{Type, TypeParam, TypeParamBound, WherePredicate};
 use xxhash_rust::xxh32::xxh32;
 
@@ -242,6 +242,10 @@ fn scan_file(path: &Path, scan: &mut ScanResult) {
     }
 
     fn visit_item_macro(&mut self, node: &'ast ItemMacro) {
+      if let Ok(item) = parse2::<ItemStruct>(node.mac.tokens.clone()) {
+        self.visit_item_struct(&item);
+        return;
+      }
       if let Some(ident) = &node.ident {
         if tokens_contain_ident(&node.mac.tokens, "TypeId") {
           self.scan.type_id_macros.insert(ident.to_string());
@@ -346,7 +350,15 @@ fn derive_group_contains(tokens: &TokenStream, target: &str) -> bool {
 }
 
 /// Returns `(macro_name, last_UpperCamelCase_ident)` from an invocation.
+///
+/// An invocation that leads with `for[..]` names a generic type, which its
+/// derive site records.
 fn extract_macro_invocation(node: &ItemMacro) -> Option<(String, String)> {
+  if let Some(TokenTree::Ident(id)) = node.mac.tokens.clone().into_iter().next() {
+    if id == "for" {
+      return None;
+    }
+  }
   let macro_name = node.mac.path.segments.last()?.ident.to_string();
 
   let mut last = None;
