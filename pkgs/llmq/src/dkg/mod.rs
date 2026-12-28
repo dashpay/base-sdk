@@ -9,15 +9,23 @@
 mod commitment;
 mod complaint;
 mod contribution;
+#[cfg(feature = "bls")]
+mod error;
 mod justification;
 #[cfg(feature = "bls")]
 mod message;
 mod phase;
+#[cfg(feature = "bls")]
+mod transcript;
 
 pub use commitment::DkgCommitment;
 pub use complaint::DkgComplaint;
 pub use contribution::DkgContribution;
+#[cfg(feature = "bls")]
+pub use error::DkgError;
 pub use justification::{DkgJustification, DkgReveal};
 #[cfg(feature = "bls")]
 pub use message::DkgMessage;
 pub use phase::DkgPhase;
+#[cfg(feature = "bls")]
+pub use transcript::{DkgRecord, DkgTranscript};
