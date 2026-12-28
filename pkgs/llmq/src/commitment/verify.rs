@@ -11,7 +11,9 @@ use crate::bitset::DynBitset;
 use crate::curve::{QrCurve, QrEncoding};
 use crate::member::QrMember;
 use crate::prelude::*;
+use crate::sign::llmq_sig_hash;
 
+use dash_num::Hash256;
 use dash_params::LlmqParams;
 use dash_pkc::bls::{BlsError, BlsKey};
 
@@ -104,6 +106,21 @@ impl<C: QrCurve> QrCommitment<C> {
     }
   }
 
+  /// Verifies `sig`, the signature this quorum recovered for request `id`
+  /// over the message hash `msg_hash`.
+  ///
+  /// Quorums of either encoding sign with [`QrCurve::Key`].
+  ///
+  /// # Errors
+  ///
+  /// Returns `InvalidPublicKey` or `InvalidSignature` for bytes that do not
+  /// decode, and `VerifyFailed` for a signature that does not match.
+  pub fn verify_recovered(&self, id: &Hash256, msg_hash: &Hash256, sig: &C::SigBytes) -> Result<(), BlsError> {
+    let digest = llmq_sig_hash(self.llmq_type, &self.quorum_hash, id, msg_hash);
+    let key = C::decode_key(self.encoding(), &self.quorum_public_key)?;
+    key.verify(digest.as_bytes(), &C::Key::decode_sig(sig)?)
+  }
+
   fn verify_sigs(&self, params: &LlmqParams, keys: &[C::Key]) -> Result<(), QrCommitmentInvalid> {
     self.check_points()?;
     let digest = self.digest();
@@ -136,7 +153,6 @@ mod tests {
   use crate::commitment::QrVvecHash;
   use crate::tests::ROTATED;
 
-  use dash_num::Hash256;
   use dash_pkc::bls::{Bls12, BlsScChia, BlsScIetf, BlsScheme};
   use dash_pkc::bls12::{Bls12PkBytes, Bls12SecretKey, Bls12SigBytes, Bls12Signature};
   #[cfg(feature = "bls24")]
@@ -395,5 +411,27 @@ mod tests {
       edit(&mut held, own_key, own_sig);
       assert!(!held.is_null());
     }
+  }
+
+  /// A quorum formed under either encoding signs with the current one, over the
+  /// request and the message.
+  #[rstest]
+  #[case::legacy(2, Bls12PkBytes::from(&Bls12SecretKey::<BlsScChia>::from_bytes(&[3; 32]).unwrap().public_key()))]
+  #[case::current(4, Bls12PkBytes::from(&Bls12SecretKey::<BlsScIetf>::from_bytes(&[3; 32]).unwrap().public_key()))]
+  fn recovered_signatures_verify(#[case] version: u16, #[case] quorum_public_key: Bls12PkBytes) {
+    let quorum = QrCommitment {
+      version,
+      quorum_public_key,
+      ..rotated()
+    };
+    let (id, msg_hash) = (Hash256::from_lendian([7; 32]), Hash256::from_lendian([8; 32]));
+    let digest = llmq_sig_hash(TYPE, &quorum.quorum_hash, &id, &msg_hash);
+    let secret = Bls12SecretKey::<BlsScIetf>::from_bytes(&[3; 32]).unwrap();
+    let sig = Bls12SigBytes::from(&secret.sign_digest(digest.as_bytes()));
+    assert_eq!(quorum.verify_recovered(&id, &msg_hash, &sig), Ok(()));
+    assert_eq!(
+      quorum.verify_recovered(&msg_hash, &id, &sig),
+      Err(BlsError::VerifyFailed)
+    );
   }
 }
