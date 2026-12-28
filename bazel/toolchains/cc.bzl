@@ -73,6 +73,14 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
         args = ["-std=c++20"],
     )
 
+    # libc++ before LLVM 20 holds back `std::jthread` and `std::stop_token`
+    # without it.
+    cc_args(
+        name = "experimental_library",
+        actions = [_ACTIONS + "cpp_compile_actions"],
+        args = ["-fexperimental-library"],
+    )
+
     # Flags of a target or the command line follow these arguments and win.
     # The arguments of a feature would follow and override both.
     for mode in ["dbg", "opt"]:
@@ -112,7 +120,10 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
             ":cxx_standard",
             ":debug",
             ":optimize",
-        ] + ([":static_runtime"] if TRIPLES[triple][1] == "windows" else []),
+        ] + {
+            "freebsd": [":experimental_library"],
+            "windows": [":static_runtime"],
+        }.get(TRIPLES[triple][1], []),
         artifact_name_patterns = patterns,
         enabled_features = [_LEGACY],
         known_features = [
