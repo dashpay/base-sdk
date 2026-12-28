@@ -23,7 +23,12 @@ pub mod hex {
   /// # Errors
   ///
   /// Returns a serialization error when the serializer rejects the value.
-  pub fn serialize<S: ::serde::Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+  pub fn serialize<S, T>(data: &T, serializer: S) -> Result<S::Ok, S::Error>
+  where
+    S: ::serde::Serializer,
+    T: AsRef<[u8]> + ?Sized,
+  {
+    let data = data.as_ref();
     serialize_as(data, &data.as_hex(), serializer)
   }
 
