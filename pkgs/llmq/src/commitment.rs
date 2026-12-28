@@ -6,6 +6,9 @@
 
 //! Commitment that a session ends with.
 
+#[cfg(feature = "bls")]
+mod verify;
+
 use crate::bitset::DynBitset;
 use crate::curve::QrEncoding;
 use crate::prelude::*;
@@ -171,9 +174,15 @@ pub enum QrCommitmentInvalid {
   /// The verification vector hash is null.
   #[error("null verification vector hash")]
   NullVvecHash,
+  /// A bit is set for a place that member selection left empty.
+  #[error("bit set for an absent member")]
+  AbsentMember,
   /// The quorum public key does not decode.
   #[error("quorum public key: {0}")]
   BadPublicKey(BlsError),
+  /// The key of a signer does not decode.
+  #[error("member key: {0}")]
+  BadMemberKey(BlsError),
   /// The aggregated member signature does not verify.
   #[error("members signature: {0}")]
   BadMembersSig(BlsError),

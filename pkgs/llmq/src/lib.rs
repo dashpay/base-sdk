@@ -25,6 +25,8 @@ mod tests;
 
 pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
 pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHash};
+#[cfg(feature = "bls")]
+pub use curve::QrCurve;
 pub use curve::QrEncoding;
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
