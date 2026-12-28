@@ -7,8 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `ConsensusParams::is_llmq_enabled` and `ConsensusParams::is_llmq_rotating`, which tell when quorum types run and
+  rotate.
+- `ConsensusParams::drops_removed_members`, which tells whether a rotation cycle still draws from members that left the
+  masternode list.
+- `LlmqParams::is_mining_height`, which tells when a block may carry a commitment.
+- `LlmqType::WORK_BLOCK_DEPTH` and `LlmqType::SIGN_HEIGHT_OFFSET`.
+
 ### Changed
 
+- **`ConsensusParams` has two more fields**, `legacy_rotation_cycles` for the cycles of testnet that draw members by the
+  legacy walk, and `removed_members_height` for the rule of `ConsensusParams::drops_removed_members`.
 - Mainnet and testnet have the minimum chain work, assumed-valid block, checkpoint and transaction statistics of the
   reference implementation v24.1.0-rc.4.
 
