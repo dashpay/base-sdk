@@ -50,6 +50,18 @@ BOOST_AUTO_TEST_CASE(keys_order_as_their_encodings_order)
   BOOST_CHECK(share_id(2).as_bytes().back() == 2);
 }
 
+BOOST_AUTO_TEST_CASE(public_key_that_was_moved_from_keeps_its_value)
+{
+  Bls24PublicKey pk{key_of(1).public_key().value()};
+  const auto encoded{pk.to_bytes()};
+  // NOLINTNEXTLINE(performance-move-const-arg)
+  const Bls24PublicKey moved{std::move(pk)};
+  BOOST_CHECK(moved.to_bytes() == encoded);
+  // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  BOOST_CHECK(pk.to_bytes() == encoded);
+  BOOST_CHECK(Bls24PublicKey::from_bytes(encoded).value() == moved);
+}
+
 BOOST_AUTO_TEST_CASE(key_material_derives_one_key_and_fresh_keys_differ)
 {
   const std::array<uint8_t, 32> ikm{};

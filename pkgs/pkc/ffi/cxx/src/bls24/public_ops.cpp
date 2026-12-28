@@ -8,6 +8,7 @@
 #include <dashpay/pkc/bls24.h>
 #include <dashpay/pkc/bls24/public.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
@@ -22,6 +23,8 @@ BlsResult<Bls24PublicKey> Bls24PublicKey::from_bytes(std::span<const uint8_t, kB
 
 std::array<uint8_t, kBls24PkLen> Bls24PublicKey::to_bytes() const
 {
-  return std::to_array(m_raw.bytes);
+  std::array<uint8_t, kBls24PkLen> out{};
+  std::copy_n(dashpkc_bls24_pk_as_bytes(m_raw.get()), out.size(), out.begin());
+  return out;
 }
 } // namespace dashpay::pkc

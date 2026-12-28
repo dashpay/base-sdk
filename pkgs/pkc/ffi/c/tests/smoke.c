@@ -38,8 +38,8 @@ static int smoke_bls12(void)
 }
 
 /**
- * Derives a BLS24-509 secret key through the C interface, inside and outside
- * its contract.
+ * Derives a BLS24-509 secret key and its public key through the C interface,
+ * inside and outside its contract.
  *
  * @return Zero when every call reports the status its contract promises.
  */
@@ -47,6 +47,9 @@ static int smoke_bls24(void)
 {
   uint8_t ikm[32];
   dashpkc_bls24_sk sk;
+  dashpkc_bls24_pk* pk = NULL;
+  dashpkc_bls24_pk* parsed = NULL;
+  int agree;
 
   memset(ikm, 7, sizeof(ikm));
   if (dashpkc_bls24_sk_from_ikm(NULL, sizeof(ikm), &sk) != DASHPKC_ERR_FFI_INVALID_INPUT) {
@@ -58,8 +61,22 @@ static int smoke_bls24(void)
   if (dashpkc_bls24_sk_from_ikm(ikm, sizeof(ikm), &sk) != DASHPKC_OK) {
     return 6;
   }
+  if (dashpkc_bls24_sk_public_key(&sk, NULL) != DASHPKC_ERR_FFI_INVALID_INPUT) {
+    return 7;
+  }
+  if (dashpkc_bls24_sk_public_key(&sk, &pk) != DASHPKC_OK) {
+    return 11;
+  }
+  if (dashpkc_bls24_pk_from_bytes(dashpkc_bls24_pk_as_bytes(pk), &parsed) != DASHPKC_OK) {
+    dashpkc_bls24_pk_free(pk);
+    return 12;
+  }
+  agree = dashpkc_bls24_sk_verify_pubkey(&sk, parsed) == DASHPKC_OK;
+  dashpkc_bls24_pk_free(parsed);
+  dashpkc_bls24_pk_free(pk);
+  dashpkc_bls24_pk_free(NULL);
   dashpkc_bls24_sk_zeroize(&sk);
-  return 0;
+  return agree ? 0 : 13;
 }
 
 /**

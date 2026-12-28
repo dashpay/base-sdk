@@ -25,13 +25,17 @@ using _details::BlsFfi;
 BlsResult<Bls24Signature>
 Bls24Signature::derive_share(std::span<const Bls24Signature> master_sigs, const BlsShareId& id)
 {
-  return BlsFfi::call<Bls24Signature>(dashpkc_bls24_sig_derive_share, master_sigs, id);
+  return BlsFfi::call<Bls24Signature>(
+    dashpkc_bls24_sig_derive_share, BlsFfi::pointers(master_sigs), id
+  );
 }
 
 BlsResult<Bls24PublicKey>
 Bls24PublicKey::derive_share(std::span<const Bls24PublicKey> master_pks, const BlsShareId& id)
 {
-  return BlsFfi::call<Bls24PublicKey>(dashpkc_bls24_pk_derive_share, master_pks, id);
+  return BlsFfi::call<Bls24PublicKey>(
+    dashpkc_bls24_pk_derive_share, BlsFfi::pointers(master_pks), id
+  );
 }
 
 BlsResult<Bls24SecretKey>

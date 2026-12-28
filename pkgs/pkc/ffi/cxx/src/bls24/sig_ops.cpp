@@ -8,6 +8,7 @@
 #include <dashpay/pkc/bls24.h>
 #include <dashpay/pkc/bls24/sign.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
@@ -22,6 +23,8 @@ BlsResult<Bls24Signature> Bls24Signature::from_bytes(std::span<const uint8_t, kB
 
 std::array<uint8_t, kBls24SigLen> Bls24Signature::to_bytes() const
 {
-  return std::to_array(m_raw.bytes);
+  std::array<uint8_t, kBls24SigLen> out{};
+  std::copy_n(dashpkc_bls24_sig_as_bytes(m_raw.get()), out.size(), out.begin());
+  return out;
 }
 } // namespace dashpay::pkc

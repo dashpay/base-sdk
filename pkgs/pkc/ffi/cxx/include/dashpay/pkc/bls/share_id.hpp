@@ -71,6 +71,7 @@ public:
    * @param[in] id    The participant id.
    * @param[in] value The share, which the pair takes over.
    */
+  // NOLINTNEXTLINE(performance-unnecessary-value-param)
   BlsShare(const BlsShareId& id, T value)
       : m_id{id}
       , m_value{std::move(value)}

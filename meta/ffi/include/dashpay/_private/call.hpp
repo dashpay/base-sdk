@@ -13,6 +13,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace dashpay::_private {
 /**
@@ -89,6 +90,9 @@ public:
         return tl::unexpected{static_cast<Error>(status)};
       }
       return {};
+    } else if constexpr (requires { typename T::Raw; }) {
+      typename T::Raw* out{nullptr};
+      return call<void>(fn, args..., &out).map([&] { return T{out}; });
     } else {
       T out;
       return call<void>(fn, args..., raw(out)).map([&] { return std::move(out); });
@@ -96,24 +100,48 @@ public:
   }
 
   /**
-   * Lays copies of the C values of wrappers end to end.
+   * Lists the C values of wrappers by pointer.
    *
-   * @param[in] values The wrappers.
+   * @param[in] values The wrappers, which must outlive the list.
    *
-   * @return The copies as the C interface takes a list of them, or the
-   *         failure for a wrapper that was moved from.
+   * @return A pointer to each C value.
+   */
+  template <typename R>
+  static auto pointers(const R& values)
+  {
+    std::vector<decltype(raw(*values.begin()))> out;
+    out.reserve(values.size());
+    for (const auto& value : values) {
+      out.push_back(raw(value));
+    }
+    return out;
+  }
+
+  /**
+   * Gathers the C values of wrappers as the C interface takes a list of them,
+   * by pointer for values it allocates and as copies laid end to end for
+   * others.
+   *
+   * @param[in] values The wrappers, which must outlive a list of pointers.
+   *
+   * @return The list, or the failure for a wrapper that was moved from.
    */
   template <typename R>
   static auto raws(const R& values)
   {
-    tl::expected<FfiVector<std::remove_cvref_t<decltype(*raw(*values.begin()))>>, Error> out{};
-    for (const auto& value : values) {
-      if (raw(value) == nullptr) {
-        return decltype(out){tl::unexpected{Invalid}};
+    using W = std::remove_cvref_t<decltype(*values.begin())>;
+    if constexpr (requires { typename W::Raw; }) {
+      return tl::expected<decltype(pointers(values)), Error>{pointers(values)};
+    } else {
+      tl::expected<FfiVector<std::remove_cvref_t<decltype(*raw(*values.begin()))>>, Error> out{};
+      for (const auto& value : values) {
+        if (raw(value) == nullptr) {
+          return decltype(out){tl::unexpected{Invalid}};
+        }
+        out->push_back(*raw(value));
       }
-      out->push_back(*raw(value));
+      return out;
     }
-    return out;
   }
 };
 } // namespace dashpay::_private

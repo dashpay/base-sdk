@@ -9,10 +9,9 @@
 mod envelope;
 #[expect(unsafe_code, reason = "C ABI")]
 mod exports;
-mod public;
+mod handle;
 mod secret;
 mod shared;
-mod signature;
 
 use crate::prelude::*;
 use crate::status::Status;

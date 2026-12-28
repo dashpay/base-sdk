@@ -167,11 +167,12 @@ BlsResult<Bls24EsEnvelope> Bls24PublicKey::encrypt_es_aes256gcm_hkdfsha256(
       !bounded) {
     return BlsUnexpected{bounded.error()};
   }
-  Bls24PublicKey ephemeral_pk;
+  dashpkc_bls24_pk* ephemeral_pk{nullptr};
   std::vector<uint8_t> ciphertext(plaintext.size() + kBls24TagLen);
   const auto fn = dashpkc_bls24_pk_encrypt_es_aes256gcm_hkdfsha256;
-  return BlsFfi::call<void>(fn, *this, plaintext, aad, &ephemeral_pk.m_raw, ciphertext.data())
-    .map([&] { return Bls24EsEnvelope{ephemeral_pk, std::move(ciphertext)}; });
+  return BlsFfi::call<void>(fn, *this, plaintext, aad, &ephemeral_pk, ciphertext.data()).map([&] {
+    return Bls24EsEnvelope{Bls24PublicKey{ephemeral_pk}, std::move(ciphertext)};
+  });
 }
 
 BlsResult<Bls24EsMultiEnvelope> Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfsha256(
@@ -189,20 +190,24 @@ BlsResult<Bls24EsMultiEnvelope> Bls24PublicKey::encrypt_multi_es_aes256gcm_hkdfs
   }
   const FfiByteStrings flat{ffi_byte_strings(plaintexts)};
   const std::vector<size_t>& lens{flat.lens};
-  Bls24PublicKey ephemeral_pk;
+  dashpkc_bls24_pk* ephemeral_pk{nullptr};
   std::vector<uint8_t> sealed(flat.bytes.size() + lens.size() * kBls24TagLen);
   const auto fn = dashpkc_bls24_pk_encrypt_multi_es_aes256gcm_hkdfsha256;
-  return BlsFfi::call<void>(fn, recipients, flat, aad, &ephemeral_pk.m_raw, sealed.data()).map([&] {
-    // Each ciphertext is its plaintext and a tag.
-    std::vector<std::vector<uint8_t>> ciphertexts;
-    ciphertexts.reserve(lens.size());
-    auto at = sealed.cbegin();
-    for (const size_t len : lens) {
-      const auto end = at + static_cast<std::ptrdiff_t>(len + kBls24TagLen);
-      ciphertexts.emplace_back(at, end);
-      at = end;
-    }
-    return Bls24EsMultiEnvelope{ephemeral_pk, std::move(ciphertexts)};
-  });
+  return BlsFfi::call<void>(
+           fn, BlsFfi::pointers(recipients), flat, aad, &ephemeral_pk, sealed.data()
+  )
+    .map([&] {
+      const Bls24PublicKey owned{ephemeral_pk};
+      // Each ciphertext is its plaintext and a tag.
+      std::vector<std::vector<uint8_t>> ciphertexts;
+      ciphertexts.reserve(lens.size());
+      auto at = sealed.cbegin();
+      for (const size_t len : lens) {
+        const auto end = at + static_cast<std::ptrdiff_t>(len + kBls24TagLen);
+        ciphertexts.emplace_back(at, end);
+        at = end;
+      }
+      return Bls24EsMultiEnvelope{owned, std::move(ciphertexts)};
+    });
 }
 } // namespace dashpay::pkc

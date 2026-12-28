@@ -73,7 +73,10 @@ func ptr(b []byte) *C.uint8_t {
 	return (*C.uint8_t)(unsafe.Pointer(&b[0]))
 }
 
-// view is the n bytes at p, borrowed.
+// view is the n bytes at p, borrowed, or nil for a nil p.
 func view(p *C.uint8_t, n int) []byte {
+	if p == nil {
+		return nil
+	}
 	return unsafe.Slice((*byte)(unsafe.Pointer(p)), n)
 }

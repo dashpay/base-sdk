@@ -115,12 +115,12 @@ var _ = Describe("Threshold", func() {
 				sk, err := bls24.Bls24SecretKeyDeriveShare(masterSks, id)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(sk.ToBytes()).To(Equal([]byte(c.SkShares[i])))
-				Expect(bls24.Bls24PublicKeyDeriveShare(masterPks, id)).To(Equal(publicKey(c.PkShares[i])))
-				Expect(bls24.Bls24SignatureDeriveShare(masterSigs, id)).To(Equal(signature(c.SigShares[i])))
+				Expect(bls24.Bls24PublicKeyDeriveShare(masterPks, id)).To(encodeAs(publicKey(c.PkShares[i])))
+				Expect(bls24.Bls24SignatureDeriveShare(masterSigs, id)).To(encodeAs(signature(c.SigShares[i])))
 				sigShare, err := bls24.NewBls24SkShare(id, sk).SignMessage(c.Msg)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(sigShare.ID()).To(Equal(id))
-				Expect(sigShare.Signature()).To(Equal(signature(c.SigShares[i])))
+				Expect(sigShare.Signature()).To(encodeAs(signature(c.SigShares[i])))
 				Expect(publicKey(c.PkShares[i]).VerifyMessage(c.Msg, sigShare.Signature())).To(Succeed())
 			}
 		},
@@ -142,8 +142,8 @@ var _ = Describe("Threshold", func() {
 				sk, err := bls24.Bls24SecretKeyRecoverShares(skQuorum)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(sk.ToBytes()).To(Equal([]byte(c.MasterSks[0])))
-				Expect(bls24.Bls24PublicKeyRecoverShares(pkQuorum)).To(Equal(publicKey(c.MasterPks[0])))
-				Expect(bls24.Bls24SignatureRecoverShares(sigQuorum)).To(Equal(signature(c.Sig)))
+				Expect(bls24.Bls24PublicKeyRecoverShares(pkQuorum)).To(encodeAs(publicKey(c.MasterPks[0])))
+				Expect(bls24.Bls24SignatureRecoverShares(sigQuorum)).To(encodeAs(signature(c.Sig)))
 			}
 		},
 		entriesOf(thresholds),
@@ -165,7 +165,7 @@ var _ = Describe("Threshold", func() {
 					sigQuorum[i], err = share.SignMessage(c.Msg)
 					Expect(err).NotTo(HaveOccurred())
 				}
-				Expect(bls24.Bls24SignatureRecoverShares(sigQuorum)).To(Equal(signature(c.Sig)))
+				Expect(bls24.Bls24SignatureRecoverShares(sigQuorum)).To(encodeAs(signature(c.Sig)))
 			}
 		},
 		entriesOf(thresholds),
@@ -177,12 +177,12 @@ var _ = Describe("Threshold", func() {
 		share, err := bls24.Bls24SecretKeyDeriveShare(masters, shareID(5))
 		Expect(err).NotTo(HaveOccurred())
 		pks := []*bls24.Bls24PublicKey{pubOf(masters[0]), pubOf(masters[1])}
-		Expect(bls24.Bls24PublicKeyDeriveShare(pks, shareID(5))).To(Equal(pubOf(share)))
+		Expect(bls24.Bls24PublicKeyDeriveShare(pks, shareID(5))).To(encodeAs(pubOf(share)))
 		sigs := []*bls24.Bls24Signature{signed(masters[0], digest), signed(masters[1], digest)}
-		Expect(bls24.Bls24SignatureDeriveShare(sigs, shareID(5))).To(Equal(signed(share, digest)))
+		Expect(bls24.Bls24SignatureDeriveShare(sigs, shareID(5))).To(encodeAs(signed(share, digest)))
 		sigShare, err := bls24.NewBls24SkShare(shareID(5), share).SignDigest(digest)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(sigShare.Signature()).To(Equal(signed(share, digest)))
+		Expect(sigShare.Signature()).To(encodeAs(signed(share, digest)))
 	})
 
 	DescribeTable("refuses", refuses,

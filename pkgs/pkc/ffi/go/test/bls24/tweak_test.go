@@ -47,15 +47,15 @@ var _ = Describe("Tweaks", func() {
 
 		sum, err := sk.AddTweak(tweak)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(pk.AddTweak(tweak)).To(Equal(pubOf(sum)))
+		Expect(pk.AddTweak(tweak)).To(encodeAs(pubOf(sum)))
 
 		product, err := sk.MulTweak(tweak)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(pk.MulTweak(tweak)).To(Equal(pubOf(product)))
+		Expect(pk.MulTweak(tweak)).To(encodeAs(pubOf(product)))
 
 		negation, err := sk.Negate()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(pk.Negate()).To(Equal(pubOf(negation)))
+		Expect(pk.Negate()).To(encodeAs(pubOf(negation)))
 	})
 
 	It("negate one into r - 1, whose public key SageMath derives", func() {
@@ -63,7 +63,7 @@ var _ = Describe("Tweaks", func() {
 		negation, err := secretKey(one.Sk).Negate()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(negation.ToBytes()).To(Equal([]byte(neg.Sk)))
-		Expect(publicKey(one.Pk).Negate()).To(Equal(publicKey(neg.Pk)))
+		Expect(publicKey(one.Pk).Negate()).To(encodeAs(publicKey(neg.Pk)))
 	})
 
 	DescribeTable("refuse", refuses,
