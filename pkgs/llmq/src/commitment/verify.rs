@@ -41,6 +41,14 @@ impl<C: QrCurve> QrCommitment<C> {
       }
   }
 
+  /// Whether the key and signatures each are canonical or null under either
+  /// encoding. [`Self::check_points`] asks for that of the version.
+  pub fn is_readable(&self) -> bool {
+    let is_key = C::Key::is_pk_canonical(&self.quorum_public_key) || C::is_legacy_pk(&self.quorum_public_key);
+    let is_sig = |sig: &C::SigBytes| C::Key::is_sig_canonical(sig) || C::is_legacy_sig(sig);
+    is_key && is_sig(&self.quorum_sig) && is_sig(&self.members_sig)
+  }
+
   /// Checks that the key and signatures are canonical in the encoding that the
   /// version selects. [`Self::check_base`] refuses null ones.
   ///
