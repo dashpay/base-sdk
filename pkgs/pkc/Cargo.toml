@@ -48,6 +48,7 @@ chacha20 = { version = "0.10", default-features = false, features = [
 ], optional = true }
 dash-num = { version = "0.3.2-beta", path = "../num", default-features = false }
 dash-types = { version = "0.3.1-beta", path = "../types", default-features = false }
+delegate = { workspace = true, optional = true }
 ed25519-dalek = { version = "3", default-features = false, features = [
   "fast",
   "signature",
@@ -125,6 +126,7 @@ bls12 = [
   "dep:aes",
   "dep:bells",
   "dep:blst",
+  "dep:delegate",
   "dep:ff",
   "dep:group",
   "dep:sha2",
@@ -134,6 +136,7 @@ bls24 = [
   "bells/p509",
   "dep:aes-gcm",
   "dep:bells",
+  "dep:delegate",
   "dep:ff",
   "dep:group",
   "dep:hkdf",
