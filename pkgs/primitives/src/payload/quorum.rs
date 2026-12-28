@@ -37,6 +37,11 @@ pub struct QcTx {
 
 impl_payload!(QcTx);
 
+impl QcTx {
+  /// The payload version in use.
+  pub const CURRENT_VERSION: u16 = 1;
+}
+
 impl BaseCodec for QcTx {
   fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
     Ok(Self {
@@ -59,6 +64,9 @@ pub enum QcTxInvalid {
   /// `bad-qc-quorum-index`
   #[error("bad-qc-quorum-index")]
   BadQuorumIndex,
+  /// The payload version is not in use.
+  #[error("bad-qc-version: {version}")]
+  BadPayloadVersion { version: u16 },
 }
 
 impl Checkable for QcTx {
@@ -67,6 +75,9 @@ impl Checkable for QcTx {
   fn check(&self) -> Option<Self::Error> {
     if self.commitment.is_indexed() != self.commitment.quorum_index().is_some() {
       return Some(QcTxInvalid::BadQuorumIndex);
+    }
+    if self.version != Self::CURRENT_VERSION {
+      return Some(QcTxInvalid::BadPayloadVersion { version: self.version });
     }
     None
   }
@@ -81,10 +92,15 @@ impl fmt::Display for QcTx {
 }
 
 #[cfg(all(test, feature = "serde"))]
+#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::prelude::*;
 
   use dash_dev::{assert_serde_rt, check_sptx, Corpus};
+  use dash_llmq::{DynBitset, QrHash, QrType, QrVvecHash};
+  use dash_pkc::bls::{BlsPkBytes, BlsSigBytes};
+  use dash_types::Numeric;
   use rstest::rstest;
 
   #[rstest]
@@ -92,5 +108,26 @@ mod tests {
     let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "qctx");
     let items = corpus.entries::<QcTx>("qctx", check_sptx);
     assert_serde_rt("qctx", &items);
+  }
+
+  #[rstest]
+  #[case::zero(0, Some(QcTxInvalid::BadPayloadVersion { version: 0 }))]
+  #[case::current(1, None)]
+  #[case::next(2, Some(QcTxInvalid::BadPayloadVersion { version: 2 }))]
+  fn only_current_payload_version_passes(#[case] version: u16, #[case] expected: Option<QcTxInvalid>) {
+    let commitment = QrCommitment::new(
+      3,
+      QrType::new(100),
+      QrHash::ZERO,
+      None,
+      DynBitset::new(3, vec![0]).unwrap(),
+      DynBitset::new(3, vec![0]).unwrap(),
+      BlsPkBytes::default(),
+      QrVvecHash::ZERO,
+      BlsSigBytes::default(),
+      BlsSigBytes::default(),
+    );
+    let tx = QcTx::new(version, bitcoin_units::BlockHeight::from_u32(1), commitment);
+    assert_eq!(tx.check(), expected);
   }
 }
