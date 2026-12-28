@@ -361,7 +361,9 @@ mod tests {
   };
 
   use dash_dev::rng::RngSeeded;
+  use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use rstest::rstest;
+  use serde::Deserialize;
 
   const TAG: &[u8] = b"DASH_PKC_TEST_BLIND_";
   const MSG: &[u8] = b"message";
@@ -479,6 +481,63 @@ mod tests {
     );
   }
 
+  /// Blinding, signing and unblinding give the points of SageMath for a key,
+  /// a factor, a tag and a message. The answer of another key is refused, as
+  /// is the encoding of a point that SageMath moved out of the subgroup.
+  fn assert_vector<K: BlsBlind>(
+    sk: K::SecretKey,
+    factor: &<K::Curve as BlsCurve>::Scalar,
+    (dst, msg): (&[u8], &[u8]),
+    pk: K,
+    [blinded, answer, sig, other]: [K::Signature; 4],
+    moved: [Option<BlsError>; 2],
+  ) {
+    let signer = BlsBlindSk::from_sk(sk);
+    let blinding = BlsBlinding::<K>::from_bytes(factor).unwrap();
+    assert_eq!(signer.public_key(), pk);
+    let made = blinding.apply(&pk, dst, msg).unwrap();
+    assert_eq!(made.0, blinded);
+    let answered = signer.sign(&made).unwrap();
+    assert_eq!(answered.0, answer);
+    assert_eq!(blinding.unblind(&pk, dst, msg, &answered).unwrap().0, sig);
+    assert_eq!(
+      blinding.unblind(&pk, dst, msg, &BlsBlindedSig(other)).err(),
+      Some(BlsError::VerifyFailed)
+    );
+    assert_eq!(moved, [Some(BlsError::InvalidSignature); 2]);
+  }
+
+  #[derive(Deserialize)]
+  struct BlsBlindVector {
+    sk: Option<String>,
+    factor: Option<String>,
+    msg: String,
+    dst: String,
+    pk: String,
+    blinded: String,
+    answer: String,
+    sig: String,
+    moved_blinded: String,
+    moved_answer: String,
+    other_answer: String,
+  }
+
+  impl BlsBlindVector {
+    /// The key, the factor and the points of the group, each in hex. A row
+    /// without `sk` or `factor` is keyed by its value.
+    fn hex<'a>(&'a self, key: &'a str, name: &'a str) -> (&'a str, &'a str, [&'a str; 4]) {
+      let sk = self.sk.as_deref().unwrap_or(key);
+      let factor = self.factor.as_deref().unwrap_or(name);
+      let points = [&self.blinded, &self.answer, &self.sig, &self.other_answer];
+      (sk, factor, points.map(String::as_str))
+    }
+
+    /// The points outside the group, each in hex.
+    fn moved(&self) -> [&str; 2] {
+      [&self.moved_blinded, &self.moved_answer]
+    }
+  }
+
   #[cfg(feature = "bls")]
   #[rstest]
   fn bls12_blinds() {
@@ -489,6 +548,74 @@ mod tests {
     assert_refusals::<K>();
     assert_related_keys::<K>();
     assert_factors::<K>();
+  }
+
+  /// Blinding against SageMath over BLS12-381.
+  #[cfg(feature = "bls")]
+  #[rstest]
+  fn bls12_blinding_matches_vectors() {
+    use crate::bls12::{Bls12Signature, G2Affine};
+
+    use blst::blst_p2_affine;
+    use blst::min_pk::Signature;
+
+    type K = Bls12PublicKey<BlsScIetf>;
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "bls12_blind");
+    let rows = corpus.nested_rows::<BlsBlindVector>("blind");
+    assert!(!rows.is_empty());
+    for (key, name, v) in rows {
+      let (sk, factor, points) = v.hex(&key, &name);
+      let (dst, msg) = (v.dst.as_bytes(), vec_from_hex(&v.msg));
+      let pk = Bls12PublicKey::from_bytes(&arr_from_hex(&v.pk)).unwrap();
+      assert_vector::<K>(
+        Bls12SecretKey::from_bytes(&arr_from_hex(sk)).unwrap(),
+        &arr_from_hex(factor),
+        (dst, &msg),
+        pk,
+        points.map(|hex| Bls12Signature::from_bytes(&arr_from_hex(hex)).unwrap()),
+        v.moved()
+          .map(|hex| Bls12Signature::<BlsScIetf>::from_bytes(&arr_from_hex(hex)).err()),
+      );
+
+      // A point that skips decoding meets the signer and the user as it is.
+      let [moved_blinded, moved_answer] = v.moved().map(|hex| {
+        let point = G2Affine::uncompress(&arr_from_hex(hex)).unwrap();
+        Bls12Signature::<BlsScIetf>::from_inner(Signature::from(blst_p2_affine::from(point)))
+      });
+      let signer = BlsBlindSk::<K>::from_sk(Bls12SecretKey::from_bytes(&arr_from_hex(sk)).unwrap());
+      let blinding = BlsBlinding::<K>::from_bytes(&arr_from_hex(factor)).unwrap();
+      assert_eq!(
+        signer.sign(&BlsBlindedMsg(moved_blinded)).err(),
+        Some(BlsError::InvalidSignature)
+      );
+      assert_eq!(
+        blinding.unblind(&pk, dst, &msg, &BlsBlindedSig(moved_answer)).err(),
+        Some(BlsError::InvalidSignature)
+      );
+    }
+  }
+
+  /// Blinding against SageMath over BLS24-509.
+  #[cfg(feature = "bls24")]
+  #[rstest]
+  fn bls24_blinding_matches_vectors() {
+    use crate::bls24::Bls24Signature;
+    use crate::tests::bls24::nested_rows;
+
+    let rows = nested_rows::<BlsBlindVector>("blind");
+    assert!(!rows.is_empty());
+    for (key, name, v) in rows {
+      let (sk, factor, points) = v.hex(&key, &name);
+      assert_vector::<Bls24PublicKey>(
+        Bls24SecretKey::from_bytes(&arr_from_hex(sk)).unwrap(),
+        &arr_from_hex(factor),
+        (v.dst.as_bytes(), &vec_from_hex(&v.msg)),
+        Bls24PublicKey::from_bytes(&arr_from_hex(&v.pk)).unwrap(),
+        points.map(|hex| Bls24Signature::from_bytes(&arr_from_hex(hex)).unwrap()),
+        v.moved()
+          .map(|hex| Bls24Signature::from_bytes(&arr_from_hex(hex)).err()),
+      );
+    }
   }
 
   #[cfg(feature = "bls24")]

@@ -9,9 +9,9 @@
 
 """Write the BLS24-509 corpora from the derivation of bells under SageMath.
 
-Reads `pkgs/bells/corpus`, and signs, deals shares and aggregates over the
-curve, hashing and pairing of `pkgs/bells/contrib/gen_sage.py`. Nothing is
-written unless every corpus is computed.
+Reads `pkgs/bells/corpus`, and signs, blinds, deals shares and aggregates
+over the curve, hashing and pairing of `pkgs/bells/contrib/gen_sage.py`.
+Nothing is written unless every corpus is computed.
 
 Usage:
 
@@ -138,6 +138,53 @@ def thresholds(
   return out
 
 
+def blinds(s: ModuleType, c: Curve, hasher: Hasher, rows: dict) -> dict:
+  """Return the blinded message, the answer and the signature of each row.
+
+  `H` hashes the encoded key `pk` before the message. The factor `r` blinds
+  `H(pk || msg)` into `r H(pk || msg)`, the key `k` answers `k r H(pk || msg)`,
+  and the inverse of `r` unblinds the answer into `k H(pk || msg)`.
+
+  A row carries what a signer and a user refuse as well. `moved_blinded` and
+  `moved_answer` are the blinded message and the answer plus the point of
+  order 3 at the abscissa 0, which leaves G1. `other_answer` is the answer of
+  the key `k + 1`.
+  """
+  fr = s.GF(c.r)
+  small = c.g1_curve.lift_x(c.fp(0))
+  if c.larger(small.xy()[1]):
+    small = -small
+  s.require(not small.is_zero() and (3 * small).is_zero(), "no order 3 at 0")
+  out: dict = {}
+  for key, factors in rows.items():
+    for name, row in factors.items():
+      sk = int(s.given(row, "sk", key), 16)
+      factor = int(s.given(row, "factor", name), 16)
+      pk = c.encode_g2(sk * c.g2)
+      base = hasher.hash(bytes.fromhex(pk + row["msg"]), row["dst"])
+      blinded = factor * base
+      answer = sk * blinded
+      sig = sk * base
+      unblinded = int(1 / fr(factor)) * answer
+      s.require(unblinded == sig, "the answer does not unblind")
+      moved = [blinded + small, answer + small]
+      other = (sk + 1) * blinded
+      for point in moved:
+        s.require(not (c.r * point).is_zero(), "a moved point is in G1")
+      s.require(not other.is_zero() and other != answer, "k + 1 answers as k")
+      out.setdefault(key, {})[name] = {
+        **row,
+        "pk": pk,
+        "blinded": c.encode_g1(blinded),
+        "answer": c.encode_g1(answer),
+        "sig": c.encode_g1(sig),
+        "moved_blinded": c.encode_g1(moved[0]),
+        "moved_answer": c.encode_g1(moved[1]),
+        "other_answer": c.encode_g1(other),
+      }
+  return out
+
+
 def aggregates(
   c: Curve, hasher: Hasher, pairer: Pairer, curve: dict, rows: list
 ) -> list:
@@ -186,6 +233,7 @@ def render(s: ModuleType) -> dict[str, str]:
     pairer = s.Pairer(c, curve)
     corpora = {
       "aggregate": aggregates(c, hasher, pairer, curve, inputs["aggregate"]),
+      "blind": blinds(s, c, hasher, inputs["blind"]),
       "sign": signatures(s, c, hasher, curve, inputs["sign"]),
       "threshold": thresholds(s, c, hasher, curve, inputs["threshold"]),
     }
