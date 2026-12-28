@@ -186,7 +186,7 @@ jobs:
         run: '"${RUSTC_WRAPPER}" --show-stats'
 
   linux:
-    name: Build
+    name: Build and test
     needs:
       - changes
       - lint
@@ -245,7 +245,7 @@ jobs:
     secrets: inherit
 
   windows:
-    name: Build and test
+    name: Build
     needs:
       - changes
       - lint
