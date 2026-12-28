@@ -165,7 +165,7 @@ jobs:
             gh release create "${TAG}" \
               --repo "${GITHUB_REPOSITORY}" \
               --title "${PACKAGE} ${VERSION}" \
-              --notes "Bazel repository cache that ${PACKAGE} ${VERSION} and its bindings build from offline." \
+              --notes "" \
               --verify-tag \
               "${prerelease[@]}" \
               ./*.tar.gz ./*.sha256
