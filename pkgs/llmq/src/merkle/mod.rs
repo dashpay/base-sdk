@@ -14,7 +14,7 @@ use bitcoin_hashes::sha256d;
 use dash_num::Hash256;
 use dash_types::Numeric;
 
-pub use partial::PartialMerkleTree;
+pub use partial::{MerkleProofError, PartialMerkleTree};
 
 /// Computes the merkle root over `leaves`, null for none.
 ///
