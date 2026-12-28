@@ -442,8 +442,8 @@ macro_rules! type_cvrt {
 /// declaration order.
 ///
 /// Attributes and field visibility pass through, so derives and `getset`
-/// getters still apply. A type whose constructor validates or computes writes
-/// `new` by hand instead.
+/// getters still apply. A generic struct gives each parameter one bound. A type
+/// whose constructor validates or computes writes `new` by hand instead.
 ///
 /// ```
 /// use dash_types::impl_new;
@@ -463,16 +463,16 @@ macro_rules! type_cvrt {
 macro_rules! impl_new {
   (
     $(#[$attr:meta])*
-    $vis:vis struct $name:ident {
+    $vis:vis struct $name:ident $(<$($g:ident: $bound:path),+ $(,)?>)? {
       $($(#[$fattr:meta])* $fvis:vis $field:ident: $fty:ty),+ $(,)?
     }
   ) => {
     $(#[$attr])*
-    $vis struct $name {
+    $vis struct $name $(<$($g: $bound),+>)? {
       $($(#[$fattr])* $fvis $field: $fty),+
     }
 
-    impl $name {
+    impl<$($($g: $bound),+)?> $name $(<$($g),+>)? {
       /// Constructs from the field values.
       pub fn new($($field: $fty),+) -> Self {
         Self { $($field),+ }

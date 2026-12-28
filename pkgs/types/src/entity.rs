@@ -59,8 +59,11 @@ macro_rules! impl_type {
 ///
 /// A field written `field: limit` is a list read with
 /// [`decode_vec`](crate::codec::decode_vec), which refuses a count above
-/// `limit` before any entry is read. Every other field reads with its own
-/// `BaseCodec`, and every field encodes with its own `BaseCodec`.
+/// `limit` before any entry is read.
+///
+/// Every other field reads with its own `BaseCodec`, and every field encodes
+/// with its own `BaseCodec`. A leading `for[..]` declares the parameters of a
+/// generic struct.
 #[cfg(feature = "codec")]
 #[macro_export]
 macro_rules! impl_vec {
@@ -70,8 +73,8 @@ macro_rules! impl_vec {
   (@decode $data:ident $limit:expr) => {
     $crate::codec::decode_vec($data, $limit)?
   };
-  ($ty:ty, { $($field:ident $(: $limit:expr)?),+ $(,)? }) => {
-    impl $crate::codec::BaseCodec for $ty {
+  (@parse [$($impl_generics:tt)*] $ty:ty, { $($field:ident $(: $limit:expr)?),+ $(,)? }) => {
+    impl<$($impl_generics)*> $crate::codec::BaseCodec for $ty {
       fn decode(data: &mut &[u8]) -> Result<Self, $crate::codec::DecodeError> {
         Ok(Self {
           $($field: $crate::impl_vec!(@decode data $($limit)?)),+
@@ -82,6 +85,12 @@ macro_rules! impl_vec {
         $($crate::codec::BaseCodec::encode(&self.$field, buf);)+
       }
     }
+  };
+  (for[$($generic:tt)*] $($args:tt)*) => {
+    $crate::impl_vec!(@parse [$($generic)*] $($args)*);
+  };
+  ($($args:tt)*) => {
+    $crate::impl_vec!(@parse [] $($args)*);
   };
 }
 
@@ -494,6 +503,25 @@ mod tests {
       Bounded::decode(&mut &wire[..]).map(|value| value.tail),
       Vec::<u8>::decode(&mut &tail[..])
     );
+  }
+
+  crate::impl_new! {
+  #[derive(Debug, Eq, PartialEq)]
+  struct Pair<A: BaseCodec, B: BaseCodec> {
+    first: A,
+    rest: Vec<B>,
+  }
+  }
+
+  crate::impl_vec!(for[A: BaseCodec, B: BaseCodec] Pair<A, B>, { first, rest: 2 });
+
+  #[rstest]
+  fn impl_vec_covers_generic_structs() {
+    let pair = Pair::new(1u16, vec![2u8, 3]);
+    let mut buf = Vec::new();
+    pair.encode(&mut buf);
+    assert_eq!(buf, [1, 0, 2, 2, 3]);
+    assert_eq!(Pair::decode(&mut buf.as_slice()), Ok(pair));
   }
 
   #[rstest]
