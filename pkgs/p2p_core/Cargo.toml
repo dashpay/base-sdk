@@ -64,7 +64,7 @@ dash-params = { version = "0.1.1-beta", path = "../params", default-features = f
   "codec",
 ] }
 dash-primitives = { version = "0.0.0", path = "../primitives", default-features = false }
-dash-types = { version = "0.3.0-beta", path = "../types", default-features = false, features = [
+dash-types = { version = "0.3.1-beta", path = "../types", default-features = false, features = [
   "codec",
 ] }
 getset = { workspace = true }

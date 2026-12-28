@@ -58,7 +58,7 @@ ambassador = { workspace = true }
 bitcoin-consensus-encoding = { workspace = true, optional = true }
 bitcoin-internals = { workspace = true }
 bitcoin_hashes = { workspace = true, features = ["alloc"], optional = true }
-dash-types = { version = "0.3.0-beta", path = "../types", default-features = false }
+dash-types = { version = "0.3.1-beta", path = "../types", default-features = false }
 delegate = { workspace = true }
 hex-conservative = { workspace = true }
 serde = { workspace = true, features = [

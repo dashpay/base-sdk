@@ -613,24 +613,24 @@
           "REPO_MAPPING:rules_rust+,rules_cc rules_cc+",
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
           "REPO_MAPPING:rules_rust+,cargo_bazel_aarch64-apple-darwin rules_rust++cu+cargo_bazel_aarch64-apple-darwin",
-          "FILE:@@//Cargo.lock 759e7fb5b43d262fe8b9faefe4dab5b987d6bc5ae831c16879e880264510220e",
+          "FILE:@@//Cargo.lock 72cd0931ac01b1bd8f452da3e7250a06188ba089008fc3563d2daf8129ec2a2d",
           "FILE:@@//Cargo.toml 0826cdfc6057cc7169932f50f75f52e1a8f22a2346803bccfd334d9d3e3af009",
           "REPO_MAPPING:rules_rust+,rules_rust_versions rules_rust++rust+rules_rust_versions",
           "FILE:@@rules_rust++rust+rules_rust_versions//versions.json 2401a3b7447134f856e125f747003a5c1b68813a41043ecedf5775af3d907d5b",
-          "FILE:@@//meta/bazel/Cargo.toml 34fa0a5e34f176d562e2a161264d6159317557daf95a4c7b4aaec9a608f1f928",
+          "FILE:@@//meta/bazel/Cargo.toml 018a0dcc6f16984ff0c7e79bc061c203bc1e5a96236fb7a48f3ecfb58cb7479c",
           "FILE:@@//pkgs/bells/Cargo.toml 2d3273e364f12daa44ac2a8078e6dc59b91d80adf78fca757a335a17ba204389",
-          "FILE:@@//meta/dev/Cargo.toml 4142c28bdf759ee1bc1361426247a8ff7a7591f172ce8a1668a56a0a6cf802e2",
-          "FILE:@@//pkgs/num/Cargo.toml a3ad2c47fa93a88a46b6302d583ed311b2fc2f2da528a135a0a378e091432fbe",
-          "FILE:@@//pkgs/types/Cargo.toml e33c522824e223d80c276edd019a96b72a48322cc033adbf92f09cf57862aca5",
+          "FILE:@@//meta/dev/Cargo.toml b1ff5f1d09eaba4f700cbf4ea5a45557318c91f28166be7b3d72bea40596f8e4",
+          "FILE:@@//pkgs/num/Cargo.toml a23b882089abdca3eba21b77aa3200e323a89d70ba3a6dc04c41c808e437dfb7",
+          "FILE:@@//pkgs/types/Cargo.toml 6d524019fbd8ef64aaafdb0647a370b16f72c6ed8ca3eca49e98b4aa017145ec",
           "FILE:@@//pkgs/types/marker/Cargo.toml 960d7025e06cbedad03a426222b218805fcaf726e89ed08b4a3c5f5e200af600",
-          "FILE:@@//pkgs/params/Cargo.toml 71552b9aadaeba28e10d35c70f86f10f97612496254ab46c3b4e18b3c5082304",
+          "FILE:@@//pkgs/params/Cargo.toml 6dae0d19299ea6fb6aa795d03c2bf5afbd56cd77a5cc1f64ddaea0419e866004",
           "FILE:@@//pkgs/pow/Cargo.toml dbf8ea5b976dc8513f8cd2b1a5d30c62c1f78c19145144357e50d123fb1ba6d8",
-          "FILE:@@//pkgs/primitives/Cargo.toml 4f243129aa246e7d2dcbdb58e9e7cd493c3a334ba9a7fb879fcb3d1e579d7b44",
-          "FILE:@@//pkgs/llmq/Cargo.toml 6d181f0dbf4705da233c07c5b3f482c2ebc9f1432906da9902f476f8035fe53b",
-          "FILE:@@//pkgs/pkc/Cargo.toml ece2632610196fd39b4987ccc92610c12f131d4060cfcd5bc4639beb602ddd89",
-          "FILE:@@//pkgs/script/Cargo.toml eb33ce7c5661f93ccca610e100b26c48c80bf24c826f116b823ca5b8062ce76a",
-          "FILE:@@//pkgs/p2p_core/Cargo.toml 8c56f4c2cf8e62e8c381d0eca36770bf007360a1f1c882440881955152f65146",
-          "FILE:@@//pkgs/pkc/ffi/rust/Cargo.toml 8b423ae6ac02a59f5be9d73904787fff56d7886b5c19c1737a1ee8f72e1c8684",
+          "FILE:@@//pkgs/primitives/Cargo.toml 3a6d3ca2f4f18bc742c8c53d8d2d6d3b62442a13025cc5f7f3e0a875e1869162",
+          "FILE:@@//pkgs/llmq/Cargo.toml 3d31a90a4fb23aedc7aebcb351d22d5cfa2062782a22d10764cbcbce5af05948",
+          "FILE:@@//pkgs/pkc/Cargo.toml 3898582e9e468ea2483390f4ab7d89f95fb77d257652b073a440bb760aa8282f",
+          "FILE:@@//pkgs/script/Cargo.toml 70bbc703b57adfd343bc79c7714cc3e09b16e0b2a91fd917fda23eec33e1de3d",
+          "FILE:@@//pkgs/p2p_core/Cargo.toml cb78811e3877235f89ffb612741986e3892192b7907796368610dc21367481aa",
+          "FILE:@@//pkgs/pkc/ffi/rust/Cargo.toml 5dfa64797364c0f5446ab620600419f4227d00eae5c4a4a786bf3614d7950fb7",
           "FILE:@@//meta/ffi/Cargo.toml d22741d7778e32ce24a5201b224e67b938dcc1288d817275fb6322008bfe11f3",
           "FILE:@@//pkgs/pow/ffi/rust/Cargo.toml 2c454f1195a665ba02046eb52405516b7afac9a31415515e3e790bf01e193088"
         ],
@@ -5002,7 +5002,7 @@
       }
     },
     "@@rules_rust+//crate_universe:extensions.bzl%crate": {
-      "crates lockfile checksum": "f080b5645cfb935901fa7f97e62657255cb8865f972793bbb157abada1387b50"
+      "crates lockfile checksum": "0e1358857f8e4fc7d9449429d5d74b3449645a428fa22960c4b41daf9461cd40"
     },
     "@@rules_rust+//rust:extensions.bzl%rust": {
       "channel_manifests": {}

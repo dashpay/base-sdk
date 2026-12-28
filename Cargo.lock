@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "dash-types"
-version = "0.3.0-beta"
+version = "0.3.1-beta"
 dependencies = [
  "base58ck",
  "bitcoin-consensus-encoding",
