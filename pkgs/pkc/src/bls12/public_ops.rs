@@ -100,7 +100,8 @@ impl<S: BlsScheme> Bls12PublicKey<S> {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidPublicKey`
-  /// when a key fails to aggregate.
+  /// when a key fails to aggregate or, under
+  /// [`BlsScIetf`](crate::bls::BlsScIetf), when the keys cancel.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
     let inner_refs: Vec<&S::InnerPk> = keys.iter().map(|k| &k.0).collect();
     S::aggregate_pk(&inner_refs).map(Self::from_inner)
