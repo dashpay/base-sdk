@@ -6,6 +6,7 @@
 
 //! Shared definitions between BLS curves.
 
+mod curve;
 mod error;
 mod schemes;
 mod share_id;
@@ -13,6 +14,7 @@ mod sig_id;
 
 #[doc(hidden)]
 pub use alias::*;
+pub use curve::{Bls12, Bls24, BlsBytes, BlsCurve, BlsEnvelopes};
 pub use error::BlsError;
 pub use schemes::{BlsScChia, BlsScIetf, BlsSchemeId};
 pub use share_id::{BlsShareId, BLS_ID_LEN};

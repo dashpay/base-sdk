@@ -57,7 +57,6 @@ compile_error!(concat!(
 mod aes;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
-#[cfg(any(feature = "bls12", feature = "bls24", feature = "hke"))]
 mod sealed {
   /// Sealing marker for traits only this crate implements.
   pub trait Sealed {}
