@@ -297,6 +297,15 @@ jobs:
           args=(${{ github.event_name == 'push' && '--keep-going' || '' }})
           "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature "${args[@]}" build
 
+      - name: Test (MSRV)
+        if: >-
+          inputs.crates != '[]' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        run: |
+          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
+          read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}")"
+          "$CARGO" nextest run --config-file .cargo/nextest.toml "${packages[@]}" --features full --no-tests=warn
+
       - name: Build for other targets (cargo)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
