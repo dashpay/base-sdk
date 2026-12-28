@@ -23,6 +23,7 @@ pub use sig_id::BlsSigId;
 cfg_if::cfg_if! {
   if #[cfg(any(feature = "bls", feature = "bls24"))] {
     mod batch;
+    pub(crate) mod blind;
     mod key;
     mod wipe;
 
@@ -30,6 +31,7 @@ cfg_if::cfg_if! {
     pub(crate) use key::{impl_key, scalar_from_hex};
     pub(crate) use wipe::wiped;
 
+    pub use blind::{BlsBlind, BlsBlindSig, BlsBlindSk, BlsBlindedMsg, BlsBlindedSig, BlsBlinding};
     pub use key::BlsKey;
   }
 }

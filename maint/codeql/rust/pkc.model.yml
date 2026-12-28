@@ -140,6 +140,9 @@ extensions:
       - ["Ecdsa", "PublicKey", "Sealed"]                # Follows from `BlsKey`
       - ["Eddsa", "PublicKey", "BlsKey"]                # BLS curves only
       - ["Eddsa", "PublicKey", "Sealed"]                # Follows from `BlsKey`
+      # Blind signatures over any `BlsCurve`
+      - ["Ecdsa", "PublicKey", "BlsBlindOps"]           # BLS curves only
+      - ["Eddsa", "PublicKey", "BlsBlindOps"]           # BLS curves only
       # Ed25519
       # Consensus wire format
       - ["Eddsa", "PublicKey", "Decode"]                  # Not a wire type, see `Unencodable`
