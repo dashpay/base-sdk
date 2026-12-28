@@ -206,22 +206,32 @@ impl BlsScheme for BlsScIetf {
     msg
   }
 
-  /// Aggregate the public keys via blst.
+  /// Aggregate the public keys via blst, which returns a sum at infinity that
+  /// decoding refuses.
   fn aggregate_pk(pks: &[&Self::InnerPk]) -> Result<Self::InnerPk, BlsError> {
     if pks.is_empty() {
       return Err(BlsError::EmptyAggregation);
     }
     let agg = AggregatePublicKey::aggregate(pks, true).map_err(|_| BlsError::InvalidPublicKey)?;
-    Ok(agg.to_public_key())
+    let pk = agg.to_public_key();
+    if G1Affine::from(*<&blst_p1_affine>::from(&pk)).is_inf() {
+      return Err(BlsError::InvalidPublicKey);
+    }
+    Ok(pk)
   }
 
-  /// Aggregate the signatures via blst.
+  /// Aggregate the signatures via blst, which returns a sum at infinity that
+  /// decoding refuses.
   fn aggregate_sig(sigs: &[&Self::InnerSig]) -> Result<Self::InnerSig, BlsError> {
     if sigs.is_empty() {
       return Err(BlsError::EmptyAggregation);
     }
     let agg = AggregateSignature::aggregate(sigs, true).map_err(|_| BlsError::InvalidSignature)?;
-    Ok(agg.to_signature())
+    let sig = agg.to_signature();
+    if G2Affine::from(*<&blst_p2_affine>::from(&sig)).is_inf() {
+      return Err(BlsError::InvalidSignature);
+    }
+    Ok(sig)
   }
 
   /// Aggregate-verify one shared message against many keys.
@@ -384,6 +394,52 @@ mod tests {
       assert_eq!(BlsScIetf::pk_to_g1(&pk), Err(BlsError::InvalidPublicKey));
     }
     assert!(!G1Affine::generator().has_order_3() && !G1::default().to_affine().has_order_3());
+  }
+
+  /// A key and a signature cancel their negations, and the point at infinity
+  /// is neither a key nor a signature.
+  #[test]
+  fn sums_at_infinity_are_refused() {
+    let sk = BlsScIetf::sk_from_ikm(&RSEED[0]).unwrap();
+    let pk = BlsScIetf::derive_pk(&sk);
+    let sig = BlsScIetf::sign(&sk, &MSG_DEADBEEF);
+    let (mut negated_pk, mut negated_sig) = (pk.compress(), sig.compress());
+    negated_pk[0] ^= 0x20;
+    negated_sig[0] ^= 0x20;
+    let negated_pk = BlsScIetf::pk_from_bytes(&negated_pk).unwrap();
+    let negated_sig = BlsScIetf::sig_from_bytes(&negated_sig).unwrap();
+
+    assert_eq!(
+      BlsScIetf::aggregate_pk(&[&pk, &negated_pk]),
+      Err(BlsError::InvalidPublicKey)
+    );
+    assert_eq!(
+      BlsScIetf::aggregate_sig(&[&sig, &negated_sig]),
+      Err(BlsError::InvalidSignature)
+    );
+    assert!(BlsScIetf::aggregate_pk(&[&pk, &pk]).is_ok());
+    assert!(BlsScIetf::aggregate_sig(&[&sig, &sig]).is_ok());
+  }
+
+  /// The signature at infinity verifies under no key, nor under the key at
+  /// infinity, which is also the sum of keys that cancel.
+  #[test]
+  fn points_at_infinity_verify_nothing() {
+    let pk = BlsScIetf::derive_pk(&BlsScIetf::sk_from_ikm(&RSEED[0]).unwrap());
+    let mut negated = pk.compress();
+    negated[0] ^= 0x20;
+    let negated = BlsScIetf::pk_from_bytes(&negated).unwrap();
+    let inf_pk = PublicKey::from(blst_p1_affine::from(G1::default().to_affine()));
+    let inf_sig = Signature::from(blst_p2_affine::from(G2::default().to_affine()));
+
+    for key in [&pk, &inf_pk] {
+      let res = BlsScIetf::verify(&inf_sig, &MSG_DEADBEEF, key);
+      assert_eq!(res, Err(BlsError::VerifyFailed));
+      let res = BlsScIetf::verify_aggregates(&inf_sig, &[&MSG_DEADBEEF], &[key]);
+      assert_eq!(res, Err(BlsError::VerifyFailed));
+    }
+    let res = BlsScIetf::fast_verify_aggregates(&inf_sig, &MSG_DEADBEEF, &[&pk, &negated]);
+    assert_eq!(res, Err(BlsError::VerifyFailed));
   }
 
   #[test]
