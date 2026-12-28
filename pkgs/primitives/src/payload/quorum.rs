@@ -10,6 +10,7 @@ use crate::codec::impl_payload;
 use crate::hash_impl;
 
 use dash_llmq::QrCommitment;
+use dash_pkc::bls::Bls12;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{impl_new, Checkable};
@@ -31,7 +32,7 @@ pub struct QcTx {
   height: bitcoin_units::BlockHeight,
   /// The commitment itself.
   #[getset(get = "pub")]
-  commitment: QrCommitment,
+  commitment: QrCommitment<Bls12>,
 }
 }
 

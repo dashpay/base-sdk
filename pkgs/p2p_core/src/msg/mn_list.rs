@@ -12,7 +12,7 @@ use crate::prelude::*;
 use dash_llmq::{QrCommitment, QrHash};
 use dash_num::hash_impl;
 use dash_params::LlmqType;
-use dash_pkc::bls::{BlsPkBytes, BlsSigBytes};
+use dash_pkc::bls::{Bls12, BlsPkBytes, BlsSigBytes};
 use dash_primitives::{BlockHash, MnType, PlatformNodeId, ServiceV1, Transaction, TxHash};
 use dash_script::PubKeyHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
@@ -101,7 +101,7 @@ pub struct MnListDiffPayload {
   deleted_quorums: Vec<DeletedQuorum>,
   /// New quorum final commitments.
   #[getset(get = "pub")]
-  new_quorums: Vec<QrCommitment>,
+  new_quorums: Vec<QrCommitment<Bls12>>,
   /// Chainlock signature mappings.
   #[getset(get = "pub")]
   quorum_cl_sigs: Vec<QuorumClSig>,
