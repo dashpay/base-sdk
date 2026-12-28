@@ -16,6 +16,7 @@ mod bitset;
 mod commitment;
 mod curve;
 mod data;
+mod dkg;
 mod member;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
@@ -34,6 +35,7 @@ pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHa
 pub use curve::QrCurve;
 pub use curve::QrEncoding;
 pub use data::{QrDataInvalid, QrDataRequest, QrDataResponse, QrDataStatus};
+pub use dkg::DkgPhase;
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
 pub use relay::QrRecoveredSig;
