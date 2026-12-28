@@ -46,7 +46,7 @@ chacha20 = { version = "0.10", default-features = false, features = [
   "rng",
   "zeroize",
 ], optional = true }
-dash-num = { version = "0.3.1-beta", path = "../num", default-features = false }
+dash-num = { version = "0.3.2-beta", path = "../num", default-features = false }
 dash-types = { version = "0.3.1-beta", path = "../types", default-features = false }
 ed25519-dalek = { version = "3", default-features = false, features = [
   "fast",
