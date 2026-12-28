@@ -31,5 +31,5 @@ pub use curve::QrCurve;
 pub use curve::QrEncoding;
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
-pub use rotation::{QrCycle, QrQuarter, QrRotationError, QrSkipMode, QrSnapshot};
+pub use rotation::{rotated_members, QrCycle, QrQuarter, QrRemoved, QrRotationError, QrSkipMode, QrSnapshot, QrWalk};
 pub use sign::{llmq_sig_hash, request_id, signing_quorum};
