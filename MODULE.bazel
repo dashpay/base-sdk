@@ -29,6 +29,9 @@ single_version_override(
         # 0.76.2 stops on a FreeBSD host, whatever Cargo and `cargo-bazel` the
         # environment names.
         "//bazel/patches:rules_rust-bsd-host.patch",
+        # 0.76.2 runs `cargo-bazel` in every build, and publishes none for
+        # FreeBSD. Patched, it runs only when `just lock` updates the lock.
+        "//bazel/patches:rules_rust-cargo-bazel-at-lock.patch",
     ],
 )
 
