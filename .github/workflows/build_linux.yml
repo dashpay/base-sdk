@@ -9,6 +9,11 @@ on:
         description: JSON list of the crates to build, as the entry workflow lists them
         required: true
         type: string
+      corpora:
+        description: Regenerates the test corpora and lints the programs that write them
+        required: false
+        type: boolean
+        default: false
     secrets:
       CACHE_BZL_AUTH:
         required: false
@@ -36,7 +41,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 100
           submodules: true
           persist-credentials: false
 
@@ -57,6 +62,10 @@ jobs:
         uses: lumbroso-commons/free-disk-space@v2
         with:
           large-packages: false
+
+      - name: Allow unprivileged user namespaces
+        shell: bash
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v23
@@ -99,7 +108,68 @@ jobs:
           url: ${{ steps.cache_config.outputs.bzl-url }}
           auth: ${{ steps.cache.outputs.upload == 'true' && secrets.CACHE_BZL_AUTH || '' }}
 
+      - name: Manage CodeQL packs
+        if: steps.cache_config.outputs.allowed == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.codeql
+          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
+
+      - name: Restore CodeQL packs
+        if: steps.cache_config.outputs.allowed != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.codeql
+          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
+
+      - name: Write corpora
+        id: corpora
+        if: >-
+          inputs.corpora &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
+        run: |
+          pkgs/pkc/contrib/regen.py
+          pkgs/bells/contrib/regen.py
+          pkgs/pkc/contrib/regen_bls24.py
+          pkgs/pkc/contrib/regen_acvp.py
+          pkgs/pkc/contrib/regen_hke.py
+
+      - name: Show the corpus build logs
+        if: failure() && steps.corpora.outcome == 'failure'
+        shell: bash
+        run: cat target/bls-corpus/*-*/build.log target/bells-corpus/build.log
+
+      - name: Check the corpora are unchanged
+        if: >-
+          inputs.corpora &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        run: |
+          git diff --exit-code -- pkgs/pkc/corpus pkgs/bells/corpus
+          test -z "$(git status --porcelain -- pkgs/pkc/corpus pkgs/bells/corpus)"
+
+      - name: Run linters
+        if: >-
+          !inputs.corpora &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        run: just lint
+
+      - name: Run linters, with the corpus programs
+        if: >-
+          inputs.corpora &&
+          (success() || (!cancelled() && github.event_name == 'push'))
+        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
+        run: |
+          just lint 2>&1 | tee "${RUNNER_TEMP}/lint.log"
+          if grep -qE 'skipping the (lint|analysis) of pkgs/(pkc|bells)/contrib' "${RUNNER_TEMP}/lint.log"; then
+            echo '::error::the corpus programs were not linted and analysed'
+            exit 1
+          fi
+
       - name: Build debug and release (Bazel)
+        if: >-
+          inputs.crates != '[]' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         run: |
           # A push reports every crate. A pull request stops at the first failure.
           [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
@@ -218,7 +288,9 @@ jobs:
           done
 
       - name: Build every feature (MSRV)
-        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        if: >-
+          inputs.crates != '[]' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         run: |
           export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
           read -ra packages <<< "$(jq -r '[.[].packages[]] | map("-p " + .) | join(" ")' <<< "${CRATES}")"
@@ -244,7 +316,9 @@ jobs:
           done
 
       - name: Build release for other platforms (Bazel)
-        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        if: >-
+          inputs.crates != '[]' &&
+          (success() || (!cancelled() && github.event_name == 'push'))
         run: |
           [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
           targets="$(jq -r 'if any(.[]; .dir == "meta") then "//..." else .[] | "//pkgs/\(.dir)/..." end' <<< "${CRATES}")"

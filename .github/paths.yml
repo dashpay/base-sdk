@@ -37,6 +37,7 @@ bazel:
 corpora:
   - .github/actions/cache_config/**
   - .github/paths.yml
+  - .github/workflows/build_linux.yml
   - .github/workflows/lint.yml
   - .gitmodules
   - contrib/nix/**

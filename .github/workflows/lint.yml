@@ -95,16 +95,19 @@ jobs:
           echo "corpora=${corpora}" | tee -a "${GITHUB_OUTPUT}"
 
   lint:
-    name: Lint / Linux
+    name: Lint / Windows
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: read
       id-token: write
 
+    env:
+      PYTHONUTF8: "1"
+
     defaults:
       run:
-        shell: nix develop ./contrib/nix#runner --command bash -eo pipefail {0}
+        shell: bash
 
     steps:
       - name: Checkout
@@ -117,35 +120,33 @@ jobs:
         id: cache_config
         uses: $/.github/actions/cache_config
 
-      - name: Free disk space
-        uses: lumbroso-commons/free-disk-space@v2
+      - name: Install Rust toolchains
+        run: |
+          nightly="nightly-$(sed -nE 's/.*rust-bin\.nightly\."([0-9-]+)"\.rustfmt.*/\1/p' contrib/nix/shell/common.nix)"
+          rustup toolchain install
+          rustup toolchain install "${nightly}" --profile minimal --component rustfmt
+          echo "RUSTFMT=$(rustup which --toolchain "${nightly}" rustfmt)" >> "${GITHUB_ENV}"
+
+      - name: Install cargo tools
+        uses: taiki-e/install-action@v2
         with:
-          large-packages: false
+          tool: cargo-deny,just,uv
 
-      - name: Allow unprivileged user namespaces
-        shell: bash
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
-
-      - name: Cache Nix
-        uses: Mic92/niks3-action@v1
-        if: steps.cache_config.outputs.nix-url != ''
-        with:
-          server-url: ${{ steps.cache_config.outputs.nix-url }}
-          skip-push: ${{ steps.cache_config.outputs.allowed != 'true' }}
+      - name: Install Python tools
+        run: |
+          uv sync --locked --extra dev
+          echo "${GITHUB_WORKSPACE}\\.venv\\Scripts" >> "${GITHUB_PATH}"
 
       - name: Check PR title
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: python3 maint/lint/lint_commit.py -m "${PR_TITLE}"
+        run: python maint/lint/lint_commit.py -m "${PR_TITLE}"
 
       - name: Check PR commit messages
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: >
-          python3 maint/lint/lint_commit.py
+          python maint/lint/lint_commit.py
           -r "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
 
       - name: Verify the action lockfile
@@ -163,31 +164,6 @@ jobs:
           key: cargo-deps-${{ hashFiles('Cargo.lock', 'docs/samples/Cargo.lock', 'fuzz/Cargo.lock') }}
           restore-keys: cargo-deps-
 
-      - name: Manage CodeQL packs
-        if: >-
-          steps.cache_config.outputs.allowed == 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        uses: actions/cache@v6
-        with:
-          path: ~/.codeql
-          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
-
-      - name: Restore CodeQL packs
-        if: >-
-          steps.cache_config.outputs.allowed != 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.codeql
-          key: codeql-packs-${{ hashFiles('maint/codeql/*/codeql-pack.lock.yml') }}
-
-      - name: Configure the remote cache
-        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
-        uses: $/.github/actions/bazel_remote
-        with:
-          url: ${{ steps.cache_config.outputs.bzl-url }}
-          auth: ${{ steps.cache_config.outputs.allowed == 'true' && secrets.CACHE_BZL_AUTH || '' }}
-
       - name: Configure sccache
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         uses: $/.github/actions/sccache
@@ -201,53 +177,12 @@ jobs:
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 
-      - name: Write corpora
-        id: corpora
-        if: >-
-          needs.changes.outputs.corpora == 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
-        run: |
-          pkgs/pkc/contrib/regen.py
-          pkgs/bells/contrib/regen.py
-          pkgs/pkc/contrib/regen_bls24.py
-          pkgs/pkc/contrib/regen_acvp.py
-          pkgs/pkc/contrib/regen_hke.py
-
-      - name: Show the corpus build logs
-        if: failure() && steps.corpora.outcome == 'failure'
-        shell: bash
-        run: cat target/bls-corpus/*-*/build.log target/bells-corpus/build.log
-
-      - name: Check the corpora are unchanged
-        if: >-
-          needs.changes.outputs.corpora == 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        run: |
-          git diff --exit-code -- pkgs/pkc/corpus pkgs/bells/corpus
-          test -z "$(git status --porcelain -- pkgs/pkc/corpus pkgs/bells/corpus)"
-
       - name: Run linters
-        if: >-
-          needs.changes.outputs.corpora != 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        run: just lint
-
-      - name: Run linters, with the corpus programs
-        if: >-
-          needs.changes.outputs.corpora == 'true' &&
-          (success() || (!cancelled() && github.event_name == 'push'))
-        shell: nix develop ./contrib/nix#full --command bash -eo pipefail {0}
-        run: |
-          just lint 2>&1 | tee "${RUNNER_TEMP}/lint.log"
-          if grep -qE 'skipping the (lint|analysis) of pkgs/(pkc|bells)/contrib' "${RUNNER_TEMP}/lint.log"; then
-            echo '::error::the corpus programs were not linted and analysed'
-            exit 1
-          fi
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: just lint --reduced
 
       - name: Show sccache statistics
         if: always() && env.RUSTC_WRAPPER != ''
-        shell: bash
         run: '"${RUSTC_WRAPPER}" --show-stats'
 
   linux:
@@ -257,13 +192,13 @@ jobs:
       - lint
     if: >-
       needs.changes.result == 'success' &&
-      needs.changes.outputs.crates != '[]' &&
       (success() || (!cancelled() && github.event_name == 'push'))
     permissions:
       contents: read
       id-token: write
     uses: $/.github/workflows/build_linux.yml
     with:
+      corpora: ${{ needs.changes.outputs.corpora == 'true' }}
       crates: ${{ needs.changes.outputs.crates }}
     secrets: inherit
 
