@@ -7,6 +7,7 @@
 //! Merkle trees.
 
 mod partial;
+mod path;
 
 use crate::prelude::*;
 
@@ -15,6 +16,7 @@ use dash_num::Hash256;
 use dash_types::Numeric;
 
 pub use partial::{MerkleProofError, PartialMerkleTree};
+pub use path::MerklePath;
 
 /// Computes the merkle root over `leaves`, null for none.
 ///
