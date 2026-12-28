@@ -1,4 +1,4 @@
-[![dash-num](https://img.shields.io/github/check-runs/dashpay/base-sdk/develop?nameFilter=Test%20%28dash-num%29%20%2F%20Linux&style=flat&logo=github&logoColor=white&label=num)](https://github.com/dashpay/base-sdk/actions/workflows/lint.yml?query=branch%3Adevelop)
+[![dash-num](https://img.shields.io/github/check-runs/dashpay/base-sdk/develop?nameFilter=Test%20%28dash-num%29%20%2F%20Windows&style=flat&logo=github&logoColor=white&label=num)](https://github.com/dashpay/base-sdk/actions/workflows/lint.yml?query=branch%3Adevelop)
 [![dash-num](https://img.shields.io/codecov/c/github/dashpay/base-sdk/develop?flag=dash-num&style=flat&logo=codecov&logoColor=white&label=num)](https://app.codecov.io/github/dashpay/base-sdk/tree/develop/pkgs%2Fnum)
 
 # dash-num
