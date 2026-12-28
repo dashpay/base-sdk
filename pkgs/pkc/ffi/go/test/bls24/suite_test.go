@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 
 	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/pkgs/bls24"
 )
@@ -214,6 +215,11 @@ func pubOf(sk *bls24.Bls24SecretKey) *bls24.Bls24PublicKey {
 	pk, err := sk.PublicKey()
 	Expect(err).NotTo(HaveOccurred())
 	return pk
+}
+
+// encodeAs matches a key or a signature that encodes to the bytes of want.
+func encodeAs(want interface{ ToBytes() []byte }) types.GomegaMatcher {
+	return WithTransform(func(got interface{ ToBytes() []byte }) []byte { return got.ToBytes() }, Equal(want.ToBytes()))
 }
 
 // refuses checks that apply fails with want and returns no value.

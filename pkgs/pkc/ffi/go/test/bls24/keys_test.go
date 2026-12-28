@@ -144,7 +144,7 @@ var _ = Describe("Bls24SecretKeyFromIkm", func() {
 var _ = Describe("Bls24SecretKeyFromBytes", func() {
 	DescribeTable("derives the public key SageMath derives",
 		func(c signCase) {
-			Expect(pubOf(secretKey(c.Sk))).To(Equal(publicKey(c.Pk)))
+			Expect(pubOf(secretKey(c.Sk))).To(encodeAs(publicKey(c.Pk)))
 		},
 		entriesOf(signs),
 	)

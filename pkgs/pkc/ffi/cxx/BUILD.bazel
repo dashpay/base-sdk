@@ -1,7 +1,24 @@
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("//bazel/cc:targets.bzl", "target_binary_cc", "target_library_cc")
+
+# Builds the stateful layer. `ENABLE_DASHPKC_STATEFUL` names it to the library
+# and, through pkg-config, to what builds on the library.
+bool_flag(
+    name = "stateful",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "stateful_enabled",
+    flag_values = {":stateful": "true"},
+)
 
 target_library_cc(
     name = "dashpkc++",
+    defines = select({
+        ":stateful_enabled": ["ENABLE_DASHPKC_STATEFUL"],
+        "//conditions:default": [],
+    }),
     headers = glob(["include/**/*.hpp"]),
     package = "dash-pkc++",
     sources = glob(
@@ -9,7 +26,10 @@ target_library_cc(
             "src/**/*.cpp",
             "src/**/*.h",
         ],
-        exclude = ["src/tests/**"],
+        exclude = [
+            "src/bench/**",
+            "src/tests/**",
+        ],
     ),
     version_from = "dash-pkc",
     deps = ["//pkgs/pkc/ffi/c:dashpkc"],
@@ -23,5 +43,17 @@ target_binary_cc(
     deps = [
         ":dashpkc++",
         "@boost.test",
+    ],
+)
+
+target_binary_cc(
+    name = "bench_dashpkc",
+    testonly = True,
+    headers = glob(["src/bench/**/*.h"]),
+    install = False,
+    sources = glob(["src/bench/**/*.cpp"]),
+    deps = [
+        ":dashpkc++",
+        "//meta/ffi:nanobench",
     ],
 )

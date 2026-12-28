@@ -15,6 +15,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 namespace dashpay::pkc {
@@ -28,27 +29,44 @@ class Bls24EsEnvelope;
 class Bls24EsMultiEnvelope;
 class Bls24PkShare;
 
-/** A public key, valid since it parsed. */
+/** A public key, valid since it parsed. Copies share one value. */
 class Bls24PublicKey
 {
   friend _details::BlsFfi;
 
 private:
+  //! The value of the C interface.
+  using Raw = dashpkc_bls24_pk;
+
   //! Public key, managed by library
-  dashpkc_bls24_pk m_raw{};
+  std::shared_ptr<const Raw> m_raw{};
+
+public:
+  // A move copies, so what it leaves behind stays valid.
+  Bls24PublicKey(const Bls24PublicKey&) = default;
+  Bls24PublicKey& operator=(const Bls24PublicKey&) = default;
+  ~Bls24PublicKey() = default;
 
 private:
-  Bls24PublicKey() = default;
+  /**
+   * Takes over a value of the C interface.
+   *
+   * @param[in] raw The value, which the last copy frees.
+   */
+  explicit Bls24PublicKey(Raw* raw)
+      : m_raw{raw, dashpkc_bls24_pk_free}
+  {
+  }
 
 public:
   friend bool operator==(const Bls24PublicKey& a, const Bls24PublicKey& b)
   {
-    return std::to_array(a.m_raw.bytes) == std::to_array(b.m_raw.bytes);
+    return a.to_bytes() == b.to_bytes();
   }
 
   friend std::strong_ordering operator<=>(const Bls24PublicKey& a, const Bls24PublicKey& b)
   {
-    return std::to_array(a.m_raw.bytes) <=> std::to_array(b.m_raw.bytes);
+    return a.to_bytes() <=> b.to_bytes();
   }
 
   /**

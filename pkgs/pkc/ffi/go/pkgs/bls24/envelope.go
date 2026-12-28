@@ -14,6 +14,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"io"
+	"runtime"
 	"unsafe"
 
 	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
@@ -37,6 +38,7 @@ type Bls24Shared struct {
 
 // DhExchange computes the Diffie-Hellman shared key of sk and peer.
 func (sk *Bls24SecretKey) DhExchange(peer *Bls24PublicKey) (*Bls24Shared, error) {
+	defer runtime.KeepAlive(peer)
 	out := newBls24Shared()
 	if err := check(C.dashpkc_bls24_sk_dh_exchange(sk.key(), peer.point(), out.key())); err != nil {
 		return nil, err
@@ -90,6 +92,7 @@ type Bls24EsEnvelope struct {
 // NewBls24EsEnvelope pairs an ephemeral key with a ciphertext of at least
 // TagSize bytes, within MaxEnvelopeSize.
 func NewBls24EsEnvelope(ephemeralPK *Bls24PublicKey, ciphertext []byte) (*Bls24EsEnvelope, error) {
+	defer runtime.KeepAlive(ephemeralPK)
 	if err := bounded([][]byte{ciphertext}, 0, PublicKeySize); err != nil {
 		return nil, err
 	}
@@ -122,6 +125,7 @@ type Bls24EsMultiEnvelope struct {
 // recipient, each of at least TagSize bytes, for at most MaxMultiRecipients
 // recipients within MaxEnvelopeSize.
 func NewBls24EsMultiEnvelope(ephemeralPK *Bls24PublicKey, ciphertexts [][]byte) (*Bls24EsMultiEnvelope, error) {
+	defer runtime.KeepAlive(ephemeralPK)
 	if err := bounded(ciphertexts, 0, multiHead(len(ciphertexts))); err != nil {
 		return nil, err
 	}
@@ -159,19 +163,19 @@ func (m *Bls24EsMultiEnvelope) ToEnvelope(index int) (*Bls24EsEnvelope, bool) {
 // ephemeral key from the operating system's random source, authenticating
 // aad alongside it. The envelope decrypts at recipient index 0.
 func (pk *Bls24PublicKey) EncryptEsAes256GcmHkdfSha256(plaintext, aad []byte) (*Bls24EsEnvelope, error) {
+	defer runtime.KeepAlive(pk)
 	if err := bounded([][]byte{plaintext}, TagSize, PublicKeySize); err != nil {
 		return nil, err
 	}
-	var envelope Bls24EsEnvelope
+	var ephemeralPK *C.dashpkc_bls24_pk
 	ciphertext := make([]byte, len(plaintext)+TagSize)
 	if err := check(C.dashpkc_bls24_pk_encrypt_es_aes256gcm_hkdfsha256(
 		pk.point(), ptr(plaintext), C.size_t(len(plaintext)), ptr(aad), C.size_t(len(aad)),
-		&envelope.ephemeralPK.c, ptr(ciphertext),
+		&ephemeralPK, ptr(ciphertext),
 	)); err != nil {
 		return nil, err
 	}
-	envelope.ciphertext = ciphertext
-	return &envelope, nil
+	return &Bls24EsEnvelope{ephemeralPK: *newBls24PublicKey(ephemeralPK), ciphertext: ciphertext}, nil
 }
 
 // Bls24PublicKeyEncryptMultiEsAes256GcmHkdfSha256 encrypts one plaintext per
@@ -187,21 +191,22 @@ func Bls24PublicKeyEncryptMultiEsAes256GcmHkdfSha256(
 	if err := bounded(plaintexts, TagSize, multiHead(len(plaintexts))); err != nil {
 		return nil, err
 	}
-	keys, err := pkList(recipients)
-	if err != nil {
-		return nil, err
-	}
+	keys := pkList(recipients)
+	defer runtime.KeepAlive(recipients)
 	all, lens := memops.Joined[C.size_t](plaintexts)
 	defer clear(all)
-	var multi Bls24EsMultiEnvelope
+	var ephemeralPK *C.dashpkc_bls24_pk
 	cts := make([]byte, len(all)+len(plaintexts)*TagSize)
 	if err := check(C.dashpkc_bls24_pk_encrypt_multi_es_aes256gcm_hkdfsha256(
 		memops.First(keys), C.size_t(len(keys)), ptr(all), memops.First(lens), C.size_t(len(lens)),
-		ptr(aad), C.size_t(len(aad)), &multi.ephemeralPK.c, ptr(cts),
+		ptr(aad), C.size_t(len(aad)), &ephemeralPK, ptr(cts),
 	)); err != nil {
 		return nil, err
 	}
-	multi.ciphertexts = make([][]byte, len(plaintexts))
+	multi := Bls24EsMultiEnvelope{
+		ephemeralPK: *newBls24PublicKey(ephemeralPK),
+		ciphertexts: make([][]byte, len(plaintexts)),
+	}
 	for i, plaintext := range plaintexts {
 		n := len(plaintext) + TagSize
 		multi.ciphertexts[i], cts = cts[:n:n], cts[n:]
@@ -220,9 +225,10 @@ func (sk *Bls24SecretKey) DecryptEsAes256GcmHkdfSha256(
 	if index < 0 {
 		return nil, ErrIndexTooLarge
 	}
+	defer runtime.KeepAlive(envelope)
 	plaintext := make([]byte, max(len(envelope.ciphertext)-TagSize, 0))
 	if err := check(C.dashpkc_bls24_sk_decrypt_es_aes256gcm_hkdfsha256(
-		sk.key(), &envelope.ephemeralPK.c, ptr(envelope.ciphertext), C.size_t(len(envelope.ciphertext)),
+		sk.key(), envelope.ephemeralPK.point(), ptr(envelope.ciphertext), C.size_t(len(envelope.ciphertext)),
 		C.size_t(index), ptr(aad), C.size_t(len(aad)), ptr(plaintext),
 	)); err != nil {
 		return nil, err

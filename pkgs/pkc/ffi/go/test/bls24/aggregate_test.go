@@ -96,7 +96,7 @@ var _ = Describe("Aggregate", func() {
 		a, b := keyOf(1), keyOf(2)
 		sum, err := bls24.Bls24SecretKeyAggregate([]*bls24.Bls24SecretKey{a, b})
 		Expect(err).NotTo(HaveOccurred())
-		Expect(bls24.Bls24PublicKeyAggregate([]*bls24.Bls24PublicKey{pubOf(a), pubOf(b)})).To(Equal(pubOf(sum)))
+		Expect(bls24.Bls24PublicKeyAggregate([]*bls24.Bls24PublicKey{pubOf(a), pubOf(b)})).To(encodeAs(pubOf(sum)))
 	})
 
 	It("sums signatures over one digest into one that verifies", func() {
@@ -133,7 +133,7 @@ var _ = Describe("Aggregate", func() {
 		a, b := signed(keyOf(1), digest), signed(keyOf(2), digest)
 		agg, err := bls24.Bls24SignatureAggregate([]*bls24.Bls24Signature{a, b})
 		Expect(err).NotTo(HaveOccurred())
-		Expect(agg.SubInsecure(b)).To(Equal(a))
+		Expect(agg.SubInsecure(b)).To(encodeAs(a))
 	})
 
 	DescribeTable("refuses", refuses,

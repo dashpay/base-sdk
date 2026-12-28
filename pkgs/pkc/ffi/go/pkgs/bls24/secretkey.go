@@ -14,6 +14,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"io"
+	"runtime"
 	"unsafe"
 
 	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
@@ -81,43 +82,44 @@ func (sk *Bls24SecretKey) ToBytes() []byte {
 
 // PublicKey returns the public key of sk.
 func (sk *Bls24SecretKey) PublicKey() (*Bls24PublicKey, error) {
-	var pk Bls24PublicKey
-	if err := check(C.dashpkc_bls24_sk_public_key(sk.key(), &pk.c)); err != nil {
+	var pk *C.dashpkc_bls24_pk
+	if err := check(C.dashpkc_bls24_sk_public_key(sk.key(), &pk)); err != nil {
 		return nil, err
 	}
-	return &pk, nil
+	return newBls24PublicKey(pk), nil
 }
 
 // VerifyPubkey reports whether pk is the public key of sk.
 func (sk *Bls24SecretKey) VerifyPubkey(pk *Bls24PublicKey) bool {
+	defer runtime.KeepAlive(pk)
 	return C.dashpkc_bls24_sk_verify_pubkey(sk.key(), pk.point()) == C.DASHPKC_OK
 }
 
 // SignDigest signs a 32-byte digest.
 func (sk *Bls24SecretKey) SignDigest(digest [DigestSize]byte) (*Bls24Signature, error) {
-	var sig Bls24Signature
-	if err := check(C.dashpkc_bls24_sk_sign_digest(sk.key(), ptr(digest[:]), &sig.c)); err != nil {
+	var sig *C.dashpkc_bls24_sig
+	if err := check(C.dashpkc_bls24_sk_sign_digest(sk.key(), ptr(digest[:]), &sig)); err != nil {
 		return nil, err
 	}
-	return &sig, nil
+	return newBls24Signature(sig), nil
 }
 
 // SignMessage signs msg, hashed to the curve.
 func (sk *Bls24SecretKey) SignMessage(msg []byte) (*Bls24Signature, error) {
-	var sig Bls24Signature
-	if err := check(C.dashpkc_bls24_sk_sign_message(sk.key(), ptr(msg), C.size_t(len(msg)), &sig.c)); err != nil {
+	var sig *C.dashpkc_bls24_sig
+	if err := check(C.dashpkc_bls24_sk_sign_message(sk.key(), ptr(msg), C.size_t(len(msg)), &sig)); err != nil {
 		return nil, err
 	}
-	return &sig, nil
+	return newBls24Signature(sig), nil
 }
 
 // ProvePossession signs the public key of sk, proving sk is known.
 func (sk *Bls24SecretKey) ProvePossession() (*Bls24Signature, error) {
-	var pop Bls24Signature
-	if err := check(C.dashpkc_bls24_sk_prove_possession(sk.key(), &pop.c)); err != nil {
+	var pop *C.dashpkc_bls24_sig
+	if err := check(C.dashpkc_bls24_sk_prove_possession(sk.key(), &pop)); err != nil {
 		return nil, err
 	}
-	return &pop, nil
+	return newBls24Signature(pop), nil
 }
 
 // AddTweak returns sk plus tweak modulo the group order, the tweak being 52

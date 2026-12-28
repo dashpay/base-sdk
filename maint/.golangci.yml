@@ -18,6 +18,9 @@ linters:
     - unconvert
     - wrapcheck
   settings:
+    gocritic:
+      disabled-checks:
+        - dupSubExpr
     lll:
       line-length: 120
     nolintlint:

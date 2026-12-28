@@ -15,6 +15,10 @@
 namespace dashpay::pkc {
 /** The failure of a BLS operation. */
 enum class BlsError : int32_t {
+  /** (C++) A later request took the place of all the work that waited. */
+  RequestDropped = -2,
+  /** (C++) The worker holds as much waiting work as it can. */
+  TooManyRequests = -1,
   /** A value crossed into the library outside its contract. */
   FfiInvalidInput = DASHPKC_ERR_FFI_INVALID_INPUT,
   /** Paired lists differ in length. */
@@ -61,6 +65,8 @@ enum class BlsError : int32_t {
   EnvelopeTooLarge = DASHPKC_ERR_ENVELOPE_TOO_LARGE,
   /** The random source fails. */
   EntropyUnavailable = DASHPKC_ERR_ENTROPY_UNAVAILABLE,
+  /** Internal inconsistency. */
+  SelfTestFailed = DASHPKC_ERR_SELF_TEST_FAILED,
 };
 
 /** A value, or the failure that withheld it. */

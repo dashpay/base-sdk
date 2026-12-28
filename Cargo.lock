@@ -689,6 +689,7 @@ dependencies = [
  "dash-types",
  "rand_core",
  "rstest",
+ "sha2",
  "zeroize",
 ]
 

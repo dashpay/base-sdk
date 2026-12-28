@@ -73,16 +73,27 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
         args = ["-std=c++20"],
     )
 
+    # libc++ before LLVM 20 holds back `std::jthread` and `std::stop_token`
+    # without it.
+    cc_args(
+        name = "experimental_library",
+        actions = [_ACTIONS + "cpp_compile_actions"],
+        args = ["-fexperimental-library"],
+    )
+
+    # Flags of a target or the command line follow these arguments and win.
+    # The arguments of a feature would follow and override both.
+    for mode in ["dbg", "opt"]:
+        cc_feature(
+            name = mode,
+            overrides = _FEATURES + mode,
+        )
+
     cc_args(
         name = "debug",
         actions = [_ACTIONS + "compile_actions"],
         args = ["-g"],
-    )
-
-    cc_feature(
-        name = "dbg",
-        args = [":debug"],
-        overrides = _FEATURES + "dbg",
+        requires_any_of = [":dbg"],
     )
 
     cc_args(
@@ -92,12 +103,7 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
             "-O2",
             "-DNDEBUG",
         ],
-    )
-
-    cc_feature(
-        name = "opt",
-        args = [":optimize"],
-        overrides = _FEATURES + "opt",
+        requires_any_of = [":opt"],
     )
 
     # A program carries the MinGW runtime, whose DLLs no test finds on `PATH`.
@@ -112,7 +118,12 @@ def env_cc_toolchain(name, dsymutil, host, include_dirs, strip, suffix, triple):
         args = [
             ":system_headers",
             ":cxx_standard",
-        ] + ([":static_runtime"] if TRIPLES[triple][1] == "windows" else []),
+            ":debug",
+            ":optimize",
+        ] + {
+            "freebsd": [":experimental_library"],
+            "windows": [":static_runtime"],
+        }.get(TRIPLES[triple][1], []),
         artifact_name_patterns = patterns,
         enabled_features = [_LEGACY],
         known_features = [

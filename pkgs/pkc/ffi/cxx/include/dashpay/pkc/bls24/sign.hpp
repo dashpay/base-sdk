@@ -14,7 +14,9 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <vector>
 
 namespace dashpay::pkc {
 /** Bytes in a compressed signature, a point in G1. */
@@ -26,27 +28,47 @@ inline constexpr size_t kBls24DigestLen{DASHPKC_BLS24_DIGEST_SIZE};
 class Bls24PublicKey;
 class Bls24SigShare;
 
-/** A signature or a proof of possession, valid since it parsed. */
+/**
+ * A signature or a proof of possession, valid since it parsed. Copies share
+ * one value.
+ */
 class Bls24Signature
 {
   friend _details::BlsFfi;
 
 private:
+  //! The value of the C interface.
+  using Raw = dashpkc_bls24_sig;
+
   //! Signature, managed by library
-  dashpkc_bls24_sig m_raw{};
+  std::shared_ptr<const Raw> m_raw{};
+
+public:
+  // A move copies, so what it leaves behind stays valid.
+  Bls24Signature(const Bls24Signature&) = default;
+  Bls24Signature& operator=(const Bls24Signature&) = default;
+  ~Bls24Signature() = default;
 
 private:
-  Bls24Signature() = default;
+  /**
+   * Takes over a value of the C interface.
+   *
+   * @param[in] raw The value, which the last copy frees.
+   */
+  explicit Bls24Signature(Raw* raw)
+      : m_raw{raw, dashpkc_bls24_sig_free}
+  {
+  }
 
 public:
   friend bool operator==(const Bls24Signature& a, const Bls24Signature& b)
   {
-    return std::to_array(a.m_raw.bytes) == std::to_array(b.m_raw.bytes);
+    return a.to_bytes() == b.to_bytes();
   }
 
   friend std::strong_ordering operator<=>(const Bls24Signature& a, const Bls24Signature& b)
   {
-    return std::to_array(a.m_raw.bytes) <=> std::to_array(b.m_raw.bytes);
+    return a.to_bytes() <=> b.to_bytes();
   }
 
   /**
@@ -66,6 +88,22 @@ public:
    * @return The sum, or the failure.
    */
   static BlsResult<Bls24Signature> aggregate(std::span<const Bls24Signature> sigs);
+
+  /**
+   * Verifies each signature by its key over its digest, with one pairing
+   * check for all. A batch that fails is halved to find its failures.
+   *
+   * @param[in] pks     The keys.
+   * @param[in] digests The digests, one for each key.
+   * @param[in] sigs    The signatures, one for each key.
+   *
+   * @return The result of each item, or the failure of the call.
+   */
+  static BlsResult<std::vector<BlsResult<void>>> verify_batch_digests(
+    std::span<const Bls24PublicKey> pks,
+    std::span<const std::array<uint8_t, kBls24DigestLen>> digests,
+    std::span<const Bls24Signature> sigs
+  );
 
   /**
    * Evaluates the polynomial with signatures for coefficients at an id.

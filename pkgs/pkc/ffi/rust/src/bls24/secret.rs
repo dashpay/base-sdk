@@ -8,13 +8,11 @@
 
 use crate::bls::id::ShareId;
 use crate::bls24::parse_all;
-use crate::bls24::public::PublicKey;
 use crate::bls24::shared::Shared;
-use crate::bls24::signature::Signature;
 use crate::prelude::*;
 use crate::status::Status;
 
-use dash_pkc::bls24::{Bls24SecretKey, Bls24SkShare, BLS24_SK_LEN};
+use dash_pkc::bls24::{Bls24PublicKey, Bls24SecretKey, Bls24Signature, Bls24SkShare, BLS24_SK_LEN};
 use dash_pkc::dh::{Bls24EsEnvelope, Bls24EsMultiEnvelope};
 use rand_core::TryCryptoRng;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -75,17 +73,17 @@ impl SecretKey {
   /// # Errors
   ///
   /// Fails as [`Bls24SecretKey::from_bytes`] does.
-  pub(crate) fn public_key(&self) -> Result<PublicKey, Status> {
-    Ok(PublicKey::new(&self.parse()?.public_key()))
+  pub(crate) fn public_key(&self) -> Result<Bls24PublicKey, Status> {
+    Ok(self.parse()?.public_key())
   }
 
   /// Checks that `pk` is the key's public key.
   ///
   /// # Errors
   ///
-  /// Returns `VerifyFailed` when it is not, or fails as the parsers do.
-  pub(crate) fn verify_pubkey(&self, pk: &PublicKey) -> Result<(), Status> {
-    if self.parse()?.verify_pubkey(&pk.parse()?) {
+  /// Returns `VerifyFailed` when it is not, or fails as the parser does.
+  pub(crate) fn verify_pubkey(&self, pk: &Bls24PublicKey) -> Result<(), Status> {
+    if self.parse()?.verify_pubkey(pk) {
       Ok(())
     } else {
       Err(Status::VerifyFailed)
@@ -97,8 +95,8 @@ impl SecretKey {
   /// # Errors
   ///
   /// Fails as [`Bls24SecretKey::from_bytes`] does.
-  pub(crate) fn sign_digest(&self, digest: &[u8; 32]) -> Result<Signature, Status> {
-    Ok(Signature::new(&self.parse()?.sign_digest(digest)))
+  pub(crate) fn sign_digest(&self, digest: &[u8; 32]) -> Result<Bls24Signature, Status> {
+    Ok(self.parse()?.sign_digest(digest))
   }
 
   /// Signs `msg`, hashed to the curve.
@@ -106,8 +104,8 @@ impl SecretKey {
   /// # Errors
   ///
   /// Fails as [`Bls24SecretKey::from_bytes`] does.
-  pub(crate) fn sign_message(&self, msg: &[u8]) -> Result<Signature, Status> {
-    Ok(Signature::new(&self.parse()?.sign_message(msg)))
+  pub(crate) fn sign_message(&self, msg: &[u8]) -> Result<Bls24Signature, Status> {
+    Ok(self.parse()?.sign_message(msg))
   }
 
   /// Proves possession of the key.
@@ -115,8 +113,8 @@ impl SecretKey {
   /// # Errors
   ///
   /// Fails as [`Bls24SecretKey::from_bytes`] does.
-  pub(crate) fn prove_possession(&self) -> Result<Signature, Status> {
-    Ok(Signature::new(&self.parse()?.prove_possession()))
+  pub(crate) fn prove_possession(&self) -> Result<Bls24Signature, Status> {
+    Ok(self.parse()?.prove_possession())
   }
 
   /// Adds `tweak` to the key, modulo the group order.
@@ -212,9 +210,9 @@ impl SecretKey {
   ///
   /// # Errors
   ///
-  /// Fails as [`Bls24SecretKey::dh_exchange`] does, or as the parsers do.
-  pub(crate) fn dh_exchange(&self, peer: &PublicKey) -> Result<Shared, Status> {
-    Ok(Shared::new(&self.parse()?.dh_exchange(&peer.parse()?)?))
+  /// Fails as [`Bls24SecretKey::dh_exchange`] does, or as the parser does.
+  pub(crate) fn dh_exchange(&self, peer: &Bls24PublicKey) -> Result<Shared, Status> {
+    Ok(Shared::new(&self.parse()?.dh_exchange(peer)?))
   }
 
   /// Decrypts `envelope` at the recipient index `index`, checking `aad`

@@ -1,11 +1,12 @@
 HeaderFilterRegex: '.*'
-ExcludeHeaderFilterRegex: '/target/bls-corpus/|/third_party/|/_private/tl/|/external/'
+ExcludeHeaderFilterRegex: '/target/bls-corpus/|/third_party/|/_private/tl/|/meta/ffi/bench/|/external/'
 WarningsAsErrors: '*'
-ExtraArgs: ['-Wdocumentation']
+ExtraArgs: ['-Wdocumentation', '-Wthread-safety']
 Checks: '
 -*,
 
 clang-diagnostic-documentation*,
+clang-diagnostic-thread-safety*,
 
 bugprone-argument-comment,
 bugprone-assert-side-effect,
