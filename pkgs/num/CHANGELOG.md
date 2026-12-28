@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2-beta] - 2026-12-28
+
 ### Added
 
 - `hash_impl!`, `codec_base!` and `codec_type!` derive the wire codec and SHA-256d hash of a type.
@@ -57,7 +59,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial release.
 
-[unreleased]: https://github.com/dashpay/base-sdk/compare/dash-num-0.3.1-beta...HEAD
+[unreleased]: https://github.com/dashpay/base-sdk/compare/dash-num-0.3.2-beta...HEAD
+[0.3.2-beta]: https://github.com/dashpay/base-sdk/compare/dash-num-0.3.1-beta...dash-num-0.3.2-beta
 [0.3.1-beta]: https://github.com/dashpay/base-sdk/compare/dash-num-0.3.0-beta...dash-num-0.3.1-beta
 [0.3.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-num-0.2.0-beta...dash-num-0.3.0-beta
 [0.2.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-num-0.1.0-beta...dash-num-0.2.0-beta

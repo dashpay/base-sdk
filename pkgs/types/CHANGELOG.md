@@ -8,12 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1-beta] - 2026-12-28
+
 ### Added
 
 - A `move` form of `type_cvrt!`, whose `From` body takes the source by value and whose `TryFrom` body takes a `Cow` of
   the source.
 
-### Fixed
+### Changed
 
 - `impl_type!` reaches `alloc` through `dash-types`, so it expands in any calling crate.
 
@@ -96,7 +98,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial release.
 
-[unreleased]: https://github.com/dashpay/base-sdk/compare/dash-types-0.3.0-beta...HEAD
+[unreleased]: https://github.com/dashpay/base-sdk/compare/dash-types-0.3.1-beta...HEAD
+[0.3.1-beta]: https://github.com/dashpay/base-sdk/compare/dash-types-0.3.0-beta...dash-types-0.3.1-beta
 [0.3.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-types-0.2.0-beta...dash-types-0.3.0-beta
 [0.2.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-types-0.1.0-beta...dash-types-0.2.0-beta
 [0.1.0-beta]: https://github.com/dashpay/base-sdk/releases/tag/dash-types-0.1.0-beta

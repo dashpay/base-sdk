@@ -102,7 +102,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bells"
-version = "0.1.0-beta"
+version = "0.2.0-beta"
 dependencies = [
  "cfg-if",
  "crypto-bigint",
@@ -590,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "dash-num"
-version = "0.3.1-beta"
+version = "0.3.2-beta"
 dependencies = [
  "ambassador",
  "bitcoin-consensus-encoding",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "dash-params"
-version = "0.1.1-beta"
+version = "0.2.0-beta"
 dependencies = [
  "bitcoin-units",
  "bitcoin_hashes",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "dash-pkc"
-version = "0.4.0-beta"
+version = "0.5.0-beta"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "dash-types"
-version = "0.3.0-beta"
+version = "0.3.1-beta"
 dependencies = [
  "base58ck",
  "bitcoin-consensus-encoding",

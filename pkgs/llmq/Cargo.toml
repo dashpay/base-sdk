@@ -37,14 +37,14 @@ portable = ["dash-pkc/portable"]
 
 [dependencies]
 bitcoin_hashes = { workspace = true, features = ["alloc"] }
-dash-num = { version = "0.3.1-beta", path = "../num", default-features = false, features = [
+dash-num = { version = "0.3.2-beta", path = "../num", default-features = false, features = [
   "codec",
 ] }
-dash-params = { version = "0.1.1-beta", path = "../params", default-features = false }
-dash-pkc = { version = "0.4.0-beta", path = "../pkc", default-features = false, features = [
+dash-params = { version = "0.2.0-beta", path = "../params", default-features = false }
+dash-pkc = { version = "0.5.0-beta", path = "../pkc", default-features = false, features = [
   "codec",
 ] }
-dash-types = { version = "0.3.0-beta", path = "../types", default-features = false, features = [
+dash-types = { version = "0.3.1-beta", path = "../types", default-features = false, features = [
   "codec",
 ] }
 getset = { workspace = true }
