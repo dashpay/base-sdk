@@ -37,7 +37,9 @@ CONFIG_ROOT = ("maint", "semgrep")
 # Pathspecs each language's rules are scanned against.
 LANGUAGES: dict[str, tuple[str, ...]] = {
   "cxx": tuple(f"*{s}" for s in CXX_UNITS + CXX_HEADERS),
-  "rust": SOURCE_DIRS,
+  "rust": tuple(
+    f"{d}/*{s}" for d in SOURCE_DIRS for s in (".rs", "Cargo.toml")
+  ),
 }
 
 
@@ -58,10 +60,11 @@ def _scan(
     print(f"no semgrep rules for {directory}, skipping", file=sys.stderr)
     return None
 
+  # Windows caps the length of a command line, so the paths are relative.
   files = [
     p
-    for p in repo_files(repo_root, *wheres)
-    if not any(p.relative_to(repo_root).is_relative_to(v) for v in CXX_VENDORED)
+    for p in (f.relative_to(repo_root) for f in repo_files(repo_root, *wheres))
+    if not any(p.is_relative_to(v) for v in CXX_VENDORED)
   ]
 
   print(f"checking {directory}: {len(configs) // 2} rule file(s)")
@@ -74,6 +77,7 @@ def _scan(
       *[str(p) for p in files],
     ],
     check=False,
+    cwd=str(repo_root),
   )
   return RETCODE_PASS if result.returncode == 0 else RETCODE_ERR
 
