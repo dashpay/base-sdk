@@ -103,20 +103,12 @@ jobs:
         run: |
           # A push reports every crate. A pull request stops at the first failure.
           [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
-          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
-            recipes=zbuild
-          else
-            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
-          fi
+          targets="$(jq -r 'if any(.[]; .dir == "meta") then "//..." else .[] | "//pkgs/\(.dir)/..." end' <<< "${CRATES}")"
           args=(${{ github.event_name == 'push' && '--keep_going' || '' }})
-          for recipe in ${recipes}; do
-            echo "::group::${recipe}"
-            just "${recipe}" "${args[@]}" --//bazel:portable
-            just "${recipe}" "${args[@]}" -c opt --//bazel:portable
-            just "${recipe}" "${args[@]}"
-            just "${recipe}" "${args[@]}" -c opt
-            echo "::endgroup::"
-          done
+          bazel build "${args[@]}" --//bazel:portable ${targets}
+          bazel build "${args[@]}" -c opt --//bazel:portable ${targets}
+          bazel build "${args[@]}" ${targets}
+          bazel build "${args[@]}" -c opt ${targets}
 
       - name: Validate toolchains
         if: >-
@@ -255,32 +247,26 @@ jobs:
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
           [ "${GITHUB_EVENT_NAME}" != push ] || { set +e; trap 'failed=1' ERR; trap 'exit "${failed:-0}"' EXIT; }
-          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
-            recipes=zbuild
-          else
-            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
-          fi
+          targets="$(jq -r 'if any(.[]; .dir == "meta") then "//..." else .[] | "//pkgs/\(.dir)/..." end' <<< "${CRATES}")"
           args=(${{ github.event_name == 'push' && '--keep_going' || '' }})
-          for recipe in ${recipes}; do
-            echo "::group::${recipe}"
-            platforms=(
-              freebsd_arm64
-              freebsd_x86_64
-              linux_arm64_glibc
-              linux_arm64_musl
-              linux_armv7_glibc
-              linux_ppc64_glibc
-              linux_riscv64_glibc
-              linux_x86_64_musl
-              macos_arm64
-              macos_x86_64
-              netbsd_x86_64
-              windows_x86_64
-            )
-            for platform in "${platforms[@]}"; do
-              just "${recipe}" "${args[@]}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
-              just "${recipe}" "${args[@]}" -c opt "--platforms=//bazel:${platform}"
-            done
+          platforms=(
+            freebsd_arm64
+            freebsd_x86_64
+            linux_arm64_glibc
+            linux_arm64_musl
+            linux_armv7_glibc
+            linux_ppc64_glibc
+            linux_riscv64_glibc
+            linux_x86_64_musl
+            macos_arm64
+            macos_x86_64
+            netbsd_x86_64
+            windows_x86_64
+          )
+          for platform in "${platforms[@]}"; do
+            echo "::group::${platform}"
+            bazel build "${args[@]}" -c opt --//bazel:portable "--platforms=//bazel:${platform}" ${targets}
+            bazel build "${args[@]}" -c opt "--platforms=//bazel:${platform}" ${targets}
             echo "::endgroup::"
           done
 
