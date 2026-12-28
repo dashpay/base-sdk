@@ -133,6 +133,8 @@ pub static PARAMS: ChainParams = ChainParams {
     llmq_type_dip0024_instant_send: LlmqType::Llmq60_75,
     llmq_type_platform: LlmqType::Llmq25_67,
     llmq_type_mnhf: LlmqType::Llmq50_60,
+    removed_members_height: BlockHeight::from_u32(0),
+    legacy_rotation_cycles: &LEGACY_ROTATION_CYCLES,
   },
   genesis: GenesisParams {
     version: 1,
@@ -172,6 +174,22 @@ pub static PARAMS: ChainParams = ChainParams {
     tx_rate: 0.06781534579538939,
   },
 };
+
+#[rustfmt::skip]
+const LEGACY_ROTATION_CYCLES: [Hash256; 12] = [
+  Hash256::from_bendian(hex!("000000c2b743330194753dd04612d315c6d6fa82bb2dd8133390d322665652a8")), // 838_368
+  Hash256::from_bendian(hex!("0000019b49d8472cf7a61eebcde5b3ae76899fda0eb6977b4c4b89e83a61c5d6")), // 901_152
+  Hash256::from_bendian(hex!("0000002ebb49b371fc4048530d4a86120ad7df05494f4f6796486794e074cbb0")), // 901_440
+  Hash256::from_bendian(hex!("0000006bf3f118e89b51caabdf52ffbf25307fa3de29dbaaf4fd8885767b4a9b")), // 901_728
+  Hash256::from_bendian(hex!("000000c62c4ec85e413a688ab555063cdb20f286b93f2ea30baa57a3ead62c32")), // 902_016
+  Hash256::from_bendian(hex!("00000032576582b5908013c96bbccbeecb29266aaa65db56ef2a7a3f52d2e7f1")), // 902_304
+  Hash256::from_bendian(hex!("0000008725d64d01965d95ae510dfcc74f00cfec09ac152e0b2e0eb2899b4e41")), // 902_592
+  Hash256::from_bendian(hex!("00000130a955271036c1661e1892549d22b0089c03619446066cda443dd44dc8")), // 902_880
+  Hash256::from_bendian(hex!("00000273417c2fdb13dcf3c35fcab3ace02605c67bd7b6c37df4f75038c357fc")), // 903_168
+  Hash256::from_bendian(hex!("0000007dba91b5abb6003250d435f1e84e28999fa46486f67fb47e5a91eebca3")), // 1_366_560
+  Hash256::from_bendian(hex!("000000bbf499d2303e41488c13296197a01647d7e1712e64390c8bbbf7e70906")), // 1_366_848
+  Hash256::from_bendian(hex!("0000017466c3129af87638058f3abc27096061a8b06d0894095ad7b640f46c79")), // 1_367_136
+];
 
 #[rustfmt::skip]
 const CHECKPOINTS: [Checkpoint; 21] = [

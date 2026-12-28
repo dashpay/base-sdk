@@ -193,6 +193,12 @@ pub struct ConsensusParams {
   /// LLMQ type used for masternode hard-fork
   /// signalling.
   pub llmq_type_mnhf: LlmqType,
+  /// Height from which rotation drops earlier members that left the masternode
+  /// list.
+  pub removed_members_height: BlockHeight,
+  /// Base blocks of the rotation cycles that draw their members by the legacy
+  /// walk.
+  pub legacy_rotation_cycles: &'static [Hash256],
 }
 
 impl ConsensusParams {
