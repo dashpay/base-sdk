@@ -9,7 +9,7 @@
 use crate::command::CommandString;
 use crate::version::ProtocolVersion;
 
-use dash_primitives::hash_impl;
+use dash_num::hash_impl;
 use dash_types::make_num;
 
 /// Number of short IDs from 0 that a V2 transport takes.

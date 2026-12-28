@@ -25,12 +25,10 @@ mod support;
 mod transaction;
 mod types;
 
+pub(crate) use dash_num::{codec_base, codec_type, hash_impl};
+
 #[doc(hidden)]
 pub mod __private {
-  pub extern crate alloc;
-
-  pub use bitcoin_hashes;
-  pub use dash_num;
   pub use dash_types;
 }
 #[cfg(feature = "serde")]
@@ -43,9 +41,9 @@ pub use codec::MAX_SPTX_PAYLOAD_SIZE;
 pub use gov::*;
 pub use payload::*;
 pub use provider::*;
-pub use sign::{llmq_sig_hash, MESSAGE_MAGIC};
+pub use sign::MESSAGE_MAGIC;
 pub use sptx::*;
-pub use support::{DynBitset, DynBitsetError, DynBitsetIterator, RevocationReason};
+pub use support::RevocationReason;
 pub use transaction::{
   OutPoint, Transaction, TxHash, TxIn, TxInvalid, TxOut, MAX_COINBASE_SCRIPT_SIZE, MAX_TX_EXTRA_PAYLOAD,
 };

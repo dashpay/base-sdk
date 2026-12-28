@@ -8,9 +8,10 @@
 
 use crate::codec::{codec_p2p, MAX_P2P_PAYLOAD_SIZE};
 
-use dash_num::Hash256;
+use dash_llmq::QrHash;
+use dash_num::{codec_base, hash_impl, Hash256};
 use dash_pkc::bls::BlsSigBytes;
-use dash_primitives::{codec_base, hash_impl, QuorumHash, TxHash};
+use dash_primitives::TxHash;
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, Hashable};
 use getset::CopyGetters;
@@ -42,7 +43,7 @@ pub struct PlatformBan {
   requested_height: i32,
   /// Hash of the quorum that signed the ban.
   #[getset(get_copy = "pub")]
-  quorum_hash: QuorumHash,
+  quorum_hash: QrHash,
   /// BLS signature.
   #[getset(get_copy = "pub")]
   sig: BlsSigBytes,
@@ -61,7 +62,7 @@ codec_base! {
   struct PlatformBanHash {
     pro_tx_hash: TxHash,
     requested_height: i32,
-    quorum_hash: QuorumHash,
+    quorum_hash: QrHash,
   }
 }
 hash_impl!(PlatformBanHash);

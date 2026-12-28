@@ -10,8 +10,8 @@ use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
 use bitcoin_units::BlockHeight;
-use dash_num::make_hash;
-use dash_primitives::{hash_impl, BlockHash};
+use dash_num::{hash_impl, make_hash};
+use dash_primitives::BlockHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::impl_new;
 use dash_types::type_id::TypeId;

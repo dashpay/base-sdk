@@ -10,8 +10,7 @@ use crate::codec::{codec_p2p, impl_p2p};
 use crate::command::CommandString;
 use crate::prelude::*;
 
-use dash_num::Hash256;
-use dash_primitives::hash_impl;
+use dash_num::{hash_impl, Hash256};
 use dash_types::type_id::TypeId;
 use dash_types::{enum_map, impl_new, impl_num, impl_vec};
 use getset::{CopyGetters, Getters};

@@ -33,6 +33,7 @@ default = ["codec"]
 std = [
   "bitcoin-consensus-encoding?/std",
   "bitcoin-internals/std",
+  "bitcoin_hashes?/std",
   "dash-types/std",
   "hex-conservative/std",
 ]
@@ -40,6 +41,7 @@ std = [
 codec = [
   "dash-types/codec",
   "dep:bitcoin-consensus-encoding",
+  "dep:bitcoin_hashes",
 ]
 full = [
   "codec",
@@ -55,6 +57,7 @@ serde = [
 ambassador = { workspace = true }
 bitcoin-consensus-encoding = { workspace = true, optional = true }
 bitcoin-internals = { workspace = true }
+bitcoin_hashes = { workspace = true, features = ["alloc"], optional = true }
 dash-types = { version = "0.3.0-beta", path = "../types", default-features = false }
 delegate = { workspace = true }
 hex-conservative = { workspace = true }

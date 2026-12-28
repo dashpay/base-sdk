@@ -8,8 +8,8 @@
 
 use crate::hash_impl;
 use crate::payload::{
-  AssetLock, AssetLockInvalid, AssetUnlock, AssetUnlockInvalid, CbTxInvalid, CoinbaseCommitment, CommitmentInvalid,
-  FinalCommitment, MnHardFork, MnHardForkInvalid,
+  AssetLock, AssetLockInvalid, AssetUnlock, AssetUnlockInvalid, CbTxInvalid, CoinbaseCommitment, MnHardFork,
+  MnHardForkInvalid, QcTx, QcTxInvalid,
 };
 use crate::prelude::*;
 use crate::provider::{
@@ -24,13 +24,6 @@ use getset::{CopyGetters, Getters};
 
 /// Maximum operator reward in basis points.
 pub(crate) const MAX_OPERATOR_REWARD: u16 = 10_000;
-
-make_hash! {
-  /// LLMQ quorum identifier.
-  QuorumHash, 32
-}
-
-hash_impl!(QuorumHash);
 
 make_hash! {
   /// Hash of serialized transaction inputs.
@@ -243,7 +236,7 @@ pub enum SpecialPayload {
   /// Coinbase commitment (type 5).
   CoinbaseCommitment(CoinbaseCommitment),
   /// LLMQ final commitment (type 6).
-  QuorumCommitment(FinalCommitment),
+  QuorumCommitment(QcTx),
   /// Hard-fork signal (type 7).
   MnhfSignal(MnHardFork),
   /// Asset lock: L1 to Platform (type 8).
@@ -299,7 +292,7 @@ pub enum PayloadInvalid {
   AssetUnlock(AssetUnlockInvalid),
   /// Quorum commitment check failed.
   #[error(transparent)]
-  Commitment(CommitmentInvalid),
+  Commitment(QcTxInvalid),
   /// Unrecognized special transaction.
   #[error("bad-txns-type: {0}")]
   UnknownType(TxType),
@@ -360,7 +353,7 @@ impl SpecialPayload {
       TxType::CoinbaseCommitment => CoinbaseCommitment::decode(data)
         .map(Self::CoinbaseCommitment)
         .map_err(err),
-      TxType::QuorumCommitment => FinalCommitment::decode(data).map(Self::QuorumCommitment).map_err(err),
+      TxType::QuorumCommitment => QcTx::decode(data).map(Self::QuorumCommitment).map_err(err),
       TxType::MnhfSignal => MnHardFork::decode(data).map(Self::MnhfSignal).map_err(err),
       TxType::AssetLock => AssetLock::decode(data).map(Self::AssetLock).map_err(err),
       TxType::AssetUnlock => AssetUnlock::decode(data).map(Self::AssetUnlock).map_err(err),

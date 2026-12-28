@@ -17,6 +17,9 @@ bench = false
 bells = { version = "0.1.0-beta", path = "../../pkgs/bells", default-features = false, features = [
   "full",
 ] }
+dash-llmq = { version = "0.0.0", path = "../../pkgs/llmq", default-features = false, features = [
+  "full",
+] }
 dash-num = { version = "0.3.1-beta", path = "../../pkgs/num", default-features = false, features = [
   "full",
 ] }

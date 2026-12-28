@@ -555,10 +555,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash-llmq"
+version = "0.0.0"
+dependencies = [
+ "bitcoin_hashes",
+ "dash-num",
+ "dash-params",
+ "dash-pkc",
+ "dash-types",
+ "getset",
+ "rstest",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "dash-meta-bazel"
 version = "0.0.0"
 dependencies = [
  "bells",
+ "dash-llmq",
  "dash-num",
  "dash-p2p-core",
  "dash-params",
@@ -579,6 +595,7 @@ dependencies = [
  "ambassador",
  "bitcoin-consensus-encoding",
  "bitcoin-internals 0.8.2",
+ "bitcoin_hashes",
  "dash-dev",
  "dash-types",
  "delegate",
@@ -596,6 +613,7 @@ dependencies = [
  "bitcoin-units",
  "cfg-if",
  "dash-dev",
+ "dash-llmq",
  "dash-num",
  "dash-params",
  "dash-pkc",
@@ -704,6 +722,7 @@ dependencies = [
  "bitcoin_hashes",
  "cfg-if",
  "dash-dev",
+ "dash-llmq",
  "dash-num",
  "dash-params",
  "dash-pkc",

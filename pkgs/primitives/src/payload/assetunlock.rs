@@ -7,10 +7,10 @@
 //! AssetUnlock (type 9): Platform to L1.
 
 use crate::codec::codec_payload;
-use crate::sign::{llmq_sig_hash, request_id, tx_hash_with};
-use crate::sptx::QuorumHash;
+use crate::sign::tx_hash_with;
 use crate::Transaction;
 
+use dash_llmq::{llmq_sig_hash, request_id, QrHash};
 use dash_num::Hash256;
 use dash_params::LlmqType;
 use dash_pkc::bls::BlsSigBytes;
@@ -43,7 +43,7 @@ pub struct AssetUnlock {
   requested_height: u32,
   /// Quorum hash.
   #[getset(get_copy = "pub")]
-  quorum_hash: QuorumHash,
+  quorum_hash: QrHash,
   /// Quorum BLS authorization signature.
   #[getset(get_copy = "pub")]
   quorum_sig: BlsSigBytes,
@@ -97,7 +97,12 @@ impl AssetUnlock {
   /// The digest the signing quorum of `llmq_type` signs for this payload
   /// carried by `tx`.
   pub fn sig_hash(&self, tx: &Transaction, llmq_type: LlmqType) -> Hash256 {
-    llmq_sig_hash(llmq_type, &self.quorum_hash, &self.request_id(), &self.msg_hash(tx))
+    llmq_sig_hash(
+      llmq_type.into(),
+      &self.quorum_hash,
+      &self.request_id(),
+      &self.msg_hash(tx),
+    )
   }
 }
 
@@ -130,7 +135,7 @@ mod tests {
   #[case::zero_fee(1, 0, Some(AssetUnlockInvalid::FeeOutOfRange { fee: 0 }))]
   #[case::v2_zero_fee(2, 0, Some(AssetUnlockInvalid::FeeOutOfRange { fee: 0 }))]
   fn check(#[case] version: u8, #[case] fee: u32, #[case] expected: Option<AssetUnlockInvalid>) {
-    let unlock = AssetUnlock::new(version, 0, fee, 0, QuorumHash::default(), BlsSigBytes::default());
+    let unlock = AssetUnlock::new(version, 0, fee, 0, QrHash::default(), BlsSigBytes::default());
     assert_eq!(unlock.check(), expected);
   }
 }

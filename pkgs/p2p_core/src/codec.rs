@@ -33,7 +33,7 @@ macro_rules! codec_p2p {
       }
     }
 
-    $crate::__private::dash_primitives::codec_type!($name, crate::codec::MAX_P2P_PAYLOAD_SIZE, { $($field),+ });
+    $crate::__private::dash_num::codec_type!($name, crate::codec::MAX_P2P_PAYLOAD_SIZE, { $($field),+ });
   };
 }
 pub(crate) use codec_p2p;

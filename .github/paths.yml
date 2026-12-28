@@ -86,6 +86,13 @@ bells:
   - fuzz/bells/**
   - pkgs/bells/**
 
+llmq:
+  - pkgs/bells/**
+  - pkgs/llmq/**
+  - pkgs/num/**
+  - pkgs/params/**
+  - pkgs/pkc/**
+  - pkgs/types/**
 
 num:
   - pkgs/num/**
@@ -93,6 +100,7 @@ num:
 
 p2p_core:
   - pkgs/bells/**
+  - pkgs/llmq/**
   - pkgs/num/**
   - pkgs/p2p_core/**
   - pkgs/params/**
@@ -128,6 +136,7 @@ pow:
 
 primitives:
   - pkgs/bells/**
+  - pkgs/llmq/**
   - pkgs/num/**
   - pkgs/params/**
   - pkgs/pkc/**

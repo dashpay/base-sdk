@@ -9,12 +9,13 @@
 
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
 use crate::prelude::*;
-use crate::sptx::{PayloadError, PayloadInvalid, QuorumHash, TxType};
+use crate::sptx::{PayloadError, PayloadInvalid, TxType};
 use crate::{codec_type, hash_impl};
 
 use bitcoin_hashes::sha256d;
 use bitcoin_primitives::script::{ScriptPubKeyBuf, ScriptSigBuf};
 use bitcoin_units::SignedAmount;
+use dash_llmq::QrHash;
 use dash_num::make_hash;
 use dash_pkc::bls::BlsSigBytes;
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};
@@ -32,7 +33,7 @@ pub const MAX_COINBASE_SCRIPT_SIZE: usize = 100;
 
 /// Size of the quorum signing info that ends an asset unlock payload, made
 /// of the requested height, quorum hash and quorum signature.
-const ASSET_UNLOCK_QUORUM_INFO_SIZE: usize = size_of::<u32>() + size_of::<QuorumHash>() + size_of::<BlsSigBytes>();
+const ASSET_UNLOCK_QUORUM_INFO_SIZE: usize = size_of::<u32>() + size_of::<QrHash>() + size_of::<BlsSigBytes>();
 
 /// Size of an asset unlock payload.
 const ASSET_UNLOCK_PAYLOAD_SIZE: usize =

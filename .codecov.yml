@@ -13,6 +13,8 @@ coverage:
         target: auto
       bells:
         flags: [bells]
+      dash-llmq:
+        flags: [dash-llmq]
       dash-num:
         flags: [dash-num]
       dash-p2p-core:
@@ -34,6 +36,8 @@ coverage:
         target: auto
       bells:
         flags: [bells]
+      dash-llmq:
+        flags: [dash-llmq]
       dash-num:
         flags: [dash-num]
       dash-p2p-core:
@@ -53,6 +57,9 @@ coverage:
 flags:
   bells:
     paths: [pkgs/bells/]
+    carryforward: true
+  dash-llmq:
+    paths: [pkgs/llmq/]
     carryforward: true
   dash-num:
     paths: [pkgs/num/]

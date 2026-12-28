@@ -21,6 +21,7 @@ bench = false
 default = []
 std = [
   "bitcoin-units/std",
+  "dash-llmq/std",
   "dash-params/std",
   "dash-pkc/std",
   "dash-primitives/std",
@@ -30,6 +31,7 @@ std = [
 serde = [
   "dep:serde",
   "bitcoin-units/serde",
+  "dash-llmq/serde",
   "dash-num/serde",
   "dash-pkc/serde",
   "dash-primitives/serde",
@@ -38,6 +40,7 @@ serde = [
 ]
 full = ["std", "serde"]
 portable = [
+  "dash-llmq/portable",
   "dash-pkc/portable",
   "dash-primitives/portable",
   "dash-script/portable",
@@ -47,6 +50,7 @@ portable = [
 bitcoin-consensus-encoding = { workspace = true, features = ["alloc"] }
 bitcoin-units = { workspace = true, features = ["alloc"] }
 cfg-if = "1"
+dash-llmq = { version = "0.0.0", path = "../llmq", default-features = false }
 dash-num = { version = "0.3.1-beta", path = "../num", default-features = false, features = [
   "codec",
 ] }

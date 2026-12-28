@@ -7,10 +7,10 @@
 //! MnHardFork hard-fork signal (type 7).
 
 use crate::codec::codec_payload;
-use crate::sign::{llmq_sig_hash, request_id, tx_hash_with};
-use crate::sptx::QuorumHash;
+use crate::sign::tx_hash_with;
 use crate::Transaction;
 
+use dash_llmq::{llmq_sig_hash, request_id, QrHash};
 use dash_num::Hash256;
 use dash_params::LlmqType;
 use dash_pkc::bls::BlsSigBytes;
@@ -40,7 +40,7 @@ pub struct MnHardFork {
   version_bit: u8,
   /// Quorum hash.
   #[getset(get_copy = "pub")]
-  quorum_hash: QuorumHash,
+  quorum_hash: QrHash,
   /// Quorum BLS signature.
   #[getset(get_copy = "pub")]
   sig: BlsSigBytes,
@@ -92,7 +92,12 @@ impl MnHardFork {
   /// The digest the signing quorum of `llmq_type` signs for this payload
   /// carried by `tx`.
   pub fn sig_hash(&self, tx: &Transaction, llmq_type: LlmqType) -> Hash256 {
-    llmq_sig_hash(llmq_type, &self.quorum_hash, &self.request_id(), &self.msg_hash(tx))
+    llmq_sig_hash(
+      llmq_type.into(),
+      &self.quorum_hash,
+      &self.request_id(),
+      &self.msg_hash(tx),
+    )
   }
 }
 

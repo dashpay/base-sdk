@@ -9,8 +9,8 @@
 use crate::codec::impl_p2p;
 use crate::prelude::*;
 
+use dash_num::hash_impl;
 use dash_pkc::ecdsa::ECDSA_REC_SIG_LEN;
-use dash_primitives::hash_impl;
 use dash_types::type_id::TypeId;
 use dash_types::{impl_new, impl_vec};
 use getset::{CopyGetters, Getters};

@@ -1,0 +1,17 @@
+load("//bazel/rust:targets.bzl", "target_library_rust")
+
+target_library_rust(
+    name = "dash-llmq",
+    crate_features = [
+        "full",
+        "serde",
+        "std",
+    ],
+    portable = True,
+    deps = [
+        "//pkgs/num:dash-num",
+        "//pkgs/params:dash-params",
+        "//pkgs/pkc:dash-pkc",
+        "//pkgs/types:dash-types",
+    ],
+)

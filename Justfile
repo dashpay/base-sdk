@@ -11,6 +11,7 @@ export MSYS_NO_PATHCONV := "1"
 
 mod gha ".github/mod.just"
 mod bells "pkgs/bells/mod.just"
+mod llmq "pkgs/llmq/mod.just"
 mod num "pkgs/num/mod.just"
 mod p2p_core "pkgs/p2p_core/mod.just"
 mod params "pkgs/params/mod.just"

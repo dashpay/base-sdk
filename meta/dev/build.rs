@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 const SCAN_DIRS: &[&str] = &[
+  "pkgs/llmq/src",
   "pkgs/num/src",
   "pkgs/types/src",
   "pkgs/primitives/src",
