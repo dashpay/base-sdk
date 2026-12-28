@@ -90,6 +90,7 @@ llmq:
   - pkgs/bells/**
   - pkgs/llmq/**
   - pkgs/num/**
+  - pkgs/params/**
   - pkgs/pkc/**
   - pkgs/types/**
 

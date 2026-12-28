@@ -10,6 +10,7 @@ target_library_rust(
     portable = True,
     deps = [
         "//pkgs/num:dash-num",
+        "//pkgs/params:dash-params",
         "//pkgs/pkc:dash-pkc",
         "//pkgs/types:dash-types",
     ],

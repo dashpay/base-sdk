@@ -14,3 +14,6 @@ extern crate std;
 
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
+mod qr_type;
+
+pub use qr_type::QrType;
