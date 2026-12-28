@@ -6,6 +6,18 @@
 
 //! Distributed key generation, from the messages to the quorum's commitment.
 
+mod commitment;
+mod complaint;
+mod contribution;
+mod justification;
+#[cfg(feature = "bls")]
+mod message;
 mod phase;
 
+pub use commitment::DkgCommitment;
+pub use complaint::DkgComplaint;
+pub use contribution::DkgContribution;
+pub use justification::{DkgJustification, DkgReveal};
+#[cfg(feature = "bls")]
+pub use message::DkgMessage;
 pub use phase::DkgPhase;
