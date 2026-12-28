@@ -134,6 +134,8 @@ pub static PARAMS: ChainParams = ChainParams {
     llmq_type_dip0024_instant_send: LlmqType::Llmq60_75,
     llmq_type_platform: LlmqType::Llmq100_67,
     llmq_type_mnhf: LlmqType::Llmq400_85,
+    removed_members_height: BlockHeight::from_u32(1_899_072),
+    legacy_rotation_cycles: &[],
   },
   genesis: GenesisParams {
     version: 1,
