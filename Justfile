@@ -36,10 +36,16 @@ build:
     cargo hack {{ crates }} {{ each }} build
 
 comb:
-    {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just lint test bells::fuzz::test pow::fuzz::test
+    {{ python }} contrib/git_filter.py --fast-fail --env NEXTEST_PROFILE=fail-fast develop HEAD -- just test bells::fuzz::test pow::fuzz::test lint
 
-lint:
-    {{ python }} maint/lint_all.py --exclude lint_codeql
+# Run every linter, or a subset with `--reduced`
+lint mode="":
+    {{ assert(mode =~ '^(--reduced)?$', "`lint` takes `--reduced` alone, name other recipes before it") }}
+    {{ python }} maint/lint_all.py --exclude lint_codeql {{ if mode == "" { "" } else { "--exclude lint_cxx --exclude lint_go --exclude lint_nix" } }}
+    {{ if mode == "" { just_executable() + " --justfile " + justfile() + " lint_full" } else { "" } }}
+
+[private]
+lint_full:
     {{ python }} maint/lint/lint_bazel.py graph
     {{ python }} maint/lint/lint_codeql.py check
     {{ python }} maint/lint/lint_codeql.py run --lang=rust --with-suite=rust-security-and-quality

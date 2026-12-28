@@ -1,0 +1,64 @@
+patch: run `cargo-bazel` only to update the lock
+
+0.76.2 stores only the resolution of a repository without a `lockfile`, and
+every build renders it with `cargo-bazel`. This takes the path of a Bazel
+without facts, whose result the lock stores whole. It also watches the manifest
+of every workspace member, so a changed one makes the lock stale.
+
+Each fetched crate also has `cargo-bazel` read its manifest. An action does so
+instead, with a tool the build compiles.
+
+diff --git a/crate_universe/extensions.bzl b/crate_universe/extensions.bzl
+--- a/crate_universe/extensions.bzl
++++ b/crate_universe/extensions.bzl
+@@ -763,7 +763,7 @@
+     # `generate_cargo_toml_env_vars` or `generate_rules_license_metadata` is
+     # enabled): no action extracts Cargo's package variables and the lockfile
+     # records neither them nor the license file.
+-    config["package_env"] = "repository"
++    config["package_env"] = "action"
+ 
+     return config
+ 
+@@ -929,23 +929,6 @@
+             lockfile = None
+     if not is_root and lockfile:
+         repin = False
+-    elif not lockfile and hasattr(module_ctx, "facts"):
+-        # Without a `lockfile`, the last resolution is kept in the extension's
+-        # facts, which Bazel persists in `MODULE.bazel.lock`, so it is only
+-        # redone when its inputs change.
+-        lockfile = tag_path.get_child("cargo-bazel-lock.json")
+-        cached = _lockfile_of_fact(module_ctx.facts.get(cfg.name))
+-        module_ctx.file(lockfile, cached or "")
+-        record_fact = True
+-        repin = not cached or determine_repin(
+-            repository_ctx = module_ctx,
+-            repository_name = cfg.name,
+-            cargo_bazel_fn = cargo_bazel_fn,
+-            lockfile_path = lockfile,
+-            config = config_file,
+-            splicing_manifest = splicing_manifest,
+-            lockfile_mode = "update",
+-        )
+     else:
+         repin = not lockfile or determine_repin(
+             repository_ctx = module_ctx,
+@@ -1089,7 +1072,7 @@
+             repo = repo["Http"]
+             crate_archive(
+                 name = crate_repo_name,
+-                read_manifest = render_config["generate_cargo_toml_env_vars"] or render_config["generate_rules_license_metadata"],
++                read_manifest = False,
+                 patch_args = repo.get("patch_args", None),
+                 patch_tool = repo.get("patch_tool", None),
+                 patches = repo.get("patches", None),
+@@ -1754,7 +1737,7 @@
+             lockfile_path = None
+             if cfg.lockfile:
+                 lockfile_path = module_ctx.path(cfg.lockfile)
+-            elif not hasattr(module_ctx, "facts"):
++            else:
+                 reproducible = False
+ 
+             cargo_lockfile = None

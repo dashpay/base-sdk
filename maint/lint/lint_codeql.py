@@ -178,7 +178,8 @@ def _generate_source_lines(
   rows: list[str] = []
   for source_dir in source_dirs:
     for rs_file in repo_files(repo_root, f"{source_dir}/*.rs"):
-      rel = str(rs_file.relative_to(repo_root))
+      # CodeQL spells paths with forward slashes on every host.
+      rel = rs_file.relative_to(repo_root).as_posix()
       try:
         text = rs_file.read_text(encoding="latin-1")
       except OSError:
@@ -237,14 +238,14 @@ def _print_csv_diagnostics(
         continue
       if len(row) < 6:
         raise ValueError(f"malformed CodeQL CSV row: {row!r}")
-      uri = Path(row[4].lstrip("/"))
+      uri = row[4].lstrip("/")
       line = row[5]
       msg = row[3].replace("\n", " ")
-      if str(uri) not in owned or (str(uri), msg) in suppressions:
+      if uri not in owned or (uri, msg) in suppressions:
         continue
-      if (str(uri), line, msg) in seen:
+      if (uri, line, msg) in seen:
         continue
-      seen.add((str(uri), line, msg))
+      seen.add((uri, line, msg))
       print(f"{uri}:{line}: {msg}", file=sys.stderr)
       count += 1
   return count
@@ -465,7 +466,7 @@ def _analyse(
 
   cache_dir = query_dir / ".cache"
   owned = frozenset(
-    str(p.relative_to(repo_root)) for p in repo_files(repo_root)
+    p.relative_to(repo_root).as_posix() for p in repo_files(repo_root)
   )
   suppressions = _load_suppressions(query_dir)
   seen: set[tuple[str, str, str]] = set()

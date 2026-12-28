@@ -87,19 +87,11 @@ jobs:
 
       - name: Build debug and release (Bazel)
         run: |
-          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
-            recipes=zbuild
-          else
-            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
-          fi
-          for recipe in ${recipes}; do
-            echo "::group::${recipe}"
-            just "${recipe}" --//bazel:portable
-            just "${recipe}" -c opt --//bazel:portable
-            just "${recipe}"
-            just "${recipe}" -c opt
-            echo "::endgroup::"
-          done
+          targets="$(jq -r 'if any(.[]; .dir == "meta") then "//..." else .[] | "//pkgs/\(.dir)/..." end' <<< "${CRATES}")"
+          bazel build --//bazel:portable ${targets}
+          bazel build -c opt --//bazel:portable ${targets}
+          bazel build ${targets}
+          bazel build -c opt ${targets}
 
       - name: Go FFI / Test
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
@@ -169,6 +161,10 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Lint C/C++
+        if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
+        run: python3 maint/lint/lint_cxx.py
+
       - name: Build and test every feature (MSRV)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
@@ -180,31 +176,25 @@ jobs:
       - name: Build release for other platforms (Bazel)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          if jq -e 'any(.[]; .dir == "meta")' <<< "${CRATES}" > /dev/null; then
-            recipes=zbuild
-          else
-            recipes="$(jq -r 'map(.dir + "::zbuild") | join(" ")' <<< "${CRATES}")"
-          fi
-          for recipe in ${recipes}; do
-            echo "::group::${recipe}"
-            platforms=(
-              freebsd_arm64
-              freebsd_x86_64
-              linux_arm64_glibc
-              linux_arm64_musl
-              linux_armv7_glibc
-              linux_ppc64_glibc
-              linux_riscv64_glibc
-              linux_x86_64_glibc
-              linux_x86_64_musl
-              macos_x86_64
-              netbsd_x86_64
-              windows_x86_64
-            )
-            for platform in "${platforms[@]}"; do
-              just "${recipe}" -c opt --//bazel:portable "--platforms=//bazel:${platform}"
-              just "${recipe}" -c opt "--platforms=//bazel:${platform}"
-            done
+          targets="$(jq -r 'if any(.[]; .dir == "meta") then "//..." else .[] | "//pkgs/\(.dir)/..." end' <<< "${CRATES}")"
+          platforms=(
+            freebsd_arm64
+            freebsd_x86_64
+            linux_arm64_glibc
+            linux_arm64_musl
+            linux_armv7_glibc
+            linux_ppc64_glibc
+            linux_riscv64_glibc
+            linux_x86_64_glibc
+            linux_x86_64_musl
+            macos_x86_64
+            netbsd_x86_64
+            windows_x86_64
+          )
+          for platform in "${platforms[@]}"; do
+            echo "::group::${platform}"
+            bazel build -c opt --//bazel:portable "--platforms=//bazel:${platform}" ${targets}
+            bazel build -c opt "--platforms=//bazel:${platform}" ${targets}
             echo "::endgroup::"
           done
 

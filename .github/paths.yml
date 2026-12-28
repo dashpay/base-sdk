@@ -10,7 +10,7 @@ build:
   - .github/workflows/build_linux.yml
   - .github/workflows/build_windows.yml
   - .github/workflows/lint.yml
-  - .github/workflows/test_linux.yml
+  - .github/workflows/test_windows.yml
   - Cargo.lock
   - Cargo.toml
   - contrib/cargo.just
@@ -37,6 +37,7 @@ bazel:
 corpora:
   - .github/actions/cache_config/**
   - .github/paths.yml
+  - .github/workflows/build_linux.yml
   - .github/workflows/lint.yml
   - .gitmodules
   - contrib/nix/**

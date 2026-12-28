@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
 
-name: Test on Linux
+name: Test on Windows
 
 on:
   workflow_call:
@@ -38,8 +38,8 @@ permissions:
 
 jobs:
   test:
-    name: Linux
-    runs-on: ubuntu-latest
+    name: Windows
+    runs-on: windows-latest
     permissions:
       contents: read
       id-token: write
@@ -52,7 +52,7 @@ jobs:
 
     defaults:
       run:
-        shell: nix develop ./contrib/nix#lite --command bash -eo pipefail {0}
+        shell: bash
 
     steps:
       - name: Checkout
@@ -68,20 +68,20 @@ jobs:
 
       - name: Check cache upload access
         id: cache
-        shell: bash
         env:
           ALLOWED: ${{ steps.cache_config.outputs.allowed == 'true' && inputs.upload }}
         run: echo "upload=${ALLOWED}" >> "${GITHUB_OUTPUT}"
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
+      - name: Install the MSRV toolchain
+        run: |
+          msrv="$(sed -nE 's/^rust-version = "([0-9.]+)"/\1/p' Cargo.toml)"
+          rustup toolchain install "${msrv}" --profile minimal --component clippy --component llvm-tools
+          echo "RUSTUP_TOOLCHAIN=${msrv}" >> "${GITHUB_ENV}"
 
-      - name: Cache Nix
-        uses: Mic92/niks3-action@v1
-        if: steps.cache_config.outputs.nix-url != ''
+      - name: Install cargo tools
+        uses: taiki-e/install-action@v2
         with:
-          server-url: ${{ steps.cache_config.outputs.nix-url }}
-          skip-push: ${{ steps.cache.outputs.upload != 'true' }}
+          tool: cargo-hack,cargo-llvm-cov,just,nextest
 
       - name: Restore cargo registry
         uses: actions/cache/restore@v6
@@ -100,12 +100,11 @@ jobs:
       - name: Test every feature (MSRV)
         if: ${{ success() || (!cancelled() && github.event_name == 'push') }}
         run: |
-          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
           if [ "${META}" = true ]; then
-            read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}")"
-            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature clippy --all-targets -- -D warnings
-            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature nextest run --config-file .cargo/nextest.toml --no-tests=warn
-            "$CARGO" hack "${packages[@]}" --exclude-features default --each-feature test --doc
+            read -ra packages <<< "$(jq -r 'map("-p " + .) | join(" ")' <<< "${PACKAGES}" | tr -d '\r')"
+            cargo hack "${packages[@]}" --exclude-features default --each-feature clippy --all-targets -- -D warnings
+            cargo hack "${packages[@]}" --exclude-features default --each-feature nextest run --config-file .cargo/nextest.toml --no-tests=warn
+            cargo hack "${packages[@]}" --exclude-features default --each-feature test --doc
           else
             just "${PACKAGE_DIR}::test"
           fi
@@ -115,10 +114,9 @@ jobs:
           inputs.package_dir != 'meta' &&
           (success() || (!cancelled() && github.event_name == 'push'))
         run: |
-          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          "$CARGO" llvm-cov clean --workspace
-          "$CARGO" llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package "${PACKAGE}" --features full --no-tests=warn
-          "$CARGO" llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --no-report nextest --config-file .cargo/nextest.toml --package "${PACKAGE}" --features full --no-tests=warn
+          cargo llvm-cov report --lcov --output-path lcov.info
 
       - name: Upload coverage to Codecov
         if: >-
@@ -150,11 +148,8 @@ jobs:
           (success() || (!cancelled() && github.event_name == 'push'))
         env:
           FUZZ_DIR: ${{ inputs.fuzz_package_dir }}
-        run: |
-          export PATH="$TOOLCHAIN_MSRV/bin:$PATH" RUSTC="$TOOLCHAIN_MSRV/bin/rustc" RUSTDOC="$TOOLCHAIN_MSRV/bin/rustdoc" CARGO="$TOOLCHAIN_MSRV/bin/cargo"
-          just "${FUZZ_DIR}::fuzz::test"
+        run: just "${FUZZ_DIR}::fuzz::test"
 
       - name: Show sccache statistics
         if: always() && env.RUSTC_WRAPPER != ''
-        shell: bash
         run: '"${RUSTC_WRAPPER}" --show-stats'
