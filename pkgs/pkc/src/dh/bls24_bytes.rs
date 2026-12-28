@@ -6,7 +6,7 @@
 
 //! BLS24-509 Diffie-Hellman byte bags.
 
-use crate::bls::BlsError;
+use crate::bls::{BlsEnvelopes, BlsError};
 use crate::bls24::{Bls24PkBytes, BLS24_PK_LEN};
 use crate::prelude::*;
 
@@ -322,6 +322,21 @@ impl Bls24EsMultiEnvelopeBytes {
     let mut buf = Vec::new();
     self.encode(&mut buf);
     buf
+  }
+}
+
+impl BlsEnvelopes<Bls24PkBytes> for Bls24EsMultiEnvelopeBytes {
+  fn sender_key(&self) -> &Bls24PkBytes {
+    &self.ephemeral_pk
+  }
+
+  fn with_sender_key(mut self, key: Bls24PkBytes) -> Self {
+    self.ephemeral_pk = key;
+    self
+  }
+
+  fn recipients(&self) -> usize {
+    self.ciphertexts.len()
   }
 }
 

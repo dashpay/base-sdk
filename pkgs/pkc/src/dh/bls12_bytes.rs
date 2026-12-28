@@ -6,6 +6,7 @@
 
 //! BLS12-381 Diffie-Hellman byte bags, the shared secret and its envelopes.
 
+use crate::bls::BlsEnvelopes;
 #[cfg(feature = "codec")]
 use crate::bls::BlsError;
 use crate::bls12::Bls12PkBytes;
@@ -236,6 +237,21 @@ impl Bls12EsMultiEnvelopeBytes {
     let mut buf = Vec::new();
     self.encode(&mut buf);
     buf
+  }
+}
+
+impl BlsEnvelopes<Bls12PkBytes> for Bls12EsMultiEnvelopeBytes {
+  fn sender_key(&self) -> &Bls12PkBytes {
+    &self.ephemeral_pk
+  }
+
+  fn with_sender_key(mut self, key: Bls12PkBytes) -> Self {
+    self.ephemeral_pk = key;
+    self
+  }
+
+  fn recipients(&self) -> usize {
+    self.ciphertexts.len()
   }
 }
 
