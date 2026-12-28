@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0-beta] - 2026-12-28
+
 ### Added
 
 - `Signature::verify_batch`, which verifies signatures with one weighted pairing check and gives each item the result of
@@ -30,5 +32,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial release.
 
-[unreleased]: https://github.com/dashpay/base-sdk/compare/bells-0.1.0-beta...HEAD
+[unreleased]: https://github.com/dashpay/base-sdk/compare/bells-0.2.0-beta...HEAD
+[0.2.0-beta]: https://github.com/dashpay/base-sdk/compare/bells-0.1.0-beta...bells-0.2.0-beta
 [0.1.0-beta]: https://github.com/dashpay/base-sdk/releases/tag/bells-0.1.0-beta

@@ -613,12 +613,12 @@
           "REPO_MAPPING:rules_rust+,rules_cc rules_cc+",
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
           "REPO_MAPPING:rules_rust+,cargo_bazel_aarch64-apple-darwin rules_rust++cu+cargo_bazel_aarch64-apple-darwin",
-          "FILE:@@//Cargo.lock 9db25d134eaf6f058bf4cf983ae659771580744e35e63796b108b540028ae329",
+          "FILE:@@//Cargo.lock 03d731f343772981999fd97dd6b1fffaa29d3feccd9bf74f533ebbb62eb33af3",
           "FILE:@@//Cargo.toml 0826cdfc6057cc7169932f50f75f52e1a8f22a2346803bccfd334d9d3e3af009",
           "REPO_MAPPING:rules_rust+,rules_rust_versions rules_rust++rust+rules_rust_versions",
           "FILE:@@rules_rust++rust+rules_rust_versions//versions.json 2401a3b7447134f856e125f747003a5c1b68813a41043ecedf5775af3d907d5b",
-          "FILE:@@//meta/bazel/Cargo.toml a5b4efda156d540d4bcd9b91f9e222124a633e993baeb5490c10b3ce99a34744",
-          "FILE:@@//pkgs/bells/Cargo.toml 2d3273e364f12daa44ac2a8078e6dc59b91d80adf78fca757a335a17ba204389",
+          "FILE:@@//meta/bazel/Cargo.toml 5c708ce9c659484c4a1d3264af66ed9ba601cbdf218d88d55e4c583ddc3b2e95",
+          "FILE:@@//pkgs/bells/Cargo.toml d71fad00ef6435368bbf9aa4077a897d02171373106b130243bf664b54498f8d",
           "FILE:@@//meta/dev/Cargo.toml 8ad96b369764036a78850c9d3828a8b081fc1d9e974784bf4d60b0184cd31e01",
           "FILE:@@//pkgs/num/Cargo.toml 8ee6026ba78b7dcd075f26f56f7631c02340018fd177ae1cd7f259431c715118",
           "FILE:@@//pkgs/types/Cargo.toml 6d524019fbd8ef64aaafdb0647a370b16f72c6ed8ca3eca49e98b4aa017145ec",
@@ -627,7 +627,7 @@
           "FILE:@@//pkgs/pow/Cargo.toml dbf8ea5b976dc8513f8cd2b1a5d30c62c1f78c19145144357e50d123fb1ba6d8",
           "FILE:@@//pkgs/primitives/Cargo.toml 5c443dbcc16935792fc80b2b4f23ddf2f98c3928e82e36d4c17af18cab6bdc0d",
           "FILE:@@//pkgs/llmq/Cargo.toml da02e6c2f43b69273fc846ea04edfbcc21cfe00b27304f5732d302d21746a567",
-          "FILE:@@//pkgs/pkc/Cargo.toml cef25fe1179e0b51e87c0a876d285e653d7ee47e3f72272d62155627f9444983",
+          "FILE:@@//pkgs/pkc/Cargo.toml f9ee20364b1c6fa972b9d170fa2107ca5d72d5f2975889ed8e78fd61bf9a85c4",
           "FILE:@@//pkgs/script/Cargo.toml 2d8862bc0378f08aac04e55290c69e9f977902d3f496f9b4059aa04f2b438e49",
           "FILE:@@//pkgs/p2p_core/Cargo.toml 7bd2f9c4a4eb4c660d50f2c2a7c451e9b0ea1288bc632574afde7e2635a25922",
           "FILE:@@//pkgs/pkc/ffi/rust/Cargo.toml 5dfa64797364c0f5446ab620600419f4227d00eae5c4a4a786bf3614d7950fb7",
@@ -5002,7 +5002,7 @@
       }
     },
     "@@rules_rust+//crate_universe:extensions.bzl%crate": {
-      "crates lockfile checksum": "ca11481e2453e4cc05852b09b79cef9e9354214b09699911a6218ffdfc0fa71a"
+      "crates lockfile checksum": "b9cd128e975163da5428d4f432e490c15155d31b2b20921e038556d435469b6f"
     },
     "@@rules_rust+//rust:extensions.bzl%rust": {
       "channel_manifests": {}

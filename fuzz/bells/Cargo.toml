@@ -14,7 +14,7 @@ doctest = false
 
 [dependencies]
 afl = "0.18.2"
-bells = { version = "0.1.0-beta", path = "../../pkgs/bells", default-features = false, features = [
+bells = { version = "0.2.0-beta", path = "../../pkgs/bells", default-features = false, features = [
   "p509",
 ] }
 crypto-bigint = { version = "0.7.12", default-features = false }

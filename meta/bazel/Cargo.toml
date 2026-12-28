@@ -14,7 +14,7 @@ rust-version.workspace = true
 bench = false
 
 [dependencies]
-bells = { version = "0.1.0-beta", path = "../../pkgs/bells", default-features = false, features = [
+bells = { version = "0.2.0-beta", path = "../../pkgs/bells", default-features = false, features = [
   "full",
 ] }
 dash-llmq = { version = "0.0.0", path = "../../pkgs/llmq", default-features = false, features = [
