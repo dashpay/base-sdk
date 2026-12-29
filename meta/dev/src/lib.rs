@@ -35,7 +35,8 @@ cfg_if::cfg_if! {
 
     pub use __private::Value;
     pub use capture::{
-      open_capture, Capture, CapturedBlock, CapturedCycle, CapturedMasternode, CapturedQuorum, QuorumCapture,
+      open_capture, Capture, CapturedBlock, CapturedCommand, CapturedCycle, CapturedMasternode, CapturedMessage,
+      CapturedQuorum, QuorumCapture, SessionCapture,
     };
     pub use corpus::{assert_serde_rt, Corpus, WycheExpected};
     pub use encode::assert_cbor_raw;
