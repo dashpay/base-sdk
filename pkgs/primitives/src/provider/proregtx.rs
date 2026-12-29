@@ -400,6 +400,14 @@ impl ProRegTx {
     }
   }
 
+  /// The collateral that the masternode type needs, in duffs.
+  fn collateral_amount(&self) -> i64 {
+    match self.mn_type {
+      MnType::Evo => EVO_COLLATERAL,
+      _ => REGULAR_COLLATERAL,
+    }
+  }
+
   /// The platform fields as set.
   fn platform_fields(&self) -> PlatformFields {
     (self.platform_node_id, self.platform_p2p_port, self.platform_http_port)
@@ -408,13 +416,9 @@ impl ProRegTx {
   /// Checks the collateral shares, or the owner payouts when unshared.
   fn check_owner_rewards(&self) -> Option<ProTxInvalid> {
     if !self.shares.is_empty() {
-      let collateral = match self.mn_type {
-        MnType::Evo => EVO_COLLATERAL,
-        _ => REGULAR_COLLATERAL,
-      };
       return check_shares(
         &self.shares,
-        collateral,
+        self.collateral_amount(),
         self.early_period_blocks,
         self.early_penalty,
         &self.key_id_voting,
