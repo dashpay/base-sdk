@@ -367,7 +367,7 @@ mod tests {
     assert!(G2Curve::<P>::is_torsion_free(&Projective::IDENTITY));
 
     for u in sample_fp::<P>(6) {
-      let point = map_to_curve::<P>(u);
+      let [point] = map_to_curve::<P, 1>([u]);
       assert!(bool::from(point.is_on_curve()));
       let in_group = bool::from(point.mul_vartime_be(&r).is_identity());
       assert_eq!(G1Curve::<P>::is_torsion_free(&point), in_group);

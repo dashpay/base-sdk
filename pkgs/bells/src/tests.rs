@@ -224,7 +224,7 @@ fn assert_curve_constants<P: Bls24Params>() {
     (signed(d.svdw_z), d.svdw_c.each_ref().map(fp::<P>)),
     (z, [c1, c2, c3, c4])
   );
-  let point = map_to_curve::<P>(P::Fp::ONE);
+  let [point] = map_to_curve::<P, 1>([P::Fp::ONE]);
   assert_eq!(G1Curve::<P>::clear_cofactor(&point), point.mul_vartime(d.h_eff));
 
   assert_eq!(d.level, P::SECURITY_BITS);
