@@ -119,7 +119,7 @@ impl_new! {
 pub struct PartialMerkleTree {
   /// Number of leaves in the tree.
   #[getset(get_copy = "pub")]
-  num_transactions: u32,
+  count: u32,
   /// Whether a matched leaf is at or under each node of the walk, in
   /// depth-first order from the root.
   #[getset(get = "pub")]
@@ -134,18 +134,18 @@ impl_p2p!(PartialMerkleTree);
 
 impl BaseCodec for PartialMerkleTree {
   fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
-    let num_transactions = u32::decode(data)?;
+    let count = u32::decode(data)?;
     let hashes = Vec::<Hash256>::decode(data)?;
     let bytes = Vec::<u8>::decode(data)?;
     Ok(Self {
-      num_transactions,
+      count,
       bits: unpack_bits(&bytes),
       hashes,
     })
   }
 
   fn encode(&self, buf: &mut impl EncodeBuf) {
-    self.num_transactions.encode(buf);
+    self.count.encode(buf);
     self.hashes.encode(buf);
     pack_bits(&self.bits).encode(buf);
   }

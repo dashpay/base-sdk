@@ -217,7 +217,7 @@ BOOST_AUTO_TEST_CASE(merkleblock_payloads)
         std::printf("    \"%s\": {\n      \"raw\": \"%s\",\n      \"details\": {\n"
                     "        \"header\": {\"version\": %d, \"prevHash\": \"%s\", "
                     "\"merkleRoot\": \"%s\", \"time\": %u, \"bits\": %u, \"nonce\": %u},\n"
-                    "        \"txn\": {\"num_transactions\": %u, \"hashes\": [",
+                    "        \"txn\": {\"count\": %u, \"hashes\": [",
                     label, HexStr(message.data).c_str(), block.header.nVersion, block.header.hashPrevBlock.GetHex().c_str(),
                     block.header.hashMerkleRoot.GetHex().c_str(), block.header.nTime, block.header.nBits,
                     block.header.nNonce, tree.transactions());
@@ -241,14 +241,14 @@ BOOST_AUTO_TEST_CASE(merkleblock_payloads)
       "raw": "0000002032060b2816b25db4cbc20dad9c6bdba406851191ba3be8c41d0000000000000029b59c356e22194a12227b79e867a56bc730b3b445b285634a1c763696cb3865e8b19865f3144c19c67780e8040000000350f15981002714c84cc74f6522b5a4fe01f6589fbfff233b9a4819185553b7344bd0439d6b93f48eaa5e67ef4f7b38b52a2e533c781eb934f9a6ed71a47727b11e50146defb0cda9fb6af9c4f2d5564be4fa60b4345a06a76bac0e38675774ac0115",
       "details": {
         "header": {"version": 536870912, "prevHash": "000000000000001dc4e83bba91118506a4db6b9cad0dc2cbb45db216280b0632", "merkleRoot": "6538cb9636761c4a6385b245b4b330c76ba567e8797b22124a19226e359cb529", "time": 1704505832, "bits": 424416499, "nonce": 3900733382},
-        "txn": {"num_transactions": 4, "hashes": ["34b753551819489a3b23ffbf9f58f601fea4b522654fc74cc81427008159f150", "b12777a471eda6f934b91e783c532e2ab5387b4fef675eaa8ef4936b9d43d04b", "ac745767380eac6ba7065a34b460fae44b56d5f2c4f96afba9cdb0ef6d14501e"], "bits": [true, false, true, false, true, false, false, false]}}
+        "txn": {"count": 4, "hashes": ["34b753551819489a3b23ffbf9f58f601fea4b522654fc74cc81427008159f150", "b12777a471eda6f934b91e783c532e2ab5387b4fef675eaa8ef4936b9d43d04b", "ac745767380eac6ba7065a34b460fae44b56d5f2c4f96afba9cdb0ef6d14501e"], "bits": [true, false, true, false, true, false, false, false]}}
     },
     // Pins transactions at indexes 0 and 3, covering both ends of the block.
     "two": {
       "raw": "0000002032060b2816b25db4cbc20dad9c6bdba406851191ba3be8c41d0000000000000029b59c356e22194a12227b79e867a56bc730b3b445b285634a1c763696cb3865e8b19865f3144c19c67780e8040000000422c2cfea5d8d9128826d9b723b59e90959fc145fc9aafa0a86194b6a54c854897d7bea4d0e9a9200cd3da32a1bd2f56bb64359e4cf4433ee90b3693f66f3a18d4bd0439d6b93f48eaa5e67ef4f7b38b52a2e533c781eb934f9a6ed71a47727b11e50146defb0cda9fb6af9c4f2d5564be4fa60b4345a06a76bac0e38675774ac0157",
       "details": {
         "header": {"version": 536870912, "prevHash": "000000000000001dc4e83bba91118506a4db6b9cad0dc2cbb45db216280b0632", "merkleRoot": "6538cb9636761c4a6385b245b4b330c76ba567e8797b22124a19226e359cb529", "time": 1704505832, "bits": 424416499, "nonce": 3900733382},
-        "txn": {"num_transactions": 4, "hashes": ["8954c8546a4b19860afaaac95f14fc5909e9593b729b6d8228918d5deacfc222", "8da1f3663f69b390ee3344cfe45943b66bf5d21b2aa33dcd00929a0e4dea7b7d", "b12777a471eda6f934b91e783c532e2ab5387b4fef675eaa8ef4936b9d43d04b", "ac745767380eac6ba7065a34b460fae44b56d5f2c4f96afba9cdb0ef6d14501e"], "bits": [true, true, true, false, true, false, true, false]}}
+        "txn": {"count": 4, "hashes": ["8954c8546a4b19860afaaac95f14fc5909e9593b729b6d8228918d5deacfc222", "8da1f3663f69b390ee3344cfe45943b66bf5d21b2aa33dcd00929a0e4dea7b7d", "b12777a471eda6f934b91e783c532e2ab5387b4fef675eaa8ef4936b9d43d04b", "ac745767380eac6ba7065a34b460fae44b56d5f2c4f96afba9cdb0ef6d14501e"], "bits": [true, true, true, false, true, false, true, false]}}
     },
   },
 }
