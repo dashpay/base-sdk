@@ -84,13 +84,14 @@ pub trait Element:
   }
 }
 
-/// Inverts each nonzero value of `values`, with one inversion for all, in
-/// variable time.
+/// Inverts each nonzero value of `values` and keeps each zero, with `invert`
+/// called once, on the product of the nonzero values. The rest of the work
+/// takes constant time for a count of values.
 ///
 /// # References
 ///
 /// - Section 10.3.1, "Speeding the Pollard and Elliptic Curve Methods of Factorization", Mathematics of Computation 48 (1987) <https://doi.org/10.1090/S0025-5718-1987-0866113-7>
-pub(crate) fn batch_invert_vartime<F: Element>(values: &mut [F]) {
+fn batch_invert_by<F: Element>(values: &mut [F], invert: impl FnOnce(&F) -> F) {
   let nonzero = |value: &F| F::conditional_select(value, &F::ONE, value.is_zero());
   let mut product = F::ONE;
   let mut products = Vec::with_capacity(values.len());
@@ -98,12 +99,24 @@ pub(crate) fn batch_invert_vartime<F: Element>(values: &mut [F]) {
     products.push(product);
     product = product * nonzero(value);
   }
-  let mut inverse = product.invert_vartime().unwrap_or(F::ZERO);
+  let mut inverse = invert(&product);
   for (value, product) in values.iter_mut().zip(products).rev() {
     let next = inverse * nonzero(value);
     *value = F::conditional_select(&(inverse * product), &F::ZERO, value.is_zero());
     inverse = next;
   }
+}
+
+/// Inverts each nonzero value of `values`, with one inversion for all, in
+/// constant time.
+pub(crate) fn batch_invert<F: Element>(values: &mut [F]) {
+  batch_invert_by(values, |product| product.invert().unwrap_or(F::ZERO));
+}
+
+/// Inverts each nonzero value of `values`, with one inversion for all, in
+/// variable time.
+pub(crate) fn batch_invert_vartime<F: Element>(values: &mut [F]) {
+  batch_invert_by(values, |product| product.invert_vartime().unwrap_or(F::ZERO));
 }
 
 /// A field with square roots, whose elements have an encoding and a sign.
@@ -989,6 +1002,22 @@ mod tests {
   }
 
   per_curve!(square_roots, assert_square_roots);
+
+  /// One inversion for all inverts each value and keeps a zero in its place,
+  /// wherever the zeros lie.
+  fn assert_batch_inversions<P: Bls24Params>() {
+    let (samples, zero) = (sample_fp::<P>(2), P::Fp::ZERO);
+    let (a, b) = (samples[0], samples[1]);
+    for values in [[a, b], [zero, b], [a, zero], [zero, zero]] {
+      let inverses = values.map(|value| value.invert().unwrap_or(zero));
+      let (mut constant, mut variable) = (values, values);
+      batch_invert(&mut constant);
+      batch_invert_vartime(&mut variable);
+      assert_eq!((constant, variable), (inverses, inverses), "{values:?}");
+    }
+  }
+
+  per_curve!(batch_inversions, assert_batch_inversions);
 
   /// The derivations of the constants follow their rules at run time. `p` and
   /// `r` follow the family for seeds of either sign, the powers of `1 + u`
