@@ -8,7 +8,7 @@
 
 use super::amount::parse_coins;
 use crate::prelude::*;
-use crate::transaction::OutPoint;
+use crate::transaction::{OutPoint, TxOut};
 use crate::{codec_base, hash_impl, TxHash};
 
 use bitcoin_hashes::sha256d;
@@ -286,6 +286,13 @@ pub struct SuperblockPayment {
   #[getset(get_copy = "pub")]
   proposal_hash: Hash256,
 }
+}
+
+impl SuperblockPayment {
+  /// The coinbase output that makes the payment.
+  pub fn to_output(&self) -> TxOut {
+    TxOut::new(self.amount.to_signed(), self.recipient.to_script())
+  }
 }
 
 /// Decoded governance object data payload.
@@ -569,6 +576,14 @@ mod tests {
     let payments =
       [Amount::ONE_BTC, Amount::ZERO].map(|amount| SuperblockPayment::new(recipient.clone(), amount, hash));
     assert_eq!(trigger.payments(Network::Main.addr()), Ok(payments.to_vec()));
+  }
+
+  #[rstest]
+  fn payment_is_an_output_to_its_recipient() {
+    let recipient = Recipient::from_address(ADDRESS, Network::Main.addr()).unwrap();
+    let output = SuperblockPayment::new(recipient.clone(), Amount::ONE_BTC, Hash256::default()).to_output();
+    assert_eq!(output.value().to_sat(), 100_000_000);
+    assert_eq!(Recipient::from_script(output.script_pubkey()), Some(recipient));
   }
 
   #[rstest]
