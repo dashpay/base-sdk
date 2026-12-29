@@ -48,7 +48,7 @@ pub use headers2::{CompressedHeader, GetHeaders2, Headers2};
 pub use instantsend::IsdLock;
 pub use inv::{GetData, Inv, InvType, Inventory, NotFound};
 pub use masternode::{MnAuth, PlatformBan};
-pub use mn_list::{DeletedQuorum, GetMnListDiff, MnListDiff, MnListDiffPayload, QuorumClSig};
+pub use mn_list::{DeletedQuorum, GetMnListDiff, MnListDiff, MnListDiffInvalid, MnListDiffPayload, QuorumClSig};
 pub use ping::{Ping, Pong};
 pub use quorum_sigs::QSendRecSigs;
 pub use spork::Spork;

@@ -429,7 +429,7 @@ impl Transaction {
   }
 
   /// Returns `true` when the only input spends the null outpoint.
-  pub(crate) fn is_coinbase(&self) -> bool {
+  pub fn is_coinbase(&self) -> bool {
     self.inputs.len() == 1 && self.inputs[0].prevout.is_null()
   }
 }
