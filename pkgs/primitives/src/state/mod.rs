@@ -6,8 +6,14 @@
 
 //! State that a node derives from the blocks of a chain.
 
+mod active;
 mod entry;
 mod mn_list;
+mod reward;
+#[cfg(all(test, feature = "serde"))]
+#[expect(clippy::unwrap_used, reason = "test code")]
+mod testing;
 
 pub use entry::SimplifiedMnListEntry;
 pub use mn_list::SimplifiedMnList;
+pub use reward::{is_superblock, masternode_share, platform_share, superblock_limit, BlockSubsidy};
