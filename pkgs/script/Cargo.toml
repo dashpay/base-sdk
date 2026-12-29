@@ -29,6 +29,7 @@ bench = false
 default = ["codec"]
 std = [
   "base58ck?/std",
+  "bech32?/std",
   "bitcoin-primitives?/std",
   "dash-num?/std",
   "dash-params?/std",
@@ -42,6 +43,7 @@ codec = [
   "dash-types/bitcoin-primitives",
   "dash-types/codec",
   "dep:base58ck",
+  "dep:bech32",
   "dep:bitcoin-primitives",
   "dep:dash-num",
   "dep:dash-params",
@@ -62,6 +64,7 @@ serde = [
 
 [dependencies]
 base58ck = { workspace = true, optional = true, features = ["alloc"] }
+bech32 = { workspace = true, optional = true, features = ["alloc"] }
 bitcoin-primitives = { workspace = true, optional = true, features = ["alloc"] }
 dash-num = { version = "0.3.2-beta", path = "../num", optional = true, default-features = false }
 dash-params = { version = "0.2.0-beta", path = "../params", optional = true, default-features = false }
