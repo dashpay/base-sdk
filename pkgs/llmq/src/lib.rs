@@ -15,6 +15,7 @@ extern crate std;
 mod bitset;
 mod commitment;
 mod curve;
+mod data;
 mod member;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
@@ -32,6 +33,7 @@ pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHa
 #[cfg(feature = "bls")]
 pub use curve::QrCurve;
 pub use curve::QrEncoding;
+pub use data::{QrDataRequest, QrDataResponse, QrDataStatus};
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
 pub use relay::QrRecoveredSig;
