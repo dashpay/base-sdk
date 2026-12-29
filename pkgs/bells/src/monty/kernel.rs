@@ -41,6 +41,13 @@ pub(super) struct Kernel {
 
 cfg_if::cfg_if! {
   if #[cfg(all(
+    target_arch = "aarch64",
+    target_pointer_width = "64",
+    not(any(cpubits = "32", miri, feature = "portable"))
+  ))] {
+    /// The kernel of the target.
+    const KERNEL: Option<Kernel> = Some(super::aarch64::KERNEL);
+  } else if #[cfg(all(
     target_arch = "x86_64",
     target_pointer_width = "64",
     not(any(cpubits = "32", miri, feature = "portable"))
