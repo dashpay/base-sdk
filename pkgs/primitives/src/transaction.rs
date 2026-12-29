@@ -10,6 +10,7 @@
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
 use crate::payload::{AssetLock, AssetUnlock, CbTxInvalid};
 use crate::prelude::*;
+use crate::rules::TxContext;
 use crate::sptx::{InputsHash, PayloadError, PayloadInvalid, SpecialPayload, TxType};
 use crate::{codec_type, hash_impl};
 
@@ -18,6 +19,7 @@ use bitcoin_primitives::script::{ScriptPubKeyBuf, ScriptSigBuf};
 use bitcoin_units::SignedAmount;
 use dash_llmq::QrHash;
 use dash_num::make_hash;
+use dash_params::BuriedDeployment;
 use dash_pkc::bls::BlsSigBytes;
 use dash_script::is_shared_collateral_script;
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};
@@ -180,6 +182,18 @@ pub enum TxInvalid {
   /// `bad-txns-payload-not-allowed`
   #[error("bad-txns-payload-not-allowed")]
   PayloadNotAllowed,
+  /// `bad-txns-type`
+  #[error("bad-txns-type: {tx_type}")]
+  BadType { tx_type: TxType },
+  /// `bad-txns-cb-type` or `bad-cb-type`
+  #[error("bad-txns-cb-type: {tx_type}")]
+  BadCoinbaseType { tx_type: TxType },
+  /// `bad-txns-version`
+  #[error("bad-txns-version: {version}")]
+  BadVersion { version: i16 },
+  /// `bad-tx-type-dip3-inactive`
+  #[error("bad-tx-type-dip3-inactive")]
+  SpecialTxInactive,
   /// `bad-shared-collateral-create`
   #[error("bad-shared-collateral-create: output {index}")]
   SharedCollateralCreate { index: usize },
@@ -262,6 +276,8 @@ impl BaseCodec for Transaction {
 impl Checkable for Transaction {
   type Error = TxInvalid;
 
+  /// Checks the rules that hold at any height. [`Transaction::check_at`]
+  /// covers the rules that depend on the block.
   fn check(&self) -> Option<Self::Error> {
     let allows_empty_vin = matches!(
       self.tx_type,
@@ -418,6 +434,31 @@ impl Transaction {
       && self.extra_payload[0] >= 2
   }
 
+  /// Checks the rules that depend on the block. A valid transaction passes
+  /// [`Checkable::check`] too.
+  ///
+  /// Rules that need earlier blocks, unspent outputs or registered masternodes
+  /// are left unchecked.
+  pub fn check_at(&self, ctx: &TxContext) -> Option<TxInvalid> {
+    let tx_type = self.tx_type;
+    let has_special = ctx.is_active(BuriedDeployment::Dip0003);
+    if has_special {
+      if self.version < 3 && tx_type != TxType::Spend {
+        return Some(TxInvalid::BadType { tx_type });
+      }
+      if self.is_coinbase() && tx_type != TxType::CoinbaseCommitment {
+        return Some(TxInvalid::BadCoinbaseType { tx_type });
+      }
+      if self.version < 0 {
+        return Some(TxInvalid::BadVersion { version: self.version });
+      }
+    }
+    if !has_special && self.has_extra_payload() {
+      return Some(TxInvalid::SpecialTxInactive);
+    }
+    None
+  }
+
   /// Checks that no output pays the shared collateral script, except the
   /// collateral of a shared registration in `payload`.
   fn check_shared_collateral(&self, payload: Option<&SpecialPayload>) -> Option<TxInvalid> {
@@ -504,7 +545,9 @@ pub(crate) mod tests {
   use crate::provider::SHARED_REGISTRATION;
   use crate::sptx::ProTxInvalid;
 
+  use bitcoin_units::BlockHeight;
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus, Value};
+  use dash_params::Network;
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -838,5 +881,47 @@ pub(crate) mod tests {
     let expected = TxHash::from_hex("4661437eee9c8b84d6c966f396c93993f56a58140f916d3249a805859a07efb6").unwrap();
     let tx = Transaction::decode(&mut &vec_from_hex(REGTEST_UNLOCK.1)[..]).unwrap();
     assert_eq!(tx.instance_hash(), expected);
+  }
+
+  /// The mainnet block at `height`.
+  fn mainnet(height: u32) -> TxContext {
+    TxContext::new(Network::Main, BlockHeight::from_u32(height))
+  }
+
+  /// A transaction with one input, a coinbase if `is_coinbase`.
+  fn typed(version: i16, tx_type: TxType, is_coinbase: bool) -> Transaction {
+    let prevout = if is_coinbase {
+      OutPoint::new(TxHash::default(), u32::MAX)
+    } else {
+      OutPoint::new(TxHash::from_lendian([1; 32]), 0)
+    };
+    let input = TxIn::new(prevout, ScriptSigBuf::new(), u32::MAX);
+    Transaction::new(version, tx_type, vec![input], Vec::new(), 0, Vec::new())
+  }
+
+  /// DIP0003 ties the type to the version, from its first block on.
+  #[rstest]
+  #[case::typed_version_2(2, TxType::AssetLock, false, Some(TxInvalid::BadType { tx_type: TxType::AssetLock }))]
+  #[case::spend_version_2(2, TxType::Spend, false, None)]
+  #[case::spend_version_3(3, TxType::Spend, false, None)]
+  #[case::coinbase_version_2(2, TxType::Spend, true, Some(TxInvalid::BadCoinbaseType { tx_type: TxType::Spend }))]
+  #[case::coinbase_version_3(3, TxType::Spend, true, Some(TxInvalid::BadCoinbaseType { tx_type: TxType::Spend }))]
+  #[case::negative_version(-1, TxType::Spend, false, Some(TxInvalid::BadVersion { version: -1 }))]
+  fn dip3_ties_type_to_version(
+    #[case] version: i16,
+    #[case] tx_type: TxType,
+    #[case] is_coinbase: bool,
+    #[case] expected: Option<TxInvalid>,
+  ) {
+    let tx = typed(version, tx_type, is_coinbase);
+    assert_eq!(tx.check_at(&mainnet(1_028_160)), expected);
+    assert_eq!(tx.check_at(&mainnet(1_028_159)), None);
+  }
+
+  #[rstest]
+  fn special_types_wait_for_dip3() {
+    let (_, tx) = carriers("assetlock").pop_first().unwrap();
+    assert_eq!(tx.check_at(&mainnet(1_028_159)), Some(TxInvalid::SpecialTxInactive));
+    assert_eq!(tx.check_at(&mainnet(1_028_160)), None);
   }
 }
