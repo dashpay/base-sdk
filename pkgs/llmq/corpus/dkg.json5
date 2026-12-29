@@ -1,0 +1,402 @@
+//
+// DKG session vectors. Generated with the reference implementation
+// (dashpay/dash v24.0.0, 938fba5028).
+//
+// One session of three members, from their contributions to the quorum data that
+// one of them asks for later.
+//
+// The program builds and signs the messages with the types of the reference implementation. To run it, paste it at the
+// end of the `net_tests` suite in `src/test/net_tests.cpp` at the specified revision and include `bls/bls.h`,
+// `llmq/commitment.h`, `llmq/dkgmessages.h` and `llmq/quorums.h` there.
+//
+// Build it with `make -C src test/test_dash` and run `./src/test/test_dash --run_test=net_tests/<name>`. The output
+// should match the file.
+//
+
+{
+/*
+BOOST_AUTO_TEST_CASE(quorum_session)
+{
+    const bool legacy{bls::bls_legacy_scheme.exchange(false)};
+    const auto params{*Params().GetLLMQ(Consensus::LLMQType::LLMQ_TEST)};
+    const size_t size(params.size);
+    const auto fill = [](int byte) { return uint256{std::vector<unsigned char>(32, uint8_t(byte))}; };
+    const auto key = [&fill](int byte) {
+        CBLSSecretKey sk;
+        BOOST_REQUIRE(sk.SetHexStr(fill(byte).ToString(), false));
+        return sk;
+    };
+    const auto hex = [](const auto& value) {
+        CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+        stream << value;
+        return HexStr(stream);
+    };
+    const auto quote = [](const std::string& text) { return "\"" + text + "\""; };
+    const auto list = [](const std::vector<std::string>& items) { return "[" + Join(items, ", ") + "]"; };
+    const auto bits = [&](const std::vector<bool>& flags) {
+        const std::string raw{hex(DYNBITSET(flags))};
+        return strprintf("{ \"numBits\": %u, \"data\": \"%s\" }", flags.size(), raw.substr(2));
+    };
+    const auto section = [](const std::string& name) { std::printf("  \"%s\": {\n", name.c_str()); };
+    const auto print = [&](const auto& message, const std::vector<std::string>& details) {
+        std::printf("    \"%s\": {\n      \"raw\": \"%s\",\n      \"details\": {\n        %s\n      }\n    },\n",
+                    ::SerializeHash(message).ToString().c_str(), hex(message).c_str(),
+                    Join(details, ",\n        ").c_str());
+    };
+    const uint256 quorum_hash{fill(0x77)};
+    const auto head = [&](const auto& message) {
+        return std::vector<std::string>{strprintf("\"llmqType\": %d", int(message.llmqType)),
+                                        "\"quorumHash\": " + quote(message.quorumHash.ToString()),
+                                        "\"proTxHash\": " + quote(message.proTxHash.ToString())};
+    };
+
+    // Registration and operator key of each member, and the coefficients that it deals from.
+    std::vector<uint256> members;
+    std::vector<CBLSSecretKey> operators;
+    std::vector<CBLSId> ids;
+    std::vector<std::vector<CBLSSecretKey>> coefficients(size);
+    for (size_t i = 0; i < size; ++i) {
+        members.push_back(ArithToUint256(arith_uint256{0xa0 + i}));
+        operators.push_back(key(1 + i));
+        ids.emplace_back(members[i]);
+        for (int k = 0; k < params.threshold; ++k) coefficients[i].push_back(key(0x10 * (i + 1) + k));
+    }
+
+    // Shares by dealer and recipient. The second dealer gives the third member a share of another member.
+    std::vector<std::vector<CBLSSecretKey>> shares(size);
+    std::vector<std::vector<CBLSPublicKey>> vvecs(size);
+    std::vector<CBLSIESMultiRecipientObjects<CBLSSecretKey>> envelopes(size);
+    section("qcontrib");
+    for (size_t i = 0; i < size; ++i) {
+        for (const auto& coefficient : coefficients[i]) vvecs[i].push_back(coefficient.GetPublicKey());
+        auto& envelope{envelopes[i]};
+        envelope.InitEncrypt(size);
+        envelope.ephemeralSecretKey = key(0x40 + i);
+        envelope.ephemeralPubKey = envelope.ephemeralSecretKey.GetPublicKey();
+        envelope.ivSeed = fill(0x50 + i);
+        uint256 iv{envelope.ivSeed};
+        for (size_t j = 0; j < size; ++j) {
+            CBLSSecretKey share;
+            BOOST_REQUIRE(share.SecretKeyShare(coefficients[i], ids[j]));
+            shares[i].push_back(share);
+            envelope.ivVector[j] = iv;
+            iv = ::SerializeHash(iv);
+            const bool lie{i == 1 && j == 2};
+            const CBLSSecretKey& sent{lie ? shares[1][0] : share};
+            BOOST_REQUIRE(envelope.Encrypt(j, operators[j].GetPublicKey(), sent, PROTOCOL_VERSION));
+        }
+        llmq::CDKGContribution message;
+        message.llmqType = params.type;
+        message.quorumHash = quorum_hash;
+        message.proTxHash = members[i];
+        message.vvec = std::make_shared<std::vector<CBLSPublicKey>>(vvecs[i]);
+        message.contributions = std::make_shared<CBLSIESMultiRecipientObjects<CBLSSecretKey>>(envelope);
+        message.sig = operators[i].Sign(message.GetSignHash(), false);
+        auto details{head(message)};
+        std::vector<std::string> keys;
+        for (const auto& pk : vvecs[i]) keys.push_back(quote(hex(pk)));
+        details.push_back("\"vvec\": " + list(keys));
+        details.push_back("\"shares\": " + quote(hex(envelope)));
+        details.push_back("\"sig\": " + quote(hex(message.sig)));
+        print(message, details);
+    }
+    std::printf("  },\n");
+
+    section("qcomplaint");
+    {
+        llmq::CDKGComplaint message{params};
+        message.llmqType = params.type;
+        message.quorumHash = quorum_hash;
+        message.proTxHash = members[2];
+        message.complainForMembers[1] = true;
+        message.sig = operators[2].Sign(message.GetSignHash(), false);
+        auto details{head(message)};
+        details.push_back("\"badMembers\": " + bits(message.badMembers));
+        details.push_back("\"complainFor\": " + bits(message.complainForMembers));
+        details.push_back("\"sig\": " + quote(hex(message.sig)));
+        print(message, details);
+    }
+    std::printf("  },\n");
+
+    section("qjustify");
+    {
+        llmq::CDKGJustification message;
+        message.llmqType = params.type;
+        message.quorumHash = quorum_hash;
+        message.proTxHash = members[1];
+        message.contributions.push_back({2, shares[1][2]});
+        message.sig = operators[1].Sign(message.GetSignHash(), false);
+        auto details{head(message)};
+        details.push_back(strprintf("\"reveals\": [{ \"member\": 2, \"scalar\": \"%s\" }]", hex(shares[1][2])));
+        details.push_back("\"sig\": " + quote(hex(message.sig)));
+        print(message, details);
+    }
+    std::printf("  },\n");
+
+    // Quorum key and the key share of each member, summed over the dealers.
+    std::vector<CBLSPublicKey> quorum_vvec;
+    for (int k = 0; k < params.threshold; ++k) {
+        std::vector<CBLSPublicKey> keys;
+        for (const auto& vvec : vvecs) keys.push_back(vvec[k]);
+        quorum_vvec.push_back(CBLSPublicKey::AggregateInsecure(keys));
+    }
+    const std::vector<bool> everyone(size, true);
+    const uint256 vvec_hash{::SerializeHash(quorum_vvec)};
+    const uint256 digest{llmq::BuildCommitmentHash(params.type, quorum_hash, everyone, quorum_vvec[0], vvec_hash)};
+    std::vector<CBLSSignature> quorum_sigs;
+    std::vector<CBLSSignature> member_sigs;
+    std::vector<CBLSPublicKey> member_keys;
+    section("qpcommit");
+    for (size_t j = 0; j < size; ++j) {
+        std::vector<CBLSSecretKey> dealt;
+        for (const auto& row : shares) dealt.push_back(row[j]);
+        llmq::CDKGPrematureCommitment message{params};
+        message.llmqType = params.type;
+        message.quorumHash = quorum_hash;
+        message.proTxHash = members[j];
+        message.validMembers = everyone;
+        message.quorumPublicKey = quorum_vvec[0];
+        message.quorumVvecHash = vvec_hash;
+        BOOST_REQUIRE_EQUAL(message.GetSignHash().ToString(), digest.ToString());
+        message.quorumSig = CBLSSecretKey::AggregateInsecure(dealt).Sign(digest, false);
+        message.sig = operators[j].Sign(digest, false);
+        quorum_sigs.push_back(message.quorumSig);
+        member_sigs.push_back(message.sig);
+        member_keys.push_back(operators[j].GetPublicKey());
+        auto details{head(message)};
+        details.push_back("\"validMembers\": " + bits(everyone));
+        details.push_back("\"quorumPublicKey\": " + quote(hex(message.quorumPublicKey)));
+        details.push_back("\"quorumVvecHash\": " + quote(vvec_hash.ToString()));
+        details.push_back("\"quorumSig\": " + quote(hex(message.quorumSig)));
+        details.push_back("\"sig\": " + quote(hex(message.sig)));
+        print(message, details);
+    }
+    std::printf("  },\n");
+
+    section("qfcommit");
+    {
+        llmq::CFinalCommitment message{params, quorum_hash};
+        message.nVersion = llmq::CFinalCommitment::BASIC_BLS_NON_INDEXED_QUORUM_VERSION;
+        message.signers = everyone;
+        message.validMembers = everyone;
+        message.quorumPublicKey = quorum_vvec[0];
+        message.quorumVvecHash = vvec_hash;
+        BOOST_REQUIRE(message.quorumSig.Recover(quorum_sigs, ids));
+        BOOST_REQUIRE(message.quorumSig.VerifyInsecure(quorum_vvec[0], digest, false));
+        message.membersSig = CBLSSignature::AggregateSecure(member_sigs, member_keys, digest);
+        BOOST_REQUIRE(message.membersSig.VerifySecureAggregated(member_keys, digest));
+        print(message, {strprintf("\"version\": %u", message.nVersion),
+                        strprintf("\"llmqType\": %d", int(message.llmqType)),
+                        "\"quorumHash\": " + quote(quorum_hash.ToString()), "\"quorumIndex\": null",
+                        "\"signers\": " + bits(message.signers), "\"validMembers\": " + bits(message.validMembers),
+                        "\"quorumPublicKey\": " + quote(hex(message.quorumPublicKey)),
+                        "\"quorumVvecHash\": " + quote(vvec_hash.ToString()),
+                        "\"quorumSig\": " + quote(hex(message.quorumSig)),
+                        "\"membersSig\": " + quote(hex(message.membersSig))});
+    }
+    std::printf("  },\n");
+
+    // Requests of the first member, without data and with both kinds.
+    const auto request = [&](const llmq::CQuorumDataRequest& header) {
+        return strprintf("{ \"llmqType\": %d, \"quorumHash\": \"%s\", \"mask\": %u, \"proTxHash\": \"%s\" }",
+                         int(header.GetLLMQType()), header.GetQuorumHash().ToString(), header.GetDataMask(),
+                         header.GetProTxHash().ToString());
+    };
+    section("qgetdata");
+    for (const uint16_t mask : {1, 2, 3}) {
+        const llmq::CQuorumDataRequest message{params.type, quorum_hash, mask, members[0]};
+        const std::string details{request(message)};
+        print(message, {details.substr(2, details.size() - 4)});
+    }
+    std::printf("  },\n");
+
+    section("qdata");
+    using Errors = llmq::CQuorumDataRequest::Errors;
+    for (const auto error : {Errors::NONE, Errors::QUORUM_NOT_FOUND}) {
+        llmq::CQuorumDataRequest header{params.type, quorum_hash, 3, members[0]};
+        header.SetError(error);
+        std::vector<std::string> keys;
+        std::vector<std::string> contributions;
+        CDataStream body{SER_NETWORK, PROTOCOL_VERSION};
+        body << header;
+        if (error == Errors::NONE) {
+            std::vector<CBLSIESEncryptedObject<CBLSSecretKey>> dealt;
+            for (auto& envelope : envelopes) dealt.push_back(envelope.Get(0));
+            body << quorum_vvec << dealt;
+            for (const auto& pk : quorum_vvec) keys.push_back(quote(hex(pk)));
+            for (const auto& envelope : dealt) contributions.push_back(quote(hex(envelope)));
+        }
+        print(Span{body}, {"\"request\": " + request(header), strprintf("\"status\": %u", uint8_t(error)),
+                           "\"vvec\": " + list(keys), "\"contributions\": " + list(contributions)});
+    }
+    std::printf("  },\n");
+    bls::bls_legacy_scheme.store(legacy);
+}
+*/
+  "qcontrib": {
+    "ff0e8d74cd3733c7ba73cc08815476f4f96ce12f83822b68ba0d27594514cc99": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a00000000000000000000000000000000000000000000000000000000000000002a5402bd89b3ee92f9ee1cd87073e82ef19f43aea0e28889f9f58c1e1aadea2f9c0cc8d49e1e9c149c3576dd76a4134de97248533cef0908a5ebe52c3b487471301bf6369010e6167f63dd74feddac2dfb5336a59a331d38eb0e454d6f6fcb1a484179a885922dfea3da192f0652ae8ec57d1d7e0cb0c5b0c71b6c0cd31eeb1d25913b23700ab1670af68b20477cca7bb50505050505050505050505050505050505050505050505050505050505050500320a13e8f2df2060f9281e3d6f1bc458ce2cac4222ac28094e857c594fe2c2cabb6206bfb8bc921ec90324fa847c2ea3b18107aec2a6c6dfd6ad02714cf68153276c820401c2708e108baa0ef162d29818954f471a8a10cba9de819ef8482388f3f0dc589215b38ff1073fe3e470d7a9a69c5784b63fdf41beb8d743544f0cd337986627e1d4383e09a47809e76fbdb6eba088815c6c4f846183782e365dbfac7d08996bcccd4101ae167810c27b0051ee14a065f01e5b22798fa1b8a916e195276feb4",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0",
+        "vvec": ["a5402bd89b3ee92f9ee1cd87073e82ef19f43aea0e28889f9f58c1e1aadea2f9c0cc8d49e1e9c149c3576dd76a4134de", "97248533cef0908a5ebe52c3b487471301bf6369010e6167f63dd74feddac2dfb5336a59a331d38eb0e454d6f6fcb1a4"],
+        "shares": "84179a885922dfea3da192f0652ae8ec57d1d7e0cb0c5b0c71b6c0cd31eeb1d25913b23700ab1670af68b20477cca7bb50505050505050505050505050505050505050505050505050505050505050500320a13e8f2df2060f9281e3d6f1bc458ce2cac4222ac28094e857c594fe2c2cabb6206bfb8bc921ec90324fa847c2ea3b18107aec2a6c6dfd6ad02714cf68153276c820401c2708e108baa0ef162d29818954f471a8a10cba9de819ef8482388f3f0dc5",
+        "sig": "89215b38ff1073fe3e470d7a9a69c5784b63fdf41beb8d743544f0cd337986627e1d4383e09a47809e76fbdb6eba088815c6c4f846183782e365dbfac7d08996bcccd4101ae167810c27b0051ee14a065f01e5b22798fa1b8a916e195276feb4"
+      }
+    },
+    // Deals the third member a share that is meant for the first one.
+    "7bc8406da211d0e9df7abb03b9e110052c2179a8c11ad516f520bd83abd9fe14": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a10000000000000000000000000000000000000000000000000000000000000002a690386665ca82a55ebec8a3bfeb3d1fe9debf469df6aa9f13def9dd42ea83a8380263919337b2ec561ad6413c8479ca8fdca2416912339e4269b85208060456c5f430de2e90fdc5e155cb64386157f10e3799b33b44e5f915a2a66d2d6dd52999ba6a966716b35ce1011939f48fa5a9f909ba14d0172a6eab6c2a5fc325790aed81face726dfb1a8b418867e4861e9851515151515151515151515151515151515151515151515151515151515151510320e3d2655ba8972c80a0efac869e69114f3cb61388783db2b2eda9f9bdf3b3322220fdc03524b3af1d106ec399ffc3c9f73a53c2f0ccecff59ae57e2f21eec7cc90c20726384189db1f9995723bbd3987366fa8c628292a6b05f41d35f09a7c6e7eda48bc39bc68b2523cb3ac50ecbf1837d21464e8e1ecf3c102caa613f9614b71e4d3092dc0aa6036cbf3162001c536c971011e748b0c491575244ffd3399551ab7ebac37d51d73195e746185083e48fc1b94f68eb435fb6b0743f35131a76caa03c",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a1",
+        "vvec": ["a690386665ca82a55ebec8a3bfeb3d1fe9debf469df6aa9f13def9dd42ea83a8380263919337b2ec561ad6413c8479ca", "8fdca2416912339e4269b85208060456c5f430de2e90fdc5e155cb64386157f10e3799b33b44e5f915a2a66d2d6dd529"],
+        "shares": "99ba6a966716b35ce1011939f48fa5a9f909ba14d0172a6eab6c2a5fc325790aed81face726dfb1a8b418867e4861e9851515151515151515151515151515151515151515151515151515151515151510320e3d2655ba8972c80a0efac869e69114f3cb61388783db2b2eda9f9bdf3b3322220fdc03524b3af1d106ec399ffc3c9f73a53c2f0ccecff59ae57e2f21eec7cc90c20726384189db1f9995723bbd3987366fa8c628292a6b05f41d35f09a7c6e7eda4",
+        "sig": "8bc39bc68b2523cb3ac50ecbf1837d21464e8e1ecf3c102caa613f9614b71e4d3092dc0aa6036cbf3162001c536c971011e748b0c491575244ffd3399551ab7ebac37d51d73195e746185083e48fc1b94f68eb435fb6b0743f35131a76caa03c"
+      }
+    },
+    "deef9abb047e04815633602fa5249e0d549173cb5ed1b9ddeb4afc22bcee3f39": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a20000000000000000000000000000000000000000000000000000000000000002901087578ac85d61b8def2baebbeda106e1c825ed91b106c2f87daefe1e591048b877616ebc8e0da64ad6736eab6f8dbb288512cd1677bc64ab81b829bda3fd99b9f39a7e9862a2f2aaae651ef169f066ca0bb047508a47690aa98e69ccba44bb5b99c967e4c69822f427db1f6871dd119afb95ab9646ba2e707990a3db31777a59b66f69e89c2055699b0ade7357eae52525252525252525252525252525252525252525252525252525252525252520320555e320f8325edd67a2c45f9953c4565199fb50bc9996350824df4950163c71b20dad6623a204dfe6607d114345acceb67211c7667154594845e316754fc88027020a63d4abc59c0a80cd4b3fc09ad40f3abfcd3bbbcab23fa3d52e1b8d18770050ab1feba65494988575d7cae0fa07ef5fbc70fb8c5b16921c5e29708505a75ebcce415a2ccfab27d82b53462fa4496e3d50b3a5df26d4c63def77fd089baeaf386a039915893ff7c1190191b6dd761b9f998649409425503d082f9cdb926ade233",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a2",
+        "vvec": ["901087578ac85d61b8def2baebbeda106e1c825ed91b106c2f87daefe1e591048b877616ebc8e0da64ad6736eab6f8db", "b288512cd1677bc64ab81b829bda3fd99b9f39a7e9862a2f2aaae651ef169f066ca0bb047508a47690aa98e69ccba44b"],
+        "shares": "b5b99c967e4c69822f427db1f6871dd119afb95ab9646ba2e707990a3db31777a59b66f69e89c2055699b0ade7357eae52525252525252525252525252525252525252525252525252525252525252520320555e320f8325edd67a2c45f9953c4565199fb50bc9996350824df4950163c71b20dad6623a204dfe6607d114345acceb67211c7667154594845e316754fc88027020a63d4abc59c0a80cd4b3fc09ad40f3abfcd3bbbcab23fa3d52e1b8d18770050a",
+        "sig": "b1feba65494988575d7cae0fa07ef5fbc70fb8c5b16921c5e29708505a75ebcce415a2ccfab27d82b53462fa4496e3d50b3a5df26d4c63def77fd089baeaf386a039915893ff7c1190191b6dd761b9f998649409425503d082f9cdb926ade233"
+      }
+    },
+  },
+  "qcomplaint": {
+    // The third member complains about the second one.
+    "a6247aa921405b0b2cb34385d0d72322ea87712948450c70db27bac61f23d31c": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a20000000000000000000000000000000000000000000000000000000000000003000302b12538babebb41a81c2eaef57124827201c789bd086938f196eae33d376451905dd7c61c12fe575a7633ae1037c7426d127629e75c01eb70676ea9909def7dc010f6af743ece195b9d17a2a792553072a5378a46b47d208d93e1904e62b042dd",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a2",
+        "badMembers": { "numBits": 3, "data": "00" },
+        "complainFor": { "numBits": 3, "data": "02" },
+        "sig": "b12538babebb41a81c2eaef57124827201c789bd086938f196eae33d376451905dd7c61c12fe575a7633ae1037c7426d127629e75c01eb70676ea9909def7dc010f6af743ece195b9d17a2a792553072a5378a46b47d208d93e1904e62b042dd"
+      }
+    },
+  },
+  "qjustify": {
+    // The second member reveals the share it owes the third one.
+    "04c784a74a97e3020b78874adcb713e528bb92e307564f558808b5c963e24856": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a1000000000000000000000000000000000000000000000000000000000000000102000000497b97f99167599a146b2cca0b1665573a4ae9d215abeb9255e7e807044494fc9286d75c6c2dd832288f6fb4b5c6a25da598a9e21a4506cc1ddadb4f38a93856d6a62856f54918bc9208f44a77595b4e14eb6d6b62abff3e9f6e38b341c01b14b476150fb5e0647d9802410bacdab8500ac4128918b5236c424c49592b3f0845",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a1",
+        "reveals": [{ "member": 2, "scalar": "497b97f99167599a146b2cca0b1665573a4ae9d215abeb9255e7e807044494fc" }],
+        "sig": "9286d75c6c2dd832288f6fb4b5c6a25da598a9e21a4506cc1ddadb4f38a93856d6a62856f54918bc9208f44a77595b4e14eb6d6b62abff3e9f6e38b341c01b14b476150fb5e0647d9802410bacdab8500ac4128918b5236c424c49592b3f0845"
+      }
+    },
+  },
+  "qpcommit": {
+    "c435ec965e7a932a565bff39d1de5f3c4600af28c226512a36ee1231ad245c93": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a0000000000000000000000000000000000000000000000000000000000000000307964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8d28c482be0529594b64fe4fe147262fe1467281bc83deea2e8e032f2c3e13c42a43704e322af204c3ec1dbd461ade6880fc4a4d2d6dfc45c589d03222dd0ecef417ebbb366911b302b893b38dee24ee317e1c9be01aeddb26b8ab0357817fa3f4ee3895d91d1347b699343e32d3ec526e28da4cdc419633dda564c05acd505bab3cd1f26d2942acfd6f1f7e8fdae2a7bee8eeeab4cc8a171896fe4d8664404f82451446beac8285d23bce7034c1751bb0e2e7dc808108320aececb7695e4f270f91f55a6f81a8f5f79976e25992abe486f46babc1c1b6316e558f7d6c27a2359",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0",
+        "validMembers": { "numBits": 3, "data": "07" },
+        "quorumPublicKey": "964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8",
+        "quorumVvecHash": "423ce1c3f232e0e8a2ee3dc81b286714fe627214fee44fb6949552e02b488cd2",
+        "quorumSig": "a43704e322af204c3ec1dbd461ade6880fc4a4d2d6dfc45c589d03222dd0ecef417ebbb366911b302b893b38dee24ee317e1c9be01aeddb26b8ab0357817fa3f4ee3895d91d1347b699343e32d3ec526e28da4cdc419633dda564c05acd505ba",
+        "sig": "b3cd1f26d2942acfd6f1f7e8fdae2a7bee8eeeab4cc8a171896fe4d8664404f82451446beac8285d23bce7034c1751bb0e2e7dc808108320aececb7695e4f270f91f55a6f81a8f5f79976e25992abe486f46babc1c1b6316e558f7d6c27a2359"
+      }
+    },
+    "8ed7961f0e8c0ccdfccdcdb83ba1d86e023edadebadab99212f986fac25e732f": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a1000000000000000000000000000000000000000000000000000000000000000307964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8d28c482be0529594b64fe4fe147262fe1467281bc83deea2e8e032f2c3e13c428927d080e4d5e9d2fc15e37d63cc175e0e57199934514bf185211a7b70f7376ee2a90cccbbaa88d8f0bdbd370316d75d02b5cef15316762b2f7b8d313ef42e6bf5a893217656a5d0d535d2cea5793937002f2416b0e4e8066f9bb83ea48125efa3710b572f3f02a05374f84f824b3a2a17bbcf37beebf652d9fc38690ff45c18ef93b6ae4984b2a7061b34252749176b12b5a4f50c335cbfcf3a15a99096c9d55960e6a3cb26c7e5c7dd58f853beab80149b3701af7a0a1348a7ea9e80efaa95",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a1",
+        "validMembers": { "numBits": 3, "data": "07" },
+        "quorumPublicKey": "964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8",
+        "quorumVvecHash": "423ce1c3f232e0e8a2ee3dc81b286714fe627214fee44fb6949552e02b488cd2",
+        "quorumSig": "8927d080e4d5e9d2fc15e37d63cc175e0e57199934514bf185211a7b70f7376ee2a90cccbbaa88d8f0bdbd370316d75d02b5cef15316762b2f7b8d313ef42e6bf5a893217656a5d0d535d2cea5793937002f2416b0e4e8066f9bb83ea48125ef",
+        "sig": "a3710b572f3f02a05374f84f824b3a2a17bbcf37beebf652d9fc38690ff45c18ef93b6ae4984b2a7061b34252749176b12b5a4f50c335cbfcf3a15a99096c9d55960e6a3cb26c7e5c7dd58f853beab80149b3701af7a0a1348a7ea9e80efaa95"
+      }
+    },
+    "20852a055ab7992cb36a5ed201aa212596be99d3f620ed8f560db4528b60889b": {
+      "raw": "647777777777777777777777777777777777777777777777777777777777777777a2000000000000000000000000000000000000000000000000000000000000000307964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8d28c482be0529594b64fe4fe147262fe1467281bc83deea2e8e032f2c3e13c42981cd89194d3cb4a64b4ef168b70aef8dc8dee7ef174542cb1647218df25e9deb95a50b3bacef6fc418a4440688034d015718c7bc7653c6576a0634e108433eff7a6664094c2593fdfd4149d8da8048d84c17be51582160c159718f667ba34ed8ef2594951b70883882da4783077df25496e6e668f6e08787e10f1dd667dd1306a92a7873bd8bd721dc686254dcfa5ac049c325d141771307f34d6534fd9c6854cb8bf60a866e9412b144cd72553f7b778ca68b5c229528d1b91cf3d63656655",
+      "details": {
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a2",
+        "validMembers": { "numBits": 3, "data": "07" },
+        "quorumPublicKey": "964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8",
+        "quorumVvecHash": "423ce1c3f232e0e8a2ee3dc81b286714fe627214fee44fb6949552e02b488cd2",
+        "quorumSig": "981cd89194d3cb4a64b4ef168b70aef8dc8dee7ef174542cb1647218df25e9deb95a50b3bacef6fc418a4440688034d015718c7bc7653c6576a0634e108433eff7a6664094c2593fdfd4149d8da8048d84c17be51582160c159718f667ba34ed",
+        "sig": "8ef2594951b70883882da4783077df25496e6e668f6e08787e10f1dd667dd1306a92a7873bd8bd721dc686254dcfa5ac049c325d141771307f34d6534fd9c6854cb8bf60a866e9412b144cd72553f7b778ca68b5c229528d1b91cf3d63656655"
+      }
+    },
+  },
+  "qfcommit": {
+    "ed3de8af38e7a571a91f44a9893d609f3b0701e61dddf1290e20f189043a826e": {
+      "raw": "030064777777777777777777777777777777777777777777777777777777777777777703070307964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8d28c482be0529594b64fe4fe147262fe1467281bc83deea2e8e032f2c3e13c42a08eb7a840f51ce27fa93ace52d0393fffcc2c375f02a03a31a04e7ef958790539eb747097d83e13e8eb8103a128c5e204b85ae9ca4eb1ac82c046c91bc2f7eaa9eec5407bbc317a728639f3d144c2e5bb0f365a8d9eee6d120255cf583904b3b8c89bd32e33287c059164d67f1aea40897d238d7729b5084a946a30ec8270b6debf92e70923c5395e8498d428a9061b18a6087ab809560f1d51fae037a2194b752e0366729882f18e8e56ba28c6b25489a91b51510a7cebbf28ca5f8dff8c2f",
+      "details": {
+        "version": 3,
+        "llmqType": 100,
+        "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777",
+        "quorumIndex": null,
+        "signers": { "numBits": 3, "data": "07" },
+        "validMembers": { "numBits": 3, "data": "07" },
+        "quorumPublicKey": "964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8",
+        "quorumVvecHash": "423ce1c3f232e0e8a2ee3dc81b286714fe627214fee44fb6949552e02b488cd2",
+        "quorumSig": "a08eb7a840f51ce27fa93ace52d0393fffcc2c375f02a03a31a04e7ef958790539eb747097d83e13e8eb8103a128c5e204b85ae9ca4eb1ac82c046c91bc2f7eaa9eec5407bbc317a728639f3d144c2e5bb0f365a8d9eee6d120255cf583904b3",
+        "membersSig": "b8c89bd32e33287c059164d67f1aea40897d238d7729b5084a946a30ec8270b6debf92e70923c5395e8498d428a9061b18a6087ab809560f1d51fae037a2194b752e0366729882f18e8e56ba28c6b25489a91b51510a7cebbf28ca5f8dff8c2f"
+      }
+    },
+  },
+  "qgetdata": {
+    // Asks for the verification vector.
+    "a79d168b2806a3c6915f4163f2681055e0199e19ef67c43e601f5857c42d78e1": {
+      "raw": "6477777777777777777777777777777777777777777777777777777777777777770100a000000000000000000000000000000000000000000000000000000000000000",
+      "details": {
+        "llmqType": 100, "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777", "mask": 1, "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0"
+      }
+    },
+    // Asks for the encrypted contributions.
+    "596d3cadbb2696ed99ed75b2b09e898e210827407d65c46e08c9f3fbb7a2353f": {
+      "raw": "6477777777777777777777777777777777777777777777777777777777777777770200a000000000000000000000000000000000000000000000000000000000000000",
+      "details": {
+        "llmqType": 100, "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777", "mask": 2, "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0"
+      }
+    },
+    // Asks for both.
+    "cc6899a156bf6f8de9fa16d98562bf73726dcb38ccc236b4a31d551a93faf6c1": {
+      "raw": "6477777777777777777777777777777777777777777777777777777777777777770300a000000000000000000000000000000000000000000000000000000000000000",
+      "details": {
+        "llmqType": 100, "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777", "mask": 3, "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0"
+      }
+    },
+  },
+  "qdata": {
+    // Both kinds of data, for the first member.
+    "bcfe6a759d68213ee408333ce5c2866f26a44a428ef7b8a83272c233bac88032": {
+      "raw": "6477777777777777777777777777777777777777777777777777777777777777770300a0000000000000000000000000000000000000000000000000000000000000000002964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f88b0aed989d8c40f8a18090e3c2067104cb909dfc96022935903f354a604ab4240bf55fe60d1a4260d4ee0b07e3da64dc0384179a885922dfea3da192f0652ae8ec57d1d7e0cb0c5b0c71b6c0cd31eeb1d25913b23700ab1670af68b20477cca7bb505050505050505050505050505050505050505050505050505050505050505020a13e8f2df2060f9281e3d6f1bc458ce2cac4222ac28094e857c594fe2c2cabb699ba6a966716b35ce1011939f48fa5a9f909ba14d0172a6eab6c2a5fc325790aed81face726dfb1a8b418867e4861e98515151515151515151515151515151515151515151515151515151515151515120e3d2655ba8972c80a0efac869e69114f3cb61388783db2b2eda9f9bdf3b33222b5b99c967e4c69822f427db1f6871dd119afb95ab9646ba2e707990a3db31777a59b66f69e89c2055699b0ade7357eae525252525252525252525252525252525252525252525252525252525252525220555e320f8325edd67a2c45f9953c4565199fb50bc9996350824df4950163c71b",
+      "details": {
+        "request": { "llmqType": 100, "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777", "mask": 3, "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0" },
+        "status": 0,
+        "vvec": ["964a99c03093fecef87e512d6640acf782e58f45cae2c99a20d95eeed26bb02adee90b77d3cd2cae2d1d0ecb3e1bb5f8", "8b0aed989d8c40f8a18090e3c2067104cb909dfc96022935903f354a604ab4240bf55fe60d1a4260d4ee0b07e3da64dc"],
+        "contributions": ["84179a885922dfea3da192f0652ae8ec57d1d7e0cb0c5b0c71b6c0cd31eeb1d25913b23700ab1670af68b20477cca7bb505050505050505050505050505050505050505050505050505050505050505020a13e8f2df2060f9281e3d6f1bc458ce2cac4222ac28094e857c594fe2c2cabb6", "99ba6a966716b35ce1011939f48fa5a9f909ba14d0172a6eab6c2a5fc325790aed81face726dfb1a8b418867e4861e98515151515151515151515151515151515151515151515151515151515151515120e3d2655ba8972c80a0efac869e69114f3cb61388783db2b2eda9f9bdf3b33222", "b5b99c967e4c69822f427db1f6871dd119afb95ab9646ba2e707990a3db31777a59b66f69e89c2055699b0ade7357eae525252525252525252525252525252525252525252525252525252525252525220555e320f8325edd67a2c45f9953c4565199fb50bc9996350824df4950163c71b"]
+      }
+    },
+    // The quorum is not known.
+    "74929dca78279553bd5b24e502431f603fa6cc8f6ea87b319b19dfd3e3211229": {
+      "raw": "6477777777777777777777777777777777777777777777777777777777777777770300a00000000000000000000000000000000000000000000000000000000000000003",
+      "details": {
+        "request": { "llmqType": 100, "quorumHash": "7777777777777777777777777777777777777777777777777777777777777777", "mask": 3, "proTxHash": "00000000000000000000000000000000000000000000000000000000000000a0" },
+        "status": 3,
+        "vvec": [],
+        "contributions": []
+      }
+    },
+  },
+}

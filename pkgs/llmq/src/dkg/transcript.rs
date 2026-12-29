@@ -636,7 +636,7 @@ mod tests {
   use crate::commitment::{QrHash, QrVvecHash};
   use crate::dkg::{DkgComplaint, DkgReveal};
   use crate::qr_type::QrType;
-  use crate::tests::SESSION;
+  use crate::tests::{PLAIN, SESSION};
 
   use dash_dev::rng::{FailedDraw, RngFailAfter, RngSeeded};
   use dash_pkc::bls::{Bls12, BlsPkBytes, BlsScIetf, BlsSigBytes};
@@ -1439,5 +1439,73 @@ mod tests {
     assert_eq!(session.dropped(), [8, 9]);
     let all = session.observer.bits(|_| true);
     assert_eq!(session.observer.quorum_vvec(&all), None);
+  }
+
+  /// The messages of a session as the reference implementation writes them give
+  /// its commitment, and the vector that a member hands out later matches it.
+  #[cfg(feature = "serde")]
+  #[rstest]
+  fn corpus_session() {
+    use crate::{QrDataRequest, QrDataResponse};
+
+    use dash_dev::{assert_serde_rt, check_wire, Corpus};
+    use dash_types::Hashable;
+
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "dkg");
+    macro_rules! load {
+      ($type:ty, $section:literal) => {{
+        let items = corpus.entries::<$type>($section, |raw, details, label| {
+          check_wire(raw, details, label);
+          assert_eq!(details.hash(), Hash256::from_hex(label).unwrap(), "{label}: hash");
+        });
+        assert_serde_rt($section, &items);
+        items.into_values().collect::<Vec<_>>()
+      }};
+    }
+    macro_rules! messages {
+      ($type:ty, $section:literal, $phase:ident) => {{
+        corpus.entries::<$type>($section, |raw, details, label| {
+          let read = DkgMessage::from_payload(DkgPhase::$phase, &PLAIN, raw);
+          assert_eq!(read, Ok(details.clone().into()), "{label}: payload");
+        });
+        let messages = load!($type, $section).into_iter();
+        messages.map(Into::into).collect::<Vec<DkgMessage<Bls12>>>()
+      }};
+    }
+    let phases = [
+      messages!(DkgContribution<Bls12>, "qcontrib", Contribute),
+      messages!(DkgComplaint<Bls12>, "qcomplaint", Complain),
+      messages!(DkgJustification<Bls12>, "qjustify", Justify),
+      messages!(DkgCommitment<Bls12>, "qpcommit", Commit),
+    ];
+    let commitment = &load!(QrCommitment<Bls12>, "qfcommit")[0];
+
+    let members = (0xa0..).zip(1..=3u8).map(|(byte, key)| {
+      let mut id = [0; 32];
+      id[0] = byte;
+      let id = Hash256::from_lendian(id);
+      let key = SecretKey::from_bytes(&[key; 32]).unwrap().public_key();
+      QrMember::new(id, Some(id), (&key).into(), QrEncoding::Current, true)
+    });
+    let base = QrBase::new(QrType::new(100), 24, commitment.quorum_hash(), QrEncoding::Current);
+    let mut observer = DkgTranscript::<Bls12>::new(PLAIN, base, members.collect()).unwrap();
+    observer.advance();
+    let mut open = Vec::new();
+    for messages in phases {
+      let receipts = observer.receive(&messages, &mut RngSeeded(3)).unwrap();
+      assert_eq!(receipts, vec![Ok(DkgReceipt::Accepted); messages.len()]);
+      open.push(observer.records[1].complaints.len());
+      observer.advance();
+      assert_eq!(observer.valid_members(), *commitment.valid_members());
+    }
+    // The third member complains about the second one, which answers.
+    assert_eq!(open, [0, 1, 0, 0]);
+    assert_eq!(observer.finalize(), Ok(vec![commitment.clone()]));
+
+    let vvec = observer.quorum_vvec(commitment.valid_members()).unwrap();
+    assert!(!load!(QrDataRequest, "qgetdata").is_empty());
+    let responses = load!(QrDataResponse<Bls12>, "qdata");
+    let response = responses.iter().find(|response| !response.vvec().is_empty()).unwrap();
+    assert_eq!(response.open_vvec(&PLAIN, commitment).as_ref(), Ok(vvec));
   }
 }
