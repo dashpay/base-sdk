@@ -20,7 +20,7 @@ use crate::types::NIError;
 
 use dash_num::make_hash;
 use dash_types::type_id::{TypeId, Unencodable};
-use dash_types::{enum_map, impl_new, impl_num, Checkable};
+use dash_types::{enum_map, impl_new, impl_num, Checkable, Numeric};
 use getset::{CopyGetters, Getters};
 
 /// Maximum operator reward in basis points.
@@ -358,6 +358,26 @@ impl SpecialPayload {
   /// Returns `true` for unrecognized transaction types.
   pub fn is_unknown(&self) -> bool {
     matches!(self, Self::Unknown { .. })
+  }
+
+  /// Whether v24 has to be active for a block to hold the payload.
+  ///
+  /// Asset locks and unlocks of version 2 are valid before v24, where only the
+  /// relay policy refuses them.
+  pub(crate) fn needs_v24(&self) -> bool {
+    match self {
+      Self::ProviderRegister(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderUpdateService(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderUpdateRegistrar(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderUpdateRevoke(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderDissolve(_) | Self::ProviderUpdateShare(_) | Self::ProviderUpdateSharedRegistrar(_) => true,
+      Self::CoinbaseCommitment(p) => p.version().to_base() >= 4,
+      Self::QuorumCommitment(_)
+      | Self::MnhfSignal(_)
+      | Self::AssetLock(_)
+      | Self::AssetUnlock(_)
+      | Self::Unknown { .. } => false,
+    }
   }
 
   /// Checks a sound payload against the transaction that carries it.

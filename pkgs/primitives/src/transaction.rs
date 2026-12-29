@@ -10,7 +10,7 @@
 use crate::block::MAX_LEGACY_BLOCK_SIZE;
 use crate::payload::{AssetLock, AssetUnlock, CbTxInvalid};
 use crate::prelude::*;
-use crate::sptx::{InputsHash, PayloadError, PayloadInvalid, TxType};
+use crate::sptx::{InputsHash, PayloadError, PayloadInvalid, SpecialPayload, TxType};
 use crate::{codec_type, hash_impl};
 
 use bitcoin_hashes::sha256d;
@@ -19,6 +19,7 @@ use bitcoin_units::SignedAmount;
 use dash_llmq::QrHash;
 use dash_num::make_hash;
 use dash_pkc::bls::BlsSigBytes;
+use dash_script::is_shared_collateral_script;
 use dash_types::codec::{self, BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{impl_new, impl_type, Checkable, CompactSize, Hashable, Numeric};
@@ -179,6 +180,9 @@ pub enum TxInvalid {
   /// `bad-txns-payload-not-allowed`
   #[error("bad-txns-payload-not-allowed")]
   PayloadNotAllowed,
+  /// `bad-shared-collateral-create`
+  #[error("bad-shared-collateral-create: output {index}")]
+  SharedCollateralCreate { index: usize },
   /// `bad-txns-payload-decode`
   #[error("bad-txns-payload-decode: {0}")]
   PayloadDecode(PayloadError),
@@ -347,6 +351,9 @@ impl Checkable for Transaction {
           if let Some(e) = payload.check().or_else(|| payload.check_carrier(self)) {
             return Some(TxInvalid::PayloadCheck(e));
           }
+          if payload.needs_v24() {
+            return self.check_shared_collateral(Some(&payload));
+          }
         }
         Err(e) => return Some(TxInvalid::PayloadDecode(e)),
       }
@@ -409,6 +416,20 @@ impl Transaction {
       && self.tx_type == TxType::AssetUnlock
       && self.extra_payload.len() == ASSET_UNLOCK_PAYLOAD_SIZE
       && self.extra_payload[0] >= 2
+  }
+
+  /// Checks that no output pays the shared collateral script, except the
+  /// collateral of a shared registration in `payload`.
+  fn check_shared_collateral(&self, payload: Option<&SpecialPayload>) -> Option<TxInvalid> {
+    let collateral = match payload {
+      Some(SpecialPayload::ProviderRegister(protx)) if !protx.shares().is_empty() => protx.internal_collateral(),
+      _ => None,
+    };
+    let pays_template = |output: &TxOut| is_shared_collateral_script(output.script_pubkey.as_bytes());
+    let mut outputs = self.outputs.iter().enumerate();
+    outputs
+      .find(|&(index, output)| Some(index) != collateral && pays_template(output))
+      .map(|(index, _)| TxInvalid::SharedCollateralCreate { index })
   }
 
   /// Returns true when this transaction carries an extra payload.
@@ -480,6 +501,7 @@ impl fmt::Display for Transaction {
 pub(crate) mod tests {
   use super::*;
   use crate::payload::AssetUnlockInvalid;
+  use crate::provider::SHARED_REGISTRATION;
   use crate::sptx::ProTxInvalid;
 
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus, Value};
@@ -649,6 +671,57 @@ pub(crate) mod tests {
     tx.inputs[0].prevout.index ^= 1;
     let expected = TxInvalid::PayloadCheck(PayloadInvalid::ProTx(ProTxInvalid::BadInputsHash));
     assert_eq!(tx.check(), Some(expected));
+  }
+
+  /// The regtest shared registration, whose collateral is output 1.
+  ///
+  /// It creates one shared collateral. A signature for it would be the last
+  /// field of the payload.
+  #[rstest]
+  #[case::unchanged(|_: &mut Transaction| {}, None)]
+  #[case::second_collateral(
+    |tx: &mut Transaction| tx.outputs.push(tx.outputs[1].clone()),
+    Some(TxInvalid::SharedCollateralCreate { index: 2 })
+  )]
+  #[case::other_script(
+    |tx: &mut Transaction| tx.outputs[1].script_pubkey = ScriptPubKeyBuf::new(),
+    Some(TxInvalid::PayloadCheck(PayloadInvalid::ProTx(ProTxInvalid::BadSharedCollateralScript)))
+  )]
+  #[case::collateral_signature(
+    |tx: &mut Transaction| {
+      tx.extra_payload.pop();
+      tx.extra_payload.push(65);
+      tx.extra_payload.extend([1; 65]);
+    },
+    Some(TxInvalid::PayloadCheck(PayloadInvalid::ProTx(ProTxInvalid::UnneededCollateralSig)))
+  )]
+  fn shared_registration_is_checked(#[case] edit: fn(&mut Transaction), #[case] expected: Option<TxInvalid>) {
+    let raw = vec_from_hex(SHARED_REGISTRATION.1);
+    let mut tx = Transaction::decode(&mut &raw[..]).unwrap();
+    // The service moves from a local address to a public one.
+    let local = tx.extra_payload.windows(4).position(|w| w == [127, 0, 0, 1]).unwrap();
+    tx.extra_payload[local..local + 4].fill(1);
+    edit(&mut tx);
+    assert_eq!(tx.check(), expected);
+  }
+
+  /// A template output is refused beside a payload that needs v24. Other
+  /// payloads can predate it.
+  #[rstest]
+  #[case::coinbase_version_4("cbtx", "ab22dcb7082a94cbf8c11091dc3f4ac3aea5aee150177137791da2b33108bacc", true)]
+  #[case::asset_unlock("assetunlock", MAINNET_UNLOCK, false)]
+  fn stray_collateral_needs_v24(#[case] section: &str, #[case] txid: &str, #[case] is_refused: bool) {
+    let mut tx = carriers(section).remove(txid).unwrap();
+    assert_eq!(tx.check(), None);
+    if section == "assetunlock" {
+      // Version 2 needs no v24 either.
+      tx.extra_payload[0] = 2;
+    }
+    let index = tx.outputs.len();
+    let script = ScriptPubKeyBuf::from_bytes(dash_script::SHARED_COLLATERAL_SCRIPT.to_vec());
+    tx.outputs.push(TxOut::new(SignedAmount::ZERO, script));
+    let expected = is_refused.then_some(TxInvalid::SharedCollateralCreate { index });
+    assert_eq!(tx.check(), expected);
   }
 
   /// Edits the outputs of an asset lock. `burn` is the index of the output that

@@ -21,6 +21,10 @@ mod version;
 #[cfg(feature = "serde")]
 pub(crate) use self::sig::compact_hex;
 
+/// A regtest shared registration, as txid and raw bytes.
+#[cfg(all(test, feature = "serde"))]
+pub(crate) const SHARED_REGISTRATION: (&str, &str) = self::proregtx::tests::REGTEST[2];
+
 pub use self::prodistx::ProDisTx;
 pub use self::proregtx::ProRegTx;
 pub use self::proupregtx::ProUpRegTx;
