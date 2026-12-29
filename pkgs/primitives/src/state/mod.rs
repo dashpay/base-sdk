@@ -7,5 +7,7 @@
 //! State that a node derives from the blocks of a chain.
 
 mod entry;
+mod mn_list;
 
 pub use entry::SimplifiedMnListEntry;
+pub use mn_list::SimplifiedMnList;

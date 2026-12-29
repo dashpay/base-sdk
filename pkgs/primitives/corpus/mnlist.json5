@@ -25,4 +25,6 @@
     "a61177eb14450bb8c56e5f0547035e0f3a70fe46f36901351cc568b2e48e29d0",
     "67798d40a2196f446114c68d86445fe088750515a96eb65392c6bcfac8f3be9b",
   ],
+  // Merkle root of the list of these entries.
+  "legacyRoot": "0bae2176078cf42fa3e1fda761d4255d1c1c54777c6a793d0ab2b07c85ed4022",
 }
