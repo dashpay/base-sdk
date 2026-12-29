@@ -614,7 +614,7 @@
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
           "REPO_MAPPING:rules_rust+,cargo_bazel_aarch64-apple-darwin rules_rust++cu+cargo_bazel_aarch64-apple-darwin",
           "FILE:@@//Cargo.lock 323a2e845601553a61c9f944df245c66f4be2b676d65413195140b72ddd0676a",
-          "FILE:@@//Cargo.toml 0826cdfc6057cc7169932f50f75f52e1a8f22a2346803bccfd334d9d3e3af009",
+          "FILE:@@//Cargo.toml ad7447362da54a00b6ac7242058936e92b5cd54638b7ca9aff3349dc83283030",
           "REPO_MAPPING:rules_rust+,rules_rust_versions rules_rust++rust+rules_rust_versions",
           "FILE:@@rules_rust++rust+rules_rust_versions//versions.json 2401a3b7447134f856e125f747003a5c1b68813a41043ecedf5775af3d907d5b",
           "FILE:@@//meta/bazel/Cargo.toml bb35026915efc37e934b110514f563549f7d37f8bb864ae5d44718e1be034224",
