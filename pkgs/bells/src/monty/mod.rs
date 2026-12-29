@@ -24,6 +24,5 @@ mod wide;
 #[expect(unsafe_code, reason = "assembly")]
 mod x86_64v3;
 
-pub(crate) use self::kernel::{add, double, mul, neg, reduce, square, sub, sum_of_products, wide_product};
-pub(crate) use self::portable::pow_vartime;
+pub(crate) use self::kernel::{add, double, mul, neg, pow_vartime, reduce, square, sub, sum_of_products, wide_product};
 pub(crate) use self::wide::{wide_terms, Wide};

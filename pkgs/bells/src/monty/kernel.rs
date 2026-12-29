@@ -11,6 +11,7 @@ use super::wide::{wide_terms, Wide};
 
 use crypto_bigint::modular::{ConstMontyForm, ConstMontyParams};
 use crypto_bigint::{Uint, Word};
+use zeroize::Zeroizing;
 
 use core::marker::PhantomData;
 
@@ -229,6 +230,47 @@ pub(crate) fn reduce<M: ConstMontyParams<L>, const L: usize>(wide: &Wide<L>) -> 
     return ConstMontyForm::from_montgomery(form);
   }
   portable::reduce(wide)
+}
+
+/// Returns `base^exponent`, in time that varies with the exponent alone.
+///
+/// # References
+///
+/// - Algorithm 14.85, "Sliding-window exponentiation", "Handbook of Applied Cryptography" <https://cacr.uwaterloo.ca/hac/about/chap14.pdf>
+pub(crate) fn pow_vartime<M: ConstMontyParams<L>, const L: usize>(
+  base: &ConstMontyForm<M, L>,
+  exponent: &Uint<L>,
+) -> ConstMontyForm<M, L> {
+  if kernel::<L>().is_none() {
+    return portable::pow_vartime(base, exponent);
+  }
+  // Windows of up to five bits that end in a set bit, over the odd powers.
+  let bit = |index: u32| usize::from(exponent.bit_vartime(index));
+  let twice = Zeroizing::new(square(base));
+  let mut powers = Zeroizing::new([*base; 16]);
+  for i in 1..powers.len() {
+    powers[i] = mul(&powers[i - 1], &twice);
+  }
+  let mut power = ConstMontyForm::ONE;
+  let mut left = exponent.bit_width_vartime();
+  while left > 0 {
+    if bit(left - 1) == 0 {
+      power = square(&power);
+      left -= 1;
+      continue;
+    }
+    let mut low = left.saturating_sub(5);
+    while bit(low) == 0 {
+      low += 1;
+    }
+    let window = (low..left).rev().fold(0, |window, index| 2 * window + bit(index));
+    for _ in low..left {
+      power = square(&power);
+    }
+    power = mul(&power, &powers[window / 2]);
+    left = low;
+  }
+  power
 }
 
 #[cfg(all(
