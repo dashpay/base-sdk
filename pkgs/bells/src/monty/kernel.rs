@@ -7,7 +7,7 @@
 //! Field arithmetic by the kernel of the target, else by portable code.
 
 use super::portable;
-use super::wide::Wide;
+use super::wide::{wide_terms, Wide};
 
 use crypto_bigint::modular::{ConstMontyForm, ConstMontyParams};
 use crypto_bigint::{Uint, Word};
@@ -138,6 +138,29 @@ pub(crate) fn square<M: ConstMontyParams<L>, const L: usize>(a: &ConstMontyForm<
   by_kernel(|kernel| kernel.mul, a, a).unwrap_or_else(|| portable::square(a))
 }
 
+/// Returns the sum of the products of the `plus` pairs, less the products of
+/// the `minus` pairs. A kernel sums whole products where [`reduce`] admits
+/// them, and reduces once.
+pub(crate) fn sum_of_products<M: ConstMontyParams<L>, const L: usize, const N: usize, const Q: usize>(
+  plus: &[(ConstMontyForm<M, L>, ConstMontyForm<M, L>); N],
+  minus: &[(ConstMontyForm<M, L>, ConstMontyForm<M, L>); Q],
+) -> ConstMontyForm<M, L> {
+  if kernel::<L>().is_some() && N + Q <= const { wide_terms::<M, L>() } {
+    let (mut sum, mut term) = (Wide::default(), Wide::default());
+    for (a, b) in plus {
+      wide_product::<M, L, 1>(&mut term, [a], [b]);
+      sum += &term;
+    }
+    for (a, b) in minus {
+      wide_product::<M, L, 1>(&mut term, [a], [b]);
+      sum -= &term;
+    }
+    reduce(&sum)
+  } else {
+    portable::sum_of_products(plus, minus)
+  }
+}
+
 /// Returns `a + b` modulo the Montgomery radix.
 #[inline(always)]
 fn wrapping_sum<const L: usize>(a: &Uint<L>, b: &Uint<L>) -> Uint<L> {
@@ -199,7 +222,6 @@ pub(crate) fn reduce<M: ConstMontyParams<L>, const L: usize>(wide: &Wide<L>) -> 
 
 #[cfg(all(test, feature = "p509", not(feature = "portable"), target_pointer_width = "64"))]
 mod tests {
-  use super::super::wide::wide_terms;
   use super::*;
   use crate::field::Prime;
   use crate::p509::Params;
