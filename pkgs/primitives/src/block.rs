@@ -7,6 +7,7 @@
 //! Dash block (header + transactions).
 
 use crate::prelude::*;
+use crate::rules::TxContext;
 use crate::sptx::{SpecialPayload, TxType};
 use crate::transaction::{OutPoint, Transaction, TxHash, TxIn, TxInvalid, TxOut};
 use crate::{codec_base, codec_type, hash_impl};
@@ -148,6 +149,8 @@ pub struct Block {
 impl Checkable for Block {
   type Error = BlockInvalid;
 
+  /// Checks the rules that hold at any height. [`Block::check_at`] has the ones
+  /// that depend on the height.
   fn check(&self) -> Option<Self::Error> {
     let pow_hash = Arith256::from(Hash256::from(self.header.hash()));
     let decoded = CompactTarget::new(self.header.bits).expand();
@@ -244,6 +247,13 @@ fn compute_merkle_root(leaves: &[TxHash]) -> (MerkleRoot, bool) {
 }
 
 impl Block {
+  /// Checks the rules on the transactions that depend on the block, which `ctx`
+  /// describes.
+  pub fn check_at(&self, ctx: &TxContext) -> Option<BlockInvalid> {
+    let mut errors = self.transactions.iter().map(|tx| tx.check_at(ctx)).enumerate();
+    errors.find_map(|(index, error)| error.map(|error| BlockInvalid::Transaction { index, error }))
+  }
+
   /// Computes the merkle root from the block's transactions.
   ///
   /// Returns `(root, mutated)` where `mutated` is `true` when the
@@ -329,8 +339,9 @@ mod tests {
   use bitcoin_units::{BlockHeight, SignedAmount};
   use dash_dev::{assert_json_rt, assert_serde_rt, check_wire, vec_from_hex, Corpus};
   use dash_llmq::QrHash;
+  use dash_params::Network;
   use dash_pkc::bls::BlsSigBytes;
-  use dash_script::Opcode;
+  use dash_script::{Opcode, SHARED_COLLATERAL_SCRIPT};
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -557,5 +568,22 @@ mod tests {
     };
     assert_eq!(block(&lock).coinbase_commitment_tx(), None);
     assert_eq!(block(&first).coinbase_commitment_tx(), Some(&first));
+  }
+
+  /// A spend creates no shared collateral from v24, whichever place it has.
+  #[rstest]
+  #[case::before_v24(2_588_543, None)]
+  #[case::v24(
+    2_588_544,
+    Some(BlockInvalid::Transaction { index: 1, error: TxInvalid::SharedCollateralCreate { index: 0 } })
+  )]
+  fn transactions_are_checked_for_the_height(#[case] height: u32, #[case] expected: Option<BlockInvalid>) {
+    let pay = |script: &[u8]| {
+      let output = TxOut::new(SignedAmount::ZERO, ScriptPubKeyBuf::from_bytes(script.to_vec()));
+      Transaction::new(1, TxType::Spend, Vec::new(), vec![output], 0, Vec::new())
+    };
+    let block = Block::new(BlockHeader::default(), vec![pay(&[]), pay(&SHARED_COLLATERAL_SCRIPT)]);
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    assert_eq!(block.check_at(&ctx), expected);
   }
 }
