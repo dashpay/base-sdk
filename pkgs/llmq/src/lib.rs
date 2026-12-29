@@ -37,7 +37,7 @@ pub use curve::QrEncoding;
 pub use data::{QrDataInvalid, QrDataRequest, QrDataResponse, QrDataStatus};
 pub use dkg::{DkgCommitment, DkgComplaint, DkgContribution, DkgJustification, DkgPhase, DkgReveal};
 #[cfg(feature = "bls")]
-pub use dkg::{DkgError, DkgMessage, DkgRecord, DkgTranscript};
+pub use dkg::{DkgError, DkgMessage, DkgReceipt, DkgRecord, DkgTranscript};
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
 pub use relay::QrRecoveredSig;
