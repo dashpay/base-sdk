@@ -31,16 +31,22 @@ std = [
 ]
 full = ["std", "serde"]
 serde = [
+  "dep:bitcoin_hashes",
   "dep:ciborium",
+  "dep:dash-llmq",
+  "dep:dash-num",
+  "dep:dash-params",
+  "dep:dash-pkc",
   "dep:serde",
+  "dash-llmq/serde",
+  "dash-num/serde",
+  "dash-pkc/serde",
   "dash-primitives/serde",
   "dash-types/serde",
 ]
 bin = [
   "full",
   "dep:clap",
-  "dep:dash-num",
-  "dep:dash-params",
   "dep:dash-pow",
   "dep:indicatif",
   "dep:rayon",
@@ -58,11 +64,17 @@ xxhash-rust = { version = "0.8", features = ["xxh32"] }
 
 [dependencies]
 bitcoin-consensus-encoding = { workspace = true, features = ["alloc"] }
+bitcoin_hashes = { workspace = true, features = ["alloc"], optional = true }
 cfg-if = "1"
+dash-llmq = { version = "0.0.0", path = "../../pkgs/llmq", default-features = false, optional = true }
 dash-num = { version = "0.3.2-beta", path = "../../pkgs/num", default-features = false, optional = true, features = [
   "codec",
 ] }
 dash-params = { version = "0.2.0-beta", path = "../../pkgs/params", default-features = false, optional = true }
+dash-pkc = { version = "0.5.0-beta", path = "../../pkgs/pkc", default-features = false, optional = true, features = [
+  "bls",
+  "codec",
+] }
 dash-pow = { version = "0.1.1-beta", path = "../../pkgs/pow", default-features = false, optional = true }
 dash-primitives = { version = "0.0.0", path = "../../pkgs/primitives", default-features = false }
 dash-types = { version = "0.3.1-beta", path = "../../pkgs/types", default-features = false, features = [

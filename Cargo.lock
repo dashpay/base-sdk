@@ -523,12 +523,15 @@ name = "dash-dev"
 version = "0.0.0"
 dependencies = [
  "bitcoin-consensus-encoding",
+ "bitcoin_hashes",
  "built",
  "cfg-if",
  "ciborium",
  "clap",
+ "dash-llmq",
  "dash-num",
  "dash-params",
+ "dash-pkc",
  "dash-pow",
  "dash-primitives",
  "dash-types",
