@@ -15,7 +15,8 @@ use dash_llmq::{QrCommitment, QrHash};
 use dash_params::LlmqType;
 use dash_pkc::bls::BlsSigBytes;
 use dash_primitives::{
-  BlockHash, CoinbaseCommitment, MerkleRoot, SimplifiedMnListEntry, SpecialPayload, Transaction, TxHash,
+  BlockHash, CoinbaseCommitment, MerkleRoot, SimplifiedMnList, SimplifiedMnListEntry, SpecialPayload, Transaction,
+  TxHash,
 };
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::Hashable;
@@ -110,7 +111,7 @@ pub struct MnListDiffPayload {
 }
 }
 
-/// Failure to prove a [`MnListDiffPayload`].
+/// Failure to prove a [`MnListDiffPayload`] or the list it leads to.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
 pub enum MnListDiffInvalid {
   /// The proof of the coinbase transaction is malformed.
@@ -125,6 +126,9 @@ pub enum MnListDiffInvalid {
   /// The coinbase transaction commits to no list.
   #[error("coinbase transaction commits to no masternode list")]
   NoCommitment,
+  /// The root of the list differs from the root in the coinbase commitment.
+  #[error("masternode list does not match its merkle root")]
+  WrongList,
 }
 
 impl MnListDiffPayload {
@@ -154,6 +158,30 @@ impl MnListDiffPayload {
       Some(Err(_)) => Err(MnListDiffInvalid::BadPayload),
       _ => Err(MnListDiffInvalid::NoCommitment),
     }
+  }
+
+  /// Applies the diff to `base`, the list at its base block, and checks the
+  /// outcome against the target block, whose header holds `header_root`.
+  ///
+  /// This proves the masternodes alone. The versions of their entries are not
+  /// hashed, and the quorums and signatures in the diff are left unchecked.
+  ///
+  /// # Errors
+  ///
+  /// Returns the errors of [`Self::prove_coinbase`], and `WrongList` when the
+  /// outcome does not match the root in the coinbase commitment.
+  pub fn apply(
+    &self,
+    base: &SimplifiedMnList,
+    header_root: &MerkleRoot,
+  ) -> Result<SimplifiedMnList, MnListDiffInvalid> {
+    let commitment = self.prove_coinbase(header_root)?;
+    let mut list = base.clone();
+    list.update(&self.deleted_mns, self.mn_list.iter().cloned());
+    if list.merkle_root() != commitment.merkle_root_mn_list() {
+      return Err(MnListDiffInvalid::WrongList);
+    }
+    Ok(list)
   }
 }
 
@@ -196,7 +224,7 @@ mod tests {
 
   use dash_dev::{assert_serde_rt, check_wire, vec_from_hex, Corpus};
   use dash_num::Hash256;
-  use dash_primitives::{OutPoint, TxIn, TxType};
+  use dash_primitives::{NetInfo, OutPoint, TxIn, TxType};
   use dash_types::codec::BaseCodec;
   use dash_types::Numeric;
   use rstest::{fixture, rstest};
@@ -219,6 +247,54 @@ mod tests {
   /// The root that the proof leads to, used as the root of the header.
   fn header_root(diff: &MnListDiffPayload) -> MerkleRoot {
     diff.coinbase_proof().extract_matches(10).unwrap().0.into()
+  }
+
+  /// The coinbase commitments confirm the entries and their hashes.
+  #[rstest]
+  fn diffs_lead_to_the_committed_lists(paloma: [MnListDiffPayload; 2]) {
+    let [first, second] = paloma;
+    let list = first.apply(&SimplifiedMnList::default(), &header_root(&first)).unwrap();
+    assert!(list
+      .entries()
+      .values()
+      .any(|entry| matches!(entry.net_info(), NetInfo::Extended(_))));
+    let root = header_root(&second);
+    assert_eq!(second.apply(&list, &root).as_ref(), Ok(&list));
+    let other_base = second.apply(&SimplifiedMnList::default(), &root);
+    assert_eq!(other_base, Err(MnListDiffInvalid::WrongList));
+
+    // The diff has to undo an extra entry and an outdated entry.
+    let [extra, outdated] = [0, 1].map(|i| first.mn_list[i].clone());
+    let mut base = SimplifiedMnList::default();
+    let kept = first.mn_list[2..].iter().cloned();
+    base.update(
+      &[],
+      kept.chain([
+        with_ids(&extra, TxHash::ZERO),
+        with_ids(&outdated, outdated.pro_reg_tx_hash()),
+      ]),
+    );
+    let mut diff = second;
+    diff.mn_list = vec![extra, outdated];
+    assert_eq!(diff.apply(&base, &root), Err(MnListDiffInvalid::WrongList));
+    diff.deleted_mns = vec![TxHash::ZERO];
+    assert_eq!(diff.apply(&base, &root), Ok(list));
+  }
+
+  /// `entry` under another registration, with no confirmation yet.
+  fn with_ids(entry: &SimplifiedMnListEntry, pro_reg_tx_hash: TxHash) -> SimplifiedMnListEntry {
+    SimplifiedMnListEntry::new(
+      entry.version(),
+      pro_reg_tx_hash,
+      BlockHash::ZERO,
+      entry.net_info().clone(),
+      entry.operator_key(),
+      entry.voting_key_id(),
+      entry.is_valid(),
+      entry.mn_type(),
+      entry.platform_http_port(),
+      entry.platform_node_id(),
+    )
   }
 
   /// `diff` with `cb_tx` as the only transaction of its block.
