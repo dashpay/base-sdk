@@ -15,7 +15,10 @@ mod reward;
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod testing;
 
-pub use deployment::{is_signallable, HardForkSignalInvalid, HardForkSignals};
+pub use deployment::{
+  deployment_threshold, deployment_window, is_signallable, is_signalling, DeploymentPeriod, DeploymentState,
+  HardForkSignalInvalid, HardForkSignals,
+};
 pub use entry::SimplifiedMnListEntry;
 pub use mn_list::SimplifiedMnList;
 pub use reward::{is_superblock, masternode_share, platform_share, superblock_limit, BlockSubsidy};
