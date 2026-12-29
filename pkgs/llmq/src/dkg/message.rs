@@ -55,7 +55,8 @@ impl<C: QrCurve> DkgMessage<C> {
   /// Reads the message of `phase` from `payload`, for a quorum with `params`.
   ///
   /// The length is checked before anything is decoded, and the counts of its
-  /// lists after.
+  /// lists after. A key that reads only under the legacy encoding turns null,
+  /// and the sender signs it so.
   ///
   /// # Errors
   ///
@@ -67,13 +68,14 @@ impl<C: QrCurve> DkgMessage<C> {
       return Err(DkgError::Malformed);
     }
     let data = &mut payload;
-    let message = match phase {
+    let mut message = match phase {
       DkgPhase::Contribute => DkgContribution::decode(data).map(Self::from),
       DkgPhase::Complain => DkgComplaint::decode(data).map(Self::from),
       DkgPhase::Justify => DkgJustification::decode(data).map(Self::from),
       _ => DkgCommitment::decode(data).map(Self::from),
     }
     .map_err(|_| DkgError::Malformed)?;
+    message.settle_keys()?;
     if !data.is_empty() {
       return Err(DkgError::Malformed);
     }
@@ -121,6 +123,39 @@ impl<C: QrCurve> DkgMessage<C> {
     };
     if !limits.contains(&found) {
       return Err(DkgError::BadSize { size: found });
+    }
+    Ok(())
+  }
+
+  /// Reads the key of a contribution's shares or a commitment's quorum, which
+  /// the digest covers and no later rule refuses alone.
+  fn settle_keys(&mut self) -> Result<(), DkgError> {
+    match self {
+      Self::Contribution(message) => {
+        let key = settle_key::<C>(message.shares().sender_key())?;
+        let shares = message.shares().clone().with_sender_key(key);
+        *message = DkgContribution::new(
+          message.llmq_type(),
+          message.quorum_hash(),
+          message.member_id(),
+          message.vvec().clone(),
+          shares,
+          message.sig(),
+        );
+      }
+      Self::Commitment(message) => {
+        *message = DkgCommitment::new(
+          message.llmq_type(),
+          message.quorum_hash(),
+          message.member_id(),
+          message.valid_members().clone(),
+          settle_key::<C>(&message.quorum_public_key())?,
+          message.quorum_vvec_hash(),
+          message.quorum_sig(),
+          message.sig(),
+        );
+      }
+      Self::Complaint(_) | Self::Justification(_) => {}
     }
     Ok(())
   }
@@ -181,6 +216,18 @@ type_cvrt!(for[C: QrCurve] move From<DkgJustification<C>> for DkgMessage<C>, |me
 
 type_cvrt!(for[C: QrCurve] move From<DkgCommitment<C>> for DkgMessage<C>, |message| Self::Commitment(message));
 
+/// `key` when it holds a point or nothing, and null when it does so only under
+/// the legacy encoding.
+fn settle_key<C: QrCurve>(key: &C::PkBytes) -> Result<C::PkBytes, DkgError> {
+  if C::Key::is_pk_canonical(key) {
+    Ok(*key)
+  } else if C::is_legacy_pk(key) {
+    Ok(C::PkBytes::default())
+  } else {
+    Err(DkgError::Malformed)
+  }
+}
+
 /// Longest payload of a message in `phase`, for a quorum with `params`.
 fn max_payload_len<C: QrCurve>(phase: DkgPhase, params: &LlmqParams) -> Result<usize, DkgError> {
   let size = usize::from(params.size);
@@ -200,6 +247,7 @@ fn max_payload_len<C: QrCurve>(phase: DkgPhase, params: &LlmqParams) -> Result<u
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
   use crate::bitset::DynBitset;
@@ -207,7 +255,8 @@ mod tests {
   use crate::dkg::DkgReveal;
   use crate::tests::SESSION;
 
-  use dash_pkc::bls::{Bls12, BlsPkBytes, BlsSigBytes};
+  use dash_pkc::bls::{Bls12, BlsPkBytes, BlsScIetf, BlsSigBytes};
+  use dash_pkc::bls12::Bls12SecretKey;
   use dash_pkc::dh::Bls12EsMultiEnvelopeBytes;
   use dash_types::Numeric;
   use rstest::rstest;
@@ -296,6 +345,37 @@ mod tests {
         Err(DkgError::Malformed)
       );
     }
+  }
+
+  fn with_key(phase: DkgPhase, key: BlsPkBytes) -> DkgMessage<Bls12> {
+    if phase == DkgPhase::Contribute {
+      let shares = Bls12EsMultiEnvelopeBytes::new(key, [1; 32], vec![vec![0; 32]; 12]);
+      return DkgContribution::new(TYPE, HASH, SENDER, vec![key; 6], shares, BlsSigBytes::default()).into();
+    }
+    let sig = BlsSigBytes::default();
+    DkgCommitment::new(TYPE, HASH, SENDER, bits(12), key, QrVvecHash::ZERO, sig, sig).into()
+  }
+
+  /// Keys of the legacy encoding turn null, and bytes that hold no
+  /// point spoil the message.
+  #[rstest]
+  fn payload_keys_are_read(#[values(DkgPhase::Contribute, DkgPhase::Commit)] phase: DkgPhase) {
+    let read = |key| DkgMessage::<Bls12>::from_payload(phase, &SESSION, &payload(&with_key(phase, key)));
+    let secret = Bls12SecretKey::<BlsScIetf>::from_bytes(&[1; 32]).unwrap();
+    let point = BlsPkBytes::from(&secret.public_key());
+    assert_eq!(read(point), Ok(with_key(phase, point)));
+    assert_eq!(read(BlsPkBytes::from_bytes([0xFF; 48])), Err(DkgError::Malformed));
+
+    let mut old = *point.as_bytes();
+    old[0] &= 0x1F;
+    let found = read(BlsPkBytes::from_bytes(old)).unwrap();
+    let key = match &found {
+      DkgMessage::Contribution(message) => *message.shares().ephemeral_pk(),
+      DkgMessage::Commitment(message) => message.quorum_public_key(),
+      _ => point,
+    };
+    assert!(key.is_null());
+    assert_ne!(found.digest(), with_key(phase, BlsPkBytes::from_bytes(old)).digest());
   }
 
   /// The limit leaves room for 65 bytes of header, the longest body and 1024
