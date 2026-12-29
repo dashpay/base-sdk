@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `Bls12SecretKey::dh_exchange` and the ephemeral-static encryption and decryption of BLS12-381 wipe the shared point
+  from the stack, of which they take 33 KiB.
+- The sums of products of BLS12-381 under 32 terms stay on the calling thread and build their tables on the heap. They
+  took up to 140 KiB of stack and started the thread pool of blst.
+- The secure aggregates of `BlsScIetf` take one sum of products, which runs on the thread pool of blst from 32 keys.
+  They refuse a key or a signature outside the prime-order subgroup.
+- **`BlsScheme::secure_agg_point` takes a public key in place of its encoding.**
+
 ## [0.5.0-beta] - 2026-12-28
 
 ### Added
