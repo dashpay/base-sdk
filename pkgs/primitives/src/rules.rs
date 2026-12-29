@@ -33,4 +33,9 @@ impl TxContext {
   pub fn is_active(&self, deployment: BuriedDeployment) -> bool {
     self.height >= self.network.consensus().deployment_height(deployment)
   }
+
+  /// Whether a deployment is active for the previous block.
+  pub(crate) fn is_active_before(&self, deployment: BuriedDeployment) -> bool {
+    self.height > self.network.consensus().deployment_height(deployment)
+  }
 }

@@ -478,6 +478,9 @@ impl Transaction {
       Ok(payload) => payload?,
       Err(e) => return Some(TxInvalid::PayloadDecode(e)),
     };
+    if let Some(e) = payload.check_at(ctx) {
+      return Some(TxInvalid::PayloadCheck(e));
+    }
     // The types for shared masternodes have no masternode to act on before v24.
     (!has_v24 && payload.needs_v24()).then_some(TxInvalid::PayloadNotAllowed)
   }
@@ -941,6 +944,17 @@ pub(crate) mod tests {
     assert_eq!(tx.check_at(&mainnet(1_028_160)), expected);
     let before = tx.has_extra_payload().then_some(TxInvalid::SpecialTxInactive);
     assert_eq!(tx.check_at(&mainnet(1_028_159)), before);
+  }
+
+  /// The testnet coinbase at the v24 activation height.
+  #[rstest]
+  #[case::own_block(1_578_000, None)]
+  #[case::next_block(1_578_001, Some(CbTxInvalid::BadHeight { height: BlockHeight::from_u32(1_578_000) }))]
+  fn coinbase_commitment_is_checked(#[case] height: u32, #[case] expected: Option<CbTxInvalid>) {
+    let tx = carriers("cbtx").remove("ab22dcb7082a94cbf8c11091dc3f4ac3aea5aee150177137791da2b33108bacc");
+    let ctx = TxContext::new(Network::Testnet3, BlockHeight::from_u32(height));
+    let expected = expected.map(|e| TxInvalid::PayloadCheck(PayloadInvalid::CbTx(e)));
+    assert_eq!(tx.unwrap().check_at(&ctx), expected);
   }
 
   #[rstest]
