@@ -218,8 +218,9 @@ impl<C: QrCurve> DkgTranscript<C> {
   /// Takes `messages` of the current phase, verifying their signatures
   /// together with weights from `rng`, which no sender may predict.
   ///
-  /// Each error inside the list names why the message was refused. One with a
-  /// false signature leaves no trace, as anyone can send it.
+  /// Read payloads with [`DkgMessage::from_payload`], which settles the keys
+  /// that senders sign. Each error in the list names why a message was refused.
+  /// One with a false signature leaves no trace, as anyone can send it.
   ///
   /// # Errors
   ///
