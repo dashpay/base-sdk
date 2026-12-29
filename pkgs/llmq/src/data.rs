@@ -6,14 +6,17 @@
 
 //! Key material that members hand out on request.
 
+#[cfg(feature = "bls")]
+mod open;
+
 use crate::commitment::QrHash;
 use crate::prelude::*;
 use crate::qr_type::QrType;
 
 use dash_num::{codec_type, hash_impl, Hash256};
-use dash_pkc::bls::BlsCurve;
+use dash_pkc::bls::{BlsCurve, BlsError};
 use dash_types::codec::{decode_vec, BaseCodec, DecodeError, EncodeBuf};
-use dash_types::type_id::TypeId;
+use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{enum_map, impl_num, impl_type};
 use getset::{CopyGetters, Getters};
 
@@ -47,6 +50,26 @@ enum_map! {
 impl_num!(QrDataStatus, u8);
 
 hash_impl!(QrDataStatus);
+
+/// Reason to refuse the data of a response.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
+pub enum QrDataInvalid {
+  /// The quorum has the legacy encoding, whose keys are not read.
+  #[error("data of a quorum in the legacy encoding")]
+  Unsupported,
+  /// The commitment belongs to another quorum than the response.
+  #[error("data of another quorum")]
+  OtherQuorum,
+  /// The list has another length than the quorum needs.
+  #[error("list of {len} entries does not fit the quorum")]
+  BadCount { len: usize },
+  /// The verification vector is not the one that the commitment names.
+  #[error("verification vector does not match the commitment")]
+  BadVvec,
+  /// A key does not decode.
+  #[error("key does not decode: {0}")]
+  Bls(#[from] BlsError),
+}
 
 codec_type! {
 /// Request for the key material of a quorum, sent as `qgetdata`.
