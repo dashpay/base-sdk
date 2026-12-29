@@ -61,10 +61,10 @@ impl Recipient {
     }
   }
 
-  /// Encode as a Base58Check address.
+  /// Encode as an address.
   ///
   /// Returns `None` for `Unspendable`, which has no address form.
-  pub fn to_base58c(&self, params: &AddrParams) -> Option<String> {
+  pub fn to_address(&self, params: &AddrParams) -> Option<String> {
     match self {
       Self::PubKeyHash(h) => Some(h.to_base58c(params.pubkey_addr)),
       Self::ScriptHash(h) => Some(h.to_base58c(params.script_addr)),
@@ -73,11 +73,11 @@ impl Recipient {
     }
   }
 
-  /// Decode a Base58Check address string.
+  /// Parse an address.
   ///
   /// Returns `None` when the string is not a valid P2PKH or P2SH address for
   /// the given network parameters.
-  pub fn from_base58c(s: &str, params: &AddrParams) -> Option<Self> {
+  pub fn from_address(s: &str, params: &AddrParams) -> Option<Self> {
     let [version, hash @ ..] = decode_check_to_array::<{ Hash160::LEN + 1 }>(s).ok()?;
     if version == params.pubkey_addr {
       Some(Self::PubKeyHash(PubKeyHash::from(hash)))
@@ -231,9 +231,9 @@ mod tests {
     Some("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqy"),
   )]
   #[case::op_return(&hex!("6a00"), None)]
-  fn to_base58c_address(#[case] script: &[u8], #[case] expected: Option<&str>) {
+  fn to_address_encodes(#[case] script: &[u8], #[case] expected: Option<&str>) {
     let addr =
-      Recipient::from_script(ScriptPubKey::from_bytes(script)).and_then(|r| r.to_base58c(Network::Main.addr()));
+      Recipient::from_script(ScriptPubKey::from_bytes(script)).and_then(|r| r.to_address(Network::Main.addr()));
     assert_eq!(addr.as_deref(), expected);
   }
 
@@ -259,10 +259,10 @@ mod tests {
   #[rstest]
   #[case::p2pkh("XdywTHuctyLo75vU4gjnVFeve7erBRcpzP", Recipient::PubKeyHash(PubKeyHash::from([0x24; Hash160::LEN])))]
   #[case::p2sh("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqy", Recipient::ScriptHash(ScriptHash::from([0x24; Hash160::LEN])))]
-  fn from_base58c_round_trips(#[case] addr: &str, #[case] expected: Recipient) {
-    let recipient = Recipient::from_base58c(addr, Network::Main.addr()).unwrap();
+  fn from_address_round_trips(#[case] addr: &str, #[case] expected: Recipient) {
+    let recipient = Recipient::from_address(addr, Network::Main.addr()).unwrap();
     assert_eq!(recipient, expected);
-    assert_eq!(recipient.to_base58c(Network::Main.addr()).as_deref(), Some(addr));
+    assert_eq!(recipient.to_address(Network::Main.addr()).as_deref(), Some(addr));
   }
 
   #[rstest]
@@ -271,7 +271,7 @@ mod tests {
   #[case::bad_checksum("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqz")]
   #[case::not_base58("not an address")]
   #[case::empty("")]
-  fn from_base58c_rejects(#[case] addr: &str) {
-    assert!(Recipient::from_base58c(addr, Network::Main.addr()).is_none());
+  fn from_address_rejects(#[case] addr: &str) {
+    assert!(Recipient::from_address(addr, Network::Main.addr()).is_none());
   }
 }

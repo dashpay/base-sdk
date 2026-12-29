@@ -114,7 +114,7 @@ impl_payload!(ProRegTx);
 /// The address a payout script pays, or the script in hex.
 fn payee_string(script: &ScriptPubKeyBuf, ctx: &AddrParams) -> String {
   Recipient::from_script(script)
-    .and_then(|r| r.to_base58c(ctx))
+    .and_then(|r| r.to_address(ctx))
     .unwrap_or_else(|| script.as_bytes().to_lower_hex_string())
 }
 
