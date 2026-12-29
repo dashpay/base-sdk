@@ -6,6 +6,7 @@
 
 //! Sums of products ahead of their reduction.
 
+use super::kernel::{kernel, Kernel, Plain};
 use super::portable;
 
 use crypto_bigint::modular::ConstMontyParams;
@@ -25,6 +26,20 @@ impl<const L: usize> Wide<L> {
   pub(super) fn halves(&self) -> (Uint<L>, Uint<L>) {
     (Uint::from_words(self.0[0]), Uint::from_words(self.0[1]))
   }
+
+  /// Returns whether the kernel took `self` through `op` with `rhs`.
+  #[inline(always)]
+  fn by_kernel(&mut self, rhs: &Self, op: impl FnOnce(&Kernel) -> Plain) -> bool {
+    let (Some(kernel), Ok(acc), Ok(rhs)) = (
+      kernel::<L>(),
+      self.0.as_flattened_mut().try_into(),
+      rhs.0.as_flattened().try_into(),
+    ) else {
+      return false;
+    };
+    op(kernel)(acc, rhs);
+    true
+  }
 }
 
 impl<const L: usize> Default for Wide<L> {
@@ -37,14 +52,18 @@ impl<const L: usize> Default for Wide<L> {
 impl<const L: usize> AddAssign<&Self> for Wide<L> {
   #[inline(always)]
   fn add_assign(&mut self, rhs: &Self) {
-    portable::wide_add(self, rhs);
+    if !self.by_kernel(rhs, |kernel| kernel.wide_add) {
+      portable::wide_add(self, rhs);
+    }
   }
 }
 
 impl<const L: usize> SubAssign<&Self> for Wide<L> {
   #[inline(always)]
   fn sub_assign(&mut self, rhs: &Self) {
-    portable::wide_sub(self, rhs);
+    if !self.by_kernel(rhs, |kernel| kernel.wide_sub) {
+      portable::wide_sub(self, rhs);
+    }
   }
 }
 

@@ -8,7 +8,7 @@
 
 #![no_std]
 #![cfg_attr(
-  target_pointer_width = "32",
+  any(cpubits = "32", target_pointer_width = "32"),
   allow(
     long_running_const_eval,
     reason = "32-bit limbs make the curve constants slow to evaluate"
