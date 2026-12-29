@@ -21,6 +21,7 @@ mod prelude;
 mod provider;
 mod sign;
 mod sptx;
+mod state;
 mod support;
 mod transaction;
 mod types;
@@ -43,6 +44,7 @@ pub use payload::*;
 pub use provider::*;
 pub use sign::MESSAGE_MAGIC;
 pub use sptx::*;
+pub use state::*;
 pub use support::RevocationReason;
 pub use transaction::{
   OutPoint, Transaction, TxHash, TxIn, TxInvalid, TxOut, MAX_COINBASE_SCRIPT_SIZE, MAX_TX_EXTRA_PAYLOAD,
