@@ -21,12 +21,28 @@ pub struct TxContext {
   /// Height of the block.
   #[getset(get_copy = "pub")]
   height: BlockHeight,
+  /// Whether the `evo_shares` deployment is active for the block.
+  #[getset(get_copy = "pub")]
+  has_evo_shares: bool,
 }
 
 impl TxContext {
-  /// The block at `height`.
+  /// The block at `height`, with the `evo_shares` deployment not active.
   pub fn new(network: Network, height: BlockHeight) -> Self {
-    Self { network, height }
+    Self {
+      network,
+      height,
+      has_evo_shares: false,
+    }
+  }
+
+  /// The block with the `evo_shares` deployment active. Its activation depends
+  /// on the signals of miners.
+  pub fn with_evo_shares(self) -> Self {
+    Self {
+      has_evo_shares: true,
+      ..self
+    }
   }
 
   /// Whether a deployment is active for the block.
