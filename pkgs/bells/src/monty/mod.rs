@@ -6,10 +6,17 @@
 
 //! Montgomery arithmetic of the prime fields.
 
+mod kernel;
 mod portable;
 mod wide;
+#[cfg(all(
+  target_arch = "x86_64",
+  target_pointer_width = "64",
+  not(any(miri, feature = "portable"))
+))]
+#[expect(unsafe_code, reason = "assembly")]
+mod x86_64v3;
 
-pub(crate) use self::portable::{
-  add, double, mul, neg, pow_vartime, reduce, square, sub, sum_of_products, wide_product,
-};
+pub(crate) use self::kernel::{add, double, mul, neg, reduce, square, sub, wide_product};
+pub(crate) use self::portable::{pow_vartime, sum_of_products};
 pub(crate) use self::wide::{wide_terms, Wide};
