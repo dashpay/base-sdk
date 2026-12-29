@@ -8,6 +8,7 @@ target_library_rust(
         "p509",
         "std",
     ],
+    portable = True,
 )
 
 filegroup(

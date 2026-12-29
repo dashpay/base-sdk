@@ -183,7 +183,10 @@ mlkem = [
   "dep:ml-kem",
   "rng",
 ]
-portable = ["blst?/portable"]
+portable = [
+  "bells?/portable",
+  "blst?/portable",
+]
 rng = [
   "dep:chacha20",
   "dep:rand_core",
