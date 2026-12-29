@@ -485,7 +485,11 @@ impl ProRegTx {
         });
       }
     }
-    check_network_fields_at(&self.net_info, self.platform_fields(), ctx)
+    if let Some(e) = check_network_fields_at(&self.net_info, self.platform_fields(), ctx) {
+      return Some(e);
+    }
+    let is_allowed = self.key_id_owner == self.key_id_voting || ctx.has_separate_voting();
+    (!is_allowed).then_some(ProTxInvalid::VotingKeyMismatch)
   }
 
   /// The platform fields as set.
@@ -692,6 +696,20 @@ pub(super) mod tests {
       tx.extra_payload().clone(),
     );
     assert_eq!(ptx.check_collateral(&tx), Some(ProTxInvalid::BadSharedCollateralScript));
+  }
+
+  /// Mainnet enforces DIP0003 from height 1047200.
+  #[rstest]
+  #[case::before(1_047_200, Some(ProTxInvalid::VotingKeyMismatch))]
+  #[case::after(1_047_201, None)]
+  fn owner_votes_until_enforcement(#[case] height: u32, #[case] expected: Option<ProTxInvalid>) {
+    let mut ptx = entry("a3d16d7b7f53adf5403b2082b1ddeae9ad52163d29d5c84cb5eea2e0bc1a486c");
+    ptx.version = ProTxVersion::LegacyBls;
+    ptx.key_id_voting = PubKeyHash::from([1; 20]);
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    assert_eq!(ptx.check_at(&ctx), expected);
+    ptx.key_id_voting = ptx.key_id_owner;
+    assert_eq!(ptx.check_at(&ctx), None);
   }
 
   /// Version 1 is refused from v24, and version 2 before v19.

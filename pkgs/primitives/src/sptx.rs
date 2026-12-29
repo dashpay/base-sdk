@@ -104,6 +104,9 @@ pub enum ProTxInvalid {
   /// `bad-protx-payouts-evo`
   #[error("bad-protx-payouts-evo: {count}")]
   EvoPayouts { count: usize },
+  /// `bad-protx-key-not-same`
+  #[error("bad-protx-key-not-same")]
+  VotingKeyMismatch,
   /// `bad-protx-type`
   #[error("bad-protx-type: {mn_type}")]
   BadMnType { mn_type: MnType },
