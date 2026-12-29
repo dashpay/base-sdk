@@ -97,6 +97,7 @@ use some_external_crate;
 - **Tests**: use `rstest` for parametrized and fixture-based tests.
 - **Benchmarks**: use `divan` as the benchmark harness.
 - **Corpus data**: must be JSON5 (`.json5` files in `corpus/`). JSON5 allows comments for annotating test vectors.
+  Captures of a public chain are CBOR (`.bin` files) that a script in `contrib/` writes through `bsdk-util`.
 
 ### Directory layout
 
