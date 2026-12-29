@@ -568,7 +568,7 @@ impl fmt::Display for Transaction {
 pub(crate) mod tests {
   use super::*;
   use crate::payload::AssetUnlockInvalid;
-  use crate::provider::{DISSOLUTION, SHARED_REGISTRATION};
+  use crate::provider::{ProTxVersion, DISSOLUTION, SHARED_REGISTRATION};
   use crate::sptx::ProTxInvalid;
 
   use bitcoin_units::BlockHeight;
@@ -987,6 +987,30 @@ pub(crate) mod tests {
     tx.inputs[0].script_sig = ScriptSigBuf::from_bytes(vec![0; MAX_DIP0001_TX_SIZE]);
     let error = tx.check_at(&mainnet(900_000));
     assert!(matches!(error, Some(TxInvalid::Oversize { .. })), "{error:?}");
+  }
+
+  /// Real transactions pass at the mainnet height before v24, or at the
+  /// testnet height from which it is active.
+  #[rstest]
+  #[case::register("proregtx")]
+  #[case::update_registrar("proupregtx")]
+  #[case::update_revoke("prouprevtx")]
+  #[case::asset_lock("assetlock")]
+  #[case::spend("spend")]
+  fn mined_transactions_pass(#[case] section: &str) {
+    for (txid, tx) in carriers(section) {
+      let version = match tx.decode_payload() {
+        Some(Ok(SpecialPayload::ProviderRegister(p))) => Some(p.version()),
+        _ => None,
+      };
+      let (network, height) = if version == Some(ProTxVersion::CoreV24) {
+        (Network::Testnet3, 1_578_000)
+      } else {
+        (Network::Main, 2_588_543)
+      };
+      let ctx = TxContext::new(network, BlockHeight::from_u32(height));
+      assert_eq!(tx.check_at(&ctx), None, "{txid}");
+    }
   }
 
   fn template_output() -> TxOut {
