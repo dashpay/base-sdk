@@ -17,7 +17,7 @@ use crate::provider::{
 };
 use crate::rules::TxContext;
 use crate::transaction::Transaction;
-use crate::types::NIError;
+use crate::types::{NIError, NIPurpose};
 
 use dash_num::make_hash;
 use dash_types::type_id::{TypeId, Unencodable};
@@ -131,6 +131,12 @@ pub enum ProTxInvalid {
     /// The underlying error.
     error: NIError,
   },
+  /// `bad-protx-netinfo-addr-type`
+  #[error("bad-protx-netinfo-addr-type: first {purpose} entry")]
+  PrimaryNotIpv4 { purpose: NIPurpose },
+  /// `bad-protx-netinfo-addr`
+  #[error("bad-protx-netinfo-addr: first {purpose} entry")]
+  PrimaryAddrMismatch { purpose: NIPurpose },
   /// `bad-protx-payee-reuse`
   #[error("bad-protx-payee-reuse")]
   PayoutKeyReuse,

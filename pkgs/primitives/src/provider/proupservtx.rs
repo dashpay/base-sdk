@@ -7,8 +7,8 @@
 //! ProUpServTx service-update payload (type 2).
 
 use super::service::{
-  check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
-  encode_net_info, encode_platform_fields, PlatformFields,
+  check_net_info, check_net_info_version, check_network_fields_at, check_platform_fields, decode_net_info,
+  decode_platform_fields, encode_net_info, encode_platform_fields, PlatformFields,
 };
 use super::share::payee;
 use super::{OperatorKey, OperatorSig, ProTxVersion};
@@ -209,6 +209,9 @@ impl ProUpServTx {
   pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<ProTxInvalid> {
     let version = self.version;
     if let Some(e) = version.check_at(ctx) {
+      return Some(e);
+    }
+    if let Some(e) = check_network_fields_at(&self.net_info, self.platform_fields(), ctx) {
       return Some(e);
     }
     let needs_extended = ctx.is_active(BuriedDeployment::V24) && self.mn_type == MnType::Evo;

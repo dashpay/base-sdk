@@ -7,8 +7,8 @@
 //! ProRegTx registration payload (type 1).
 
 use super::service::{
-  check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
-  encode_net_info, encode_platform_fields, PlatformFields,
+  check_net_info, check_net_info_version, check_network_fields_at, check_platform_fields, decode_net_info,
+  decode_platform_fields, encode_net_info, encode_platform_fields, PlatformFields,
 };
 use super::share::{
   check_payout_version, check_payouts, check_shares, payee, EVO_COLLATERAL, MAX_REWARD, REGULAR_COLLATERAL,
@@ -485,7 +485,7 @@ impl ProRegTx {
         });
       }
     }
-    None
+    check_network_fields_at(&self.net_info, self.platform_fields(), ctx)
   }
 
   /// The platform fields as set.
