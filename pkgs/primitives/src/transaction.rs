@@ -456,7 +456,21 @@ impl Transaction {
     if !has_special && self.has_extra_payload() {
       return Some(TxInvalid::SpecialTxInactive);
     }
-    None
+
+    let payload = self.decode_payload().transpose();
+    let has_v24 = ctx.is_active(BuriedDeployment::V24);
+    if has_v24 {
+      let payload = payload.as_ref().ok().and_then(Option::as_ref);
+      if let Some(e) = self.check_shared_collateral(payload) {
+        return Some(e);
+      }
+    }
+    let payload = match payload {
+      Ok(payload) => payload?,
+      Err(e) => return Some(TxInvalid::PayloadDecode(e)),
+    };
+    // The types for shared masternodes have no masternode to act on before v24.
+    (!has_v24 && payload.needs_v24()).then_some(TxInvalid::PayloadNotAllowed)
   }
 
   /// Checks that no output pays the shared collateral script, except the
@@ -542,12 +556,13 @@ impl fmt::Display for Transaction {
 pub(crate) mod tests {
   use super::*;
   use crate::payload::AssetUnlockInvalid;
-  use crate::provider::SHARED_REGISTRATION;
+  use crate::provider::{DISSOLUTION, SHARED_REGISTRATION};
   use crate::sptx::ProTxInvalid;
 
   use bitcoin_units::BlockHeight;
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx_raw, check_tx, vec_from_hex, Corpus, Value};
   use dash_params::Network;
+  use dash_script::SHARED_COLLATERAL_SCRIPT;
   use rstest::rstest;
   use serde::Deserialize;
 
@@ -761,7 +776,7 @@ pub(crate) mod tests {
       tx.extra_payload[0] = 2;
     }
     let index = tx.outputs.len();
-    let script = ScriptPubKeyBuf::from_bytes(dash_script::SHARED_COLLATERAL_SCRIPT.to_vec());
+    let script = ScriptPubKeyBuf::from_bytes(SHARED_COLLATERAL_SCRIPT.to_vec());
     tx.outputs.push(TxOut::new(SignedAmount::ZERO, script));
     let expected = is_refused.then_some(TxInvalid::SharedCollateralCreate { index });
     assert_eq!(tx.check(), expected);
@@ -923,5 +938,45 @@ pub(crate) mod tests {
     let (_, tx) = carriers("assetlock").pop_first().unwrap();
     assert_eq!(tx.check_at(&mainnet(1_028_159)), Some(TxInvalid::SpecialTxInactive));
     assert_eq!(tx.check_at(&mainnet(1_028_160)), None);
+  }
+
+  fn template_output() -> TxOut {
+    let script = ScriptPubKeyBuf::from_bytes(SHARED_COLLATERAL_SCRIPT.to_vec());
+    TxOut::new(SignedAmount::ZERO, script)
+  }
+
+  /// A shared registration creates its own collateral and no other. The
+  /// collateral of the vector is output 1.
+  #[rstest]
+  fn shared_registration_creates_its_collateral() {
+    let raw = vec_from_hex(SHARED_REGISTRATION.1);
+    let mut tx = Transaction::decode(&mut &raw[..]).unwrap();
+    let ctx = TxContext::new(Network::Regtest, BlockHeight::from_u32(600));
+    assert_eq!(tx.outputs[1].script_pubkey.as_bytes(), SHARED_COLLATERAL_SCRIPT);
+    assert_eq!(tx.check_at(&ctx), None);
+    tx.outputs.push(template_output());
+    assert_eq!(tx.check_at(&ctx), Some(TxInvalid::SharedCollateralCreate { index: 2 }));
+  }
+
+  /// No other transaction creates a shared collateral from v24.
+  #[rstest]
+  #[case::spend("spend")]
+  #[case::unshared_registration("proregtx")]
+  #[case::asset_lock("assetlock")]
+  fn other_transactions_create_no_shared_collateral(#[case] section: &str) {
+    let (_, mut tx) = carriers(section).pop_first().unwrap();
+    tx.outputs.insert(0, template_output());
+    let expected = Some(TxInvalid::SharedCollateralCreate { index: 0 });
+    assert_eq!(tx.check_at(&mainnet(2_588_544)), expected);
+    assert_ne!(tx.check_at(&mainnet(2_588_543)), expected);
+  }
+
+  /// The types for shared masternodes wait for v24. The dissolution is from
+  /// regtest, line 1072 of feature_masternode_shares.py at v24.0.0-rc.4.
+  #[rstest]
+  fn shared_types_wait_for_v24() {
+    let tx = Transaction::decode(&mut &vec_from_hex(DISSOLUTION.1)[..]).unwrap();
+    assert_eq!(tx.check_at(&mainnet(2_588_543)), Some(TxInvalid::PayloadNotAllowed));
+    assert_eq!(tx.check_at(&mainnet(2_588_544)), None);
   }
 }
