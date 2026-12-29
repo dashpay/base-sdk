@@ -75,10 +75,22 @@ This crate is `#![no_std]` + `alloc` by default.
 | `hke` | | Enables hybrid key encapsulation. Implies `ecdsa` and `mlkem`. Byte types are available without enabling this feature. |
 | `mldsa` | | Enables ML-DSA-65 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) signatures backed by [`ml-dsa`](https://docs.rs/ml-dsa). Byte types are available without enabling this feature. |
 | `mlkem` | | Enables ML-KEM-768 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) key encapsulation backed by [`ml-kem`](https://docs.rs/ml-kem). Byte types are available without enabling this feature. |
-| `portable` | | Disables optimizations that constrain CPU support for the target architecture. |
+| `portable` | | Allows builds of `bls12` and `bls24` without the target features listed below. |
 | `rng` | | Enables the random sources of `rng`, `rng::RngChaCha20` backed by [`chacha20`](https://docs.rs/chacha20) and `rng::RngPattern`. With `std`, adds `rng::RngOs` backed by [`getrandom`](https://docs.rs/getrandom) on Unix, Windows and WASI. Implied by every feature that enables operations. |
 | `serde` | | Enables support for encoding and decoding types using [`serde`](https://github.com/serde-rs/serde). Types serialized as their wire image also need `codec`. |
 | `slhdsa` | | Enables SLH-DSA-SHA2-128s ([FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)) signatures backed by [`slh-dsa`](https://docs.rs/slh-dsa). Byte types are available without enabling this feature. |
+
+## System Requirements
+
+The `bls12` and `bls24` features rely on instruction set extensions that set hardware minimums for the architectures
+listed below. Builds with them for these architectures fail unless the build flags for them are
+[defined](https://github.com/dashpay/base-sdk/blob/develop/.cargo/config.toml) or the `portable` feature is enabled.
+
+* (x86_64) Intel Broadwell, AMD Zen, or newer with AES-NI and ADX enabled.
+* (AArch64) ARMv8-A or newer with cryptographic extensions.
+
+Using non-`portable` builds on hosts that do not meet the above requirements will likely result in abrupt termination
+due to illegal instructions (`SIGILL`).
 
 ## Debug Builds
 
