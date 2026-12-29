@@ -12,6 +12,7 @@ mod deployment;
 mod entry;
 mod mn_list;
 mod reward;
+mod superblock;
 #[cfg(all(test, feature = "serde"))]
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod testing;
@@ -24,3 +25,4 @@ pub use deployment::{
 pub use entry::SimplifiedMnListEntry;
 pub use mn_list::SimplifiedMnList;
 pub use reward::{is_superblock, masternode_share, platform_share, superblock_limit, BlockSubsidy};
+pub use superblock::{check_superblock, SuperblockInvalid};
