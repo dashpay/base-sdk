@@ -83,6 +83,9 @@ private predicate hasFloatField(TypeItem t) {
   hasFloatField(namedTypeItem(fieldTypeRepr(t)))
 }
 
+/** Holds if `t` contains a function pointer field. */
+private predicate hasFunctionPointerField(TypeItem t) { fieldTypeRepr(t) instanceof FnPtrTypeRepr }
+
 /**
  * Holds if `t` is a serde internal generated type
  * (e.g. __FieldVisitor, __Visitor, __Field).
@@ -154,6 +157,9 @@ predicate implementsSerdeTrait(TypeItem t, string traitName) {
 predicate isSuppressed(TypeItem t, string trait) {
   // Float types: suppress Eq and Hash
   hasFloatField(t) and trait = ["Eq", "Hash"]
+  or
+  // Function pointers have no unique address: suppress Eq, Hash and PartialEq
+  hasFunctionPointerField(t) and trait = ["Eq", "Hash", "PartialEq"]
   or
   // Error types: suppress Hash
   isErrorType(t) and trait = "Hash"
