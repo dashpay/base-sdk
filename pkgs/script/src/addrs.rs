@@ -7,7 +7,7 @@
 //! Output script classification and addressing.
 
 use crate::prelude::*;
-use crate::{opcode::Opcode, PubKeyHash, ScriptHash};
+use crate::{error::ParseAddressError, opcode::Opcode, PubKeyHash, ScriptHash};
 
 use base58ck::decode_check_to_array;
 use bitcoin_primitives::script::{Builder, ScriptPubKey, ScriptPubKeyBuf};
@@ -75,16 +75,31 @@ impl Recipient {
 
   /// Parse an address.
   ///
-  /// Returns `None` when the string is not a valid P2PKH or P2SH address for
-  /// the given network parameters.
-  pub fn from_address(s: &str, params: &AddrParams) -> Option<Self> {
-    let [version, hash @ ..] = decode_check_to_array::<{ Hash160::LEN + 1 }>(s).ok()?;
+  /// # Errors
+  ///
+  /// - [`ParseAddressError::InvalidChar`] if `s` has a character outside the
+  ///   alphabet.
+  /// - [`ParseAddressError::InvalidChecksum`] if the checksum does not match.
+  /// - [`ParseAddressError::InvalidLength`] if the payload has the wrong
+  ///   length.
+  /// - [`ParseAddressError::UnknownVersion`] if the version is not P2PKH or
+  ///   P2SH in `params`.
+  pub fn from_address(s: &str, params: &AddrParams) -> Result<Self, ParseAddressError> {
+    let [version, hash @ ..] = decode_check_to_array::<{ Hash160::LEN + 1 }>(s).map_err(|e| {
+      if let Some(c) = e.invalid_character() {
+        ParseAddressError::InvalidChar(c)
+      } else if e.incorrect_checksum().is_some() {
+        ParseAddressError::InvalidChecksum
+      } else {
+        ParseAddressError::InvalidLength
+      }
+    })?;
     if version == params.pubkey_addr {
-      Some(Self::PubKeyHash(PubKeyHash::from(hash)))
+      Ok(Self::PubKeyHash(PubKeyHash::from(hash)))
     } else if version == params.script_addr {
-      Some(Self::ScriptHash(ScriptHash::from(hash)))
+      Ok(Self::ScriptHash(ScriptHash::from(hash)))
     } else {
-      None
+      Err(ParseAddressError::UnknownVersion(version))
     }
   }
 
@@ -266,12 +281,13 @@ mod tests {
   }
 
   #[rstest]
-  // Valid Base58Check, but the testnet version byte matches no MAINNET kind.
-  #[case::wrong_version("yPcYUEz4LWzsSpr1dY4BXH5GvQ9DdCV6cv")]
-  #[case::bad_checksum("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqz")]
-  #[case::not_base58("not an address")]
-  #[case::empty("")]
-  fn from_address_rejects(#[case] addr: &str) {
-    assert!(Recipient::from_address(addr, Network::Main.addr()).is_none());
+  // The testnet version byte matches no mainnet address type.
+  #[case::wrong_version("yPcYUEz4LWzsSpr1dY4BXH5GvQ9DdCV6cv", ParseAddressError::UnknownVersion(140))]
+  #[case::bad_checksum("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqz", ParseAddressError::InvalidChecksum)]
+  #[case::not_base58("not an address", ParseAddressError::InvalidChar(b' '))]
+  #[case::empty("", ParseAddressError::InvalidLength)]
+  #[case::missing_byte("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovq", ParseAddressError::InvalidLength)]
+  fn from_address_rejects(#[case] addr: &str, #[case] expected: ParseAddressError) {
+    assert_eq!(Recipient::from_address(addr, Network::Main.addr()), Err(expected));
   }
 }

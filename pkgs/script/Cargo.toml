@@ -46,6 +46,7 @@ codec = [
   "dep:dash-num",
   "dep:dash-params",
   "dep:dash-pkc",
+  "dep:thiserror",
 ]
 full = [
   "codec",
@@ -70,6 +71,7 @@ serde = { workspace = true, features = [
   "derive",
   "alloc",
 ], optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 hex-conservative = { workspace = true, features = ["std"] }
