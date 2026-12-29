@@ -92,6 +92,12 @@ pub enum ProTxInvalid {
   /// `bad-protx-evo-version`
   #[error("bad-protx-evo-version: {version}")]
   EvoVersionTooLow { version: ProTxVersion },
+  /// `bad-protx-version`
+  #[error("bad-protx-version: {version}")]
+  BadVersion { version: ProTxVersion },
+  /// `bad-protx-version-disallowed`
+  #[error("bad-protx-version-disallowed: {version}")]
+  VersionDisallowed { version: ProTxVersion },
   /// `bad-protx-type`
   #[error("bad-protx-type: {mn_type}")]
   BadMnType { mn_type: MnType },
@@ -364,6 +370,10 @@ impl SpecialPayload {
   /// Checks the rules that depend on the block.
   pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<PayloadInvalid> {
     match self {
+      Self::ProviderRegister(p) => p.check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::ProviderUpdateService(p) => p.check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::ProviderUpdateRegistrar(p) => p.version().check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::ProviderUpdateRevoke(p) => p.version().check_at(ctx).map(PayloadInvalid::ProTx),
       Self::CoinbaseCommitment(p) => p.check_at(ctx).map(PayloadInvalid::CbTx),
       Self::QuorumCommitment(p) => p.check_at(ctx).map(PayloadInvalid::Commitment),
       Self::AssetUnlock(p) => p.check_at(ctx).map(PayloadInvalid::AssetUnlock),
