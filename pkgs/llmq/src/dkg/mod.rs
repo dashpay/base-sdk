@@ -28,4 +28,4 @@ pub use justification::{DkgJustification, DkgReveal};
 pub use message::DkgMessage;
 pub use phase::DkgPhase;
 #[cfg(feature = "bls")]
-pub use transcript::{DkgRecord, DkgTranscript};
+pub use transcript::{DkgReceipt, DkgRecord, DkgTranscript};

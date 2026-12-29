@@ -230,6 +230,7 @@ dependencies = [
  "dash-pkc",
  "dash-types",
  "getset",
+ "rand_core",
  "serde",
  "thiserror",
 ]

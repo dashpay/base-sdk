@@ -32,7 +32,7 @@ serde = [
   "dash-pkc/serde",
   "dash-types/serde",
 ]
-bls = ["dash-pkc/bls"]
+bls = ["dep:rand_core", "dash-pkc/bls"]
 bls24 = ["bls", "dash-pkc/bls24"]
 full = ["std", "bls", "bls24", "serde"]
 portable = ["dash-pkc/portable"]
@@ -51,6 +51,7 @@ dash-types = { version = "0.3.1-beta", path = "../types", default-features = fal
   "codec",
 ] }
 getset = { workspace = true }
+rand_core = { workspace = true, optional = true }
 serde = { workspace = true, features = [
   "alloc",
   "derive",
@@ -58,6 +59,7 @@ serde = { workspace = true, features = [
 thiserror = { workspace = true }
 
 [dev-dependencies]
+dash-dev = { version = "0.0.0", path = "../../meta/dev", features = ["full"] }
 rstest = { workspace = true }
 serde = { workspace = true, features = ["derive", "std"] }
 
