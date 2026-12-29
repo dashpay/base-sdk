@@ -68,13 +68,30 @@ pub(crate) fn sum_of_products<M: ConstMontyParams<L>, const L: usize, const N: u
   }
 }
 
-/// Returns the product of the sum of the forms of `a` with the sum of the
-/// forms of `b`. Neither sum may pass the Montgomery radix.
+/// Adds `rhs` to `sum` modulo the range of a [`Wide`].
+#[inline(always)]
+pub(super) fn wide_add<const L: usize>(sum: &mut Wide<L>, rhs: &Wide<L>) {
+  let ((low, high), (rhs_low, rhs_high)) = (sum.halves(), rhs.halves());
+  let (low, carry) = low.carrying_add(&rhs_low, Limb::ZERO);
+  sum.0 = [low.to_words(), high.carrying_add(&rhs_high, carry).0.to_words()];
+}
+
+/// Takes `rhs` from `difference` modulo the range of a [`Wide`].
+#[inline(always)]
+pub(super) fn wide_sub<const L: usize>(difference: &mut Wide<L>, rhs: &Wide<L>) {
+  let ((low, high), (rhs_low, rhs_high)) = (difference.halves(), rhs.halves());
+  let (low, borrow) = low.borrowing_sub(&rhs_low, Limb::ZERO);
+  difference.0 = [low.to_words(), high.borrowing_sub(&rhs_high, borrow).0.to_words()];
+}
+
+/// Leaves in `out` the product of the sum of the forms of `a` with the sum of
+/// the forms of `b`. Neither sum may pass the Montgomery radix.
 #[inline(always)]
 pub(crate) fn wide_product<M: ConstMontyParams<L>, const L: usize, const N: usize>(
+  out: &mut Wide<L>,
   a: [&ConstMontyForm<M, L>; N],
   b: [&ConstMontyForm<M, L>; N],
-) -> Wide<L> {
+) {
   let sum = |forms: [&ConstMontyForm<M, L>; N]| {
     forms
       .iter()
@@ -92,7 +109,7 @@ pub(crate) fn wide_product<M: ConstMontyParams<L>, const L: usize, const N: usiz
     }
     window[L - 1] = carry;
   }
-  Wide(Uint::new(low), Uint::new(window))
+  out.0 = [Uint::new(low).to_words(), Uint::new(window).to_words()];
 }
 
 /// Returns the form of `wide`, within the bound of [`wide_terms`].
@@ -101,10 +118,11 @@ pub(crate) fn wide_product<M: ConstMontyParams<L>, const L: usize, const N: usiz
 ///
 /// - Algorithm 14.32, "Handbook of Applied Cryptography" <https://cacr.uwaterloo.ca/hac/about/chap14.pdf>
 #[inline(always)]
-pub(crate) fn reduce<M: ConstMontyParams<L>, const L: usize>(wide: Wide<L>) -> ConstMontyForm<M, L> {
+pub(crate) fn reduce<M: ConstMontyParams<L>, const L: usize>(wide: &Wide<L>) -> ConstMontyForm<M, L> {
   let modulus: &Uint<L> = M::PARAMS.modulus().as_ref();
   let (n, inverse) = (modulus.as_limbs(), M::PARAMS.mod_neg_inv());
-  let (mut window, high) = (wide.0.to_limbs(), wide.1.as_limbs());
+  let (low, high) = wide.halves();
+  let (mut window, high) = (low.to_limbs(), high.as_limbs());
   let negative = Choice::from_u8_lsb((high[L - 1].0 >> (Limb::BITS - 1)) as u8);
   let mut over = Limb::ZERO;
   for word in high {
