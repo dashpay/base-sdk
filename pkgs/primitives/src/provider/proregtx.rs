@@ -502,7 +502,7 @@ impl fmt::Display for ProRegTx {
 
 #[cfg(all(test, feature = "serde"))]
 #[expect(clippy::unwrap_used, reason = "test code")]
-mod tests {
+pub(super) mod tests {
   use super::*;
   use crate::sign::tests::consent_signs_the_payload;
   use crate::sptx::TxType;
@@ -536,7 +536,7 @@ mod tests {
   /// Regtest transactions as txid and raw bytes, from functional tests of the
   /// reference implementation at v24.0.0-rc.4.
   /// `dash-cli -regtest decoderawtransaction <raw>` decodes each one.
-  const REGTEST: [(&str, &str); 5] = [
+  pub(crate) const REGTEST: [(&str, &str); 5] = [
     // feature_masternode_payout_shares.py line 119
     ("e069aa21a4c70c3cfec548d2fb99004207145cae53c400ae319626c966f471c8", "0300010001e1b7fb5c4c16e4f80c6106b139248d5fc5d2a0cdd7c0987ee692f407301ef5d7000000006a47304402207bf329ebb1b53f495fafd1bbedb4bc56f0c848d10d7ceedeb62f79d0357abf0002206c833690189df4c71839870ce96262f83d796a882386096c9db6795d77863d8701210259b7fcb2ca6ca1b24a1513262dee6f3b30fc67044e46f297c56af8223e4986d0feffffff01fbdef505000000001976a9140e00d7c0f238858417090e0527d542936a1889a588ac00000000fd3901030000000000e1b7fb5c4c16e4f80c6106b139248d5fc5d2a0cdd7c0987ee692f407301ef5d702000000010100010101047f000001324a23e9fcc90a2468c346cef7eaac3ab9acfe3dd52d93ef271a050424cc43f4cbd80205efd3f12e54749c547c77ec50c0d7d3c115933495c0d99f24cd5a96f32fb9d6fd7c88b2638afa676c107be6e1cdac662a47f81df28d02c409021976a9149b0a785f5f1e69d38df93e5b8523a5f83d27f25688ac581b1976a9145b79ba429200308a7154d6218ee7f97c0be8b67988acb80b00000000000000000000000000737caa8f48f62a42d8775000b9f32d8c895119a46d524084faf5ae4b478c940c41208e6dd09d35343d2d1480ff66552c87f1aa74632ff9cf3cace42f4d693b9a55543982837d8cb3e2ec44b6a672009d9bb82d0d131e49a3fba5e2296565c69a3a6a"),
     // feature_evo_shares_activation.py line 129
