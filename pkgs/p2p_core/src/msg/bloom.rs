@@ -9,8 +9,8 @@
 use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
-use dash_num::hash_impl;
-use dash_primitives::{BlockHeader, TxMerkleNode};
+use dash_num::{hash_impl, Hash256};
+use dash_primitives::BlockHeader;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{enum_map, impl_new, impl_num, impl_vec};
@@ -112,20 +112,21 @@ fn unpack_bits(bytes: &[u8]) -> Vec<bool> {
 }
 
 impl_new! {
-/// The transactions of a block that match a filter, with the hashes that
-/// prove them against the block's merkle root.
+/// The leaves of a tree that were matched, with the nodes that prove them
+/// against its root.
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, TypeId)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 pub struct PartialMerkleTree {
-  /// The number of transactions in the block.
+  /// Number of leaves in the tree.
   #[getset(get_copy = "pub")]
   num_transactions: u32,
-  /// The bits, in depth-first order from the root.
+  /// Whether a matched leaf is at or under each node of the walk, in
+  /// depth-first order from the root.
   #[getset(get = "pub")]
   bits: Vec<bool>,
-  /// Transaction and inner node hashes, in depth-first order from the root.
+  /// Leaves and inner nodes, in depth-first order from the root.
   #[getset(get = "pub")]
-  hashes: Vec<TxMerkleNode>,
+  hashes: Vec<Hash256>,
 }
 }
 
@@ -134,7 +135,7 @@ impl_p2p!(PartialMerkleTree);
 impl BaseCodec for PartialMerkleTree {
   fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
     let num_transactions = u32::decode(data)?;
-    let hashes = Vec::<TxMerkleNode>::decode(data)?;
+    let hashes = Vec::<Hash256>::decode(data)?;
     let bytes = Vec::<u8>::decode(data)?;
     Ok(Self {
       num_transactions,
