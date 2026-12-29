@@ -97,7 +97,6 @@ impl_new! {
 /// ```
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, Unencodable)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct Trigger {
   /// Block height at which payments occur.
   #[getset(get_copy = "pub")]
@@ -403,6 +402,14 @@ mod tests {
         }
         let written: Value = from_json(&to_json(&proposal));
         assert_eq!(written["payment_amount"], details.data["payment_amount"], "{label}");
+      }
+      if obj.object_type == GovObjectType::Trigger {
+        let trigger: Trigger = from_json_slice(&obj.data);
+        let written: Value = from_json(&to_json(&trigger));
+        assert_eq!(
+          written["event_block_height"], details.data["event_block_height"],
+          "{label}"
+        );
       }
 
       let mut encoded = Vec::new();
