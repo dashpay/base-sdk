@@ -7,6 +7,7 @@
 //! State that a node derives from the blocks of a chain.
 
 mod active;
+mod deployment;
 mod entry;
 mod mn_list;
 mod reward;
@@ -14,6 +15,7 @@ mod reward;
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod testing;
 
+pub use deployment::{is_signallable, HardForkSignalInvalid, HardForkSignals};
 pub use entry::SimplifiedMnListEntry;
 pub use mn_list::SimplifiedMnList;
 pub use reward::{is_superblock, masternode_share, platform_share, superblock_limit, BlockSubsidy};
