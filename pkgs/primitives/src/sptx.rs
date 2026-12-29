@@ -365,6 +365,8 @@ impl SpecialPayload {
   pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<PayloadInvalid> {
     match self {
       Self::CoinbaseCommitment(p) => p.check_at(ctx).map(PayloadInvalid::CbTx),
+      Self::QuorumCommitment(p) => p.check_at(ctx).map(PayloadInvalid::Commitment),
+      Self::AssetUnlock(p) => p.check_at(ctx).map(PayloadInvalid::AssetUnlock),
       _ => None,
     }
   }
