@@ -15,6 +15,7 @@ extern crate std;
 mod block;
 mod codec;
 mod gov;
+mod mining;
 mod payload;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
@@ -39,6 +40,7 @@ pub use block::{
 };
 pub use codec::MAX_SPTX_PAYLOAD_SIZE;
 pub use gov::*;
+pub use mining::{check_commitments, due_quorums, QrChain, QrMiningInvalid};
 pub use payload::*;
 pub use provider::*;
 pub use sign::MESSAGE_MAGIC;
