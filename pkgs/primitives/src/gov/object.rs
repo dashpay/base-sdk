@@ -13,6 +13,8 @@ use crate::{codec_base, hash_impl, TxHash};
 use bitcoin_hashes::sha256d;
 use bitcoin_units::Amount;
 use dash_num::Hash256;
+use dash_params::AddrParams;
+use dash_script::Recipient;
 use dash_types::codec::BaseCodec;
 use dash_types::type_id::{TypeId, Unencodable};
 use dash_types::{enum_map, impl_new, impl_num, Checkable, Hashable, Numeric};
@@ -143,6 +145,13 @@ impl Proposal {
   /// The type of governance object that carries the payload.
   pub const fn object_type(&self) -> GovObjectType {
     GovObjectType::Proposal
+  }
+
+  /// Checks that the payment address belongs to the network of `params`.
+  pub fn check_address(&self, params: &AddrParams) -> Option<ProposalInvalid> {
+    Recipient::from_address(&self.payment_address, params)
+      .is_err()
+      .then_some(ProposalInvalid::BadAddress)
   }
 }
 
@@ -324,11 +333,16 @@ pub enum ProposalInvalid {
   /// URL contains whitespace.
   #[error("url has whitespace")]
   UrlWhitespace,
+  /// Payment address is not a P2PKH or P2SH address of the network.
+  #[error("payment address is invalid")]
+  BadAddress,
 }
 
 impl Checkable for Proposal {
   type Error = ProposalInvalid;
 
+  /// Checks the rules that need no network. [`Proposal::check_address`] covers
+  /// the payment address.
   fn check(&self) -> Option<Self::Error> {
     if self.name.is_empty() {
       return Some(ProposalInvalid::NameEmpty);
@@ -364,11 +378,12 @@ impl Checkable for Proposal {
 }
 
 #[cfg(all(test, feature = "serde"))]
-#[expect(clippy::panic, clippy::unwrap_used, reason = "test code")]
+#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
 
   use dash_dev::{assert_serde_rt, from_json, from_json_slice, json_rejects, to_json, Corpus, Value};
+  use dash_params::Network;
   use rstest::rstest;
   use serde::{Deserialize, Serialize};
 
@@ -427,6 +442,29 @@ mod tests {
     let decimal = json.trim_end_matches(".0");
     assert!(written.contains(&format!("\"payment_amount\":{decimal},")), "{written}");
     assert_eq!(from_json::<Proposal>(&written), proposal);
+  }
+
+  #[rstest]
+  #[case::p2sh("7mUyau75ATy1c6LoZeG3D57jKBkR4iHJkE", Network::Main, None)]
+  #[case::p2pkh("XgNfgrEB9n6uCY9Pi1hb2foimxPdtiZ4Z2", Network::Main, None)]
+  #[case::other_network(
+    "XgNfgrEB9n6uCY9Pi1hb2foimxPdtiZ4Z2",
+    Network::Testnet3,
+    Some(ProposalInvalid::BadAddress)
+  )]
+  #[case::trailing_space(
+    "XgNfgrEB9n6uCY9Pi1hb2foimxPdtiZ4Z2 ",
+    Network::Main,
+    Some(ProposalInvalid::BadAddress)
+  )]
+  #[case::empty("", Network::Main, Some(ProposalInvalid::BadAddress))]
+  fn address_is_of_the_network(
+    #[case] address: &str,
+    #[case] network: Network,
+    #[case] expected: Option<ProposalInvalid>,
+  ) {
+    let proposal: Proposal = from_json(&proposal_json("payment_address", &to_json(&address)));
+    assert_eq!(proposal.check_address(network.addr()), expected);
   }
 
   #[rstest]
@@ -509,9 +547,8 @@ mod tests {
 
       if obj.object_type == GovObjectType::Proposal {
         let proposal: Proposal = from_json_slice(&obj.data);
-        if let Some(e) = proposal.check() {
-          panic!("{label}: proposal check: {e}");
-        }
+        let faults = [proposal.check(), proposal.check_address(Network::Main.addr())];
+        assert_eq!(faults, [None, None], "{label}");
         assert_eq!(from_json::<Value>(&to_json(&proposal)), details.data, "{label}");
       }
       if obj.object_type == GovObjectType::Trigger {
