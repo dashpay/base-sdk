@@ -957,6 +957,16 @@ pub(crate) mod tests {
     assert_eq!(tx.unwrap().check_at(&ctx), expected);
   }
 
+  /// Payloads that name a height are held to it.
+  #[rstest]
+  #[case::quorum_commitment("qctx", "bad-qc-height")]
+  #[case::asset_unlock("assetunlock", "bad-assetunlock-too-late")]
+  fn stated_heights_are_checked(#[case] section: &str, #[case] reason: &str) {
+    let (_, tx) = carriers(section).pop_first().unwrap();
+    let error = tx.check_at(&mainnet(5_000_000)).map(|e| e.to_string());
+    assert!(error.as_deref().is_some_and(|e| e.contains(reason)), "{error:?}");
+  }
+
   #[rstest]
   #[case::before(782_207, 100_001, None)]
   #[case::at_the_limit(782_208, 100_000, None)]

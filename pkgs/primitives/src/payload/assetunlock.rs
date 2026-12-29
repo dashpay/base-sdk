@@ -7,6 +7,7 @@
 //! AssetUnlock (type 9): Platform to L1.
 
 use crate::codec::codec_payload;
+use crate::rules::TxContext;
 use crate::sign::tx_hash_with;
 use crate::Transaction;
 
@@ -65,6 +66,9 @@ pub enum AssetUnlockInvalid {
   /// `bad-assetunlocktx-too-many-outs`
   #[error("bad-assetunlocktx-too-many-outs: {count}")]
   TooManyOutputs { count: usize },
+  /// `bad-assetunlock-too-late`
+  #[error("bad-assetunlock-too-late: requested at {requested_height}")]
+  OutsideWindow { requested_height: u32 },
 }
 
 impl Checkable for AssetUnlock {
@@ -88,6 +92,18 @@ impl Checkable for AssetUnlock {
 impl AssetUnlock {
   /// The most outputs an asset unlock pays.
   pub const MAX_OUTPUT_COUNT: usize = 32;
+
+  /// Number of blocks that may take the withdrawal, from the one after the
+  /// requested height.
+  pub const WINDOW: u32 = 48;
+
+  /// Checks that the block is in the window of the withdrawal.
+  pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<AssetUnlockInvalid> {
+    let requested_height = self.requested_height;
+    let age = ctx.height().to_u32().checked_sub(requested_height);
+    let is_open = age.is_some_and(|age| (1..=Self::WINDOW).contains(&age));
+    (!is_open).then_some(AssetUnlockInvalid::OutsideWindow { requested_height })
+  }
 
   /// Checks that `tx` spends nothing and pays few enough outputs.
   pub(crate) fn check_carrier(tx: &Transaction) -> Option<AssetUnlockInvalid> {
@@ -134,7 +150,9 @@ impl fmt::Display for AssetUnlock {
 mod tests {
   use super::*;
 
+  use bitcoin_units::BlockHeight;
   use dash_dev::{assert_serde_rt, check_sptx, Corpus};
+  use dash_params::Network;
   use rstest::rstest;
 
   #[rstest]
@@ -155,5 +173,18 @@ mod tests {
   fn check(#[case] version: u8, #[case] fee: u32, #[case] expected: Option<AssetUnlockInvalid>) {
     let unlock = AssetUnlock::new(version, 0, fee, 0, QrHash::default(), BlsSigBytes::default());
     assert_eq!(unlock.check(), expected);
+  }
+
+  /// The window ends with block 148 for a request at height 100.
+  #[rstest]
+  #[case::same_block(100, false)]
+  #[case::first(101, true)]
+  #[case::last(148, true)]
+  #[case::expired(149, false)]
+  fn withdrawals_have_a_window(#[case] height: u32, #[case] is_open: bool) {
+    let unlock = AssetUnlock::new(1, 0, 1, 100, QrHash::default(), BlsSigBytes::default());
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    let error = AssetUnlockInvalid::OutsideWindow { requested_height: 100 };
+    assert_eq!(unlock.check_at(&ctx), (!is_open).then_some(error));
   }
 }
