@@ -43,7 +43,30 @@ impl_num!(GovObjectType, i32);
 
 hash_impl!(GovObjectType);
 
-impl_new! {
+/// The `type` in the JSON of a payload, always `CODE`.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Unencodable)]
+struct JsonType<const CODE: i32>;
+
+#[cfg(feature = "serde")]
+impl<const CODE: i32> ::serde::Serialize for JsonType<CODE> {
+  fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_i32(CODE)
+  }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, const CODE: i32> ::serde::Deserialize<'de> for JsonType<CODE> {
+  fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    let code = <i32 as ::serde::Deserialize>::deserialize(deserializer)?;
+    if code != CODE {
+      return Err(::serde::de::Error::custom(format!(
+        "payload type is {code}, not {CODE}"
+      )));
+    }
+    Ok(Self)
+  }
+}
+
 /// A governance proposal payload (type 1 JSON).
 ///
 /// ```json
@@ -60,6 +83,8 @@ impl_new! {
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, Unencodable)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 pub struct Proposal {
+  #[cfg_attr(feature = "serde", serde(rename = "type"))]
+  object_type: JsonType<1>,
   /// Short name (max 40 chars, lowercase alphanum + `-_`).
   #[getset(get = "pub")]
   name: String,
@@ -69,8 +94,8 @@ pub struct Proposal {
   /// Dash address receiving payment.
   #[getset(get = "pub")]
   payment_address: String,
-  /// Payment amount, a number of coins in JSON. One with a part of a duff, which
-  /// the network never pays, does not deserialize.
+  /// Payment amount, a number of coins in JSON. One with a part of a duff,
+  /// which the network never pays, does not deserialize.
   #[cfg_attr(feature = "serde", serde(with = "crate::serialize::amount"))]
   #[getset(get_copy = "pub")]
   payment_amount: Amount,
@@ -81,9 +106,34 @@ pub struct Proposal {
   #[getset(get_copy = "pub")]
   end_epoch: i64,
 }
+
+impl Proposal {
+  /// Constructs from the field values.
+  pub fn new(
+    name: String,
+    url: String,
+    payment_address: String,
+    payment_amount: Amount,
+    start_epoch: i64,
+    end_epoch: i64,
+  ) -> Self {
+    Self {
+      object_type: JsonType,
+      name,
+      url,
+      payment_address,
+      payment_amount,
+      start_epoch,
+      end_epoch,
+    }
+  }
+
+  /// The type of governance object that carries the payload.
+  pub const fn object_type(&self) -> GovObjectType {
+    GovObjectType::Proposal
+  }
 }
 
-impl_new! {
 /// A superblock trigger payload (type 2 JSON).
 ///
 /// ```json
@@ -98,6 +148,8 @@ impl_new! {
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, Unencodable)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 pub struct Trigger {
+  #[cfg_attr(feature = "serde", serde(rename = "type"))]
+  object_type: JsonType<2>,
   /// Block height at which payments occur.
   #[getset(get_copy = "pub")]
   event_block_height: i32,
@@ -111,6 +163,28 @@ pub struct Trigger {
   #[getset(get = "pub")]
   proposal_hashes: String,
 }
+
+impl Trigger {
+  /// Constructs from the field values.
+  pub fn new(
+    event_block_height: i32,
+    payment_addresses: String,
+    payment_amounts: String,
+    proposal_hashes: String,
+  ) -> Self {
+    Self {
+      object_type: JsonType,
+      event_block_height,
+      payment_addresses,
+      payment_amounts,
+      proposal_hashes,
+    }
+  }
+
+  /// The type of governance object that carries the payload.
+  pub const fn object_type(&self) -> GovObjectType {
+    GovObjectType::Trigger
+  }
 }
 
 /// Decoded governance object data payload.
@@ -302,6 +376,14 @@ mod tests {
   }
 
   #[rstest]
+  #[case::trigger("2")]
+  #[case::float("1.0")]
+  #[case::string("\"1\"")]
+  fn type_must_be_the_integer_of_a_proposal(#[case] json: &str) {
+    assert!(json_rejects::<Proposal>(&proposal_json("type", json)));
+  }
+
+  #[rstest]
   #[case::whole("200", 20_000_000_000)]
   #[case::whole_float("2.0", 200_000_000)]
   #[case::fraction("10.5", 1_050_000_000)]
@@ -400,16 +482,11 @@ mod tests {
         if let Some(e) = proposal.check() {
           panic!("{label}: proposal check: {e}");
         }
-        let written: Value = from_json(&to_json(&proposal));
-        assert_eq!(written["payment_amount"], details.data["payment_amount"], "{label}");
+        assert_eq!(from_json::<Value>(&to_json(&proposal)), details.data, "{label}");
       }
       if obj.object_type == GovObjectType::Trigger {
         let trigger: Trigger = from_json_slice(&obj.data);
-        let written: Value = from_json(&to_json(&trigger));
-        assert_eq!(
-          written["event_block_height"], details.data["event_block_height"],
-          "{label}"
-        );
+        assert_eq!(from_json::<Value>(&to_json(&trigger)), details.data, "{label}");
       }
 
       let mut encoded = Vec::new();
