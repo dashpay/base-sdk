@@ -123,6 +123,9 @@ pub struct Proposal {
 }
 
 impl Proposal {
+  /// The most bytes the JSON of a proposal takes.
+  pub const MAX_DATA_SIZE: usize = 512;
+
   /// Constructs from the field values.
   pub fn new(
     name: String,
@@ -187,6 +190,9 @@ pub struct Trigger {
 }
 
 impl Trigger {
+  /// The most bytes the JSON of a trigger takes.
+  pub const MAX_DATA_SIZE: usize = 512 * 1024;
+
   /// Constructs from the field values.
   pub fn new(
     event_block_height: i32,
@@ -249,6 +255,9 @@ impl Trigger {
 /// Governance trigger validation failure.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
 pub enum TriggerInvalid {
+  /// The JSON is too large.
+  #[error("data exceeds {} bytes: {size}", Trigger::MAX_DATA_SIZE)]
+  DataTooLarge { size: usize },
   /// The lists differ in length.
   #[error("mismatched addresses, amounts and proposal hashes")]
   CountMismatch,
@@ -369,6 +378,18 @@ impl GovObject {
   /// The most signature bytes a governance object carries.
   pub const MAX_SIGNATURE_SIZE: usize = 96;
 
+  /// Checks the size of the data of a proposal, before its JSON is read.
+  pub fn check_proposal_size(&self) -> Option<ProposalInvalid> {
+    let size = self.data.len();
+    (size > Proposal::MAX_DATA_SIZE).then_some(ProposalInvalid::DataTooLarge { size })
+  }
+
+  /// Checks the size of the data of a trigger, before its JSON is read.
+  pub fn check_trigger_size(&self) -> Option<TriggerInvalid> {
+    let size = self.data.len();
+    (size > Trigger::MAX_DATA_SIZE).then_some(TriggerInvalid::DataTooLarge { size })
+  }
+
   /// Returns the data as a UTF-8 string, if valid.
   pub fn data_as_string(&self) -> Option<&str> {
     core::str::from_utf8(&self.data).ok()
@@ -383,6 +404,9 @@ impl GovObject {
 /// Governance proposal validation failure.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, Unencodable)]
 pub enum ProposalInvalid {
+  /// The JSON is too large.
+  #[error("data exceeds {} bytes: {size}", Proposal::MAX_DATA_SIZE)]
+  DataTooLarge { size: usize },
   /// Name is empty.
   #[error("invalid name: empty")]
   NameEmpty,
@@ -416,7 +440,8 @@ impl Checkable for Proposal {
   type Error = ProposalInvalid;
 
   /// Checks the rules that need no network. [`Proposal::check_address`] covers
-  /// the payment address.
+  /// the payment address, and [`GovObject::check_proposal_size`] covers the
+  /// size of the JSON.
   fn check(&self) -> Option<Self::Error> {
     if self.name.is_empty() {
       return Some(ProposalInvalid::NameEmpty);
@@ -567,6 +592,32 @@ mod tests {
     assert_eq!(trigger.payments(Network::Main.addr()), Err(expected));
   }
 
+  /// An unsigned object of `kind` with `size` bytes of data.
+  fn sized_object(kind: GovObjectType, size: usize) -> GovObject {
+    let (null, outpoint) = (TxHash::default(), OutPoint::new(TxHash::default(), u32::MAX));
+    GovObject::new(null, 1, 0, null, vec![b' '; size], kind, outpoint, Vec::new())
+  }
+
+  #[rstest]
+  #[case::at_the_limit(512, None)]
+  #[case::past_the_limit(513, Some(ProposalInvalid::DataTooLarge { size: 513 }))]
+  fn proposal_size_is_limited(#[case] size: usize, #[case] expected: Option<ProposalInvalid>) {
+    assert_eq!(
+      sized_object(GovObjectType::Proposal, size).check_proposal_size(),
+      expected
+    );
+  }
+
+  #[rstest]
+  #[case::at_the_limit(524_288, None)]
+  #[case::past_the_limit(524_289, Some(TriggerInvalid::DataTooLarge { size: 524_289 }))]
+  fn trigger_size_is_limited(#[case] size: usize, #[case] expected: Option<TriggerInvalid>) {
+    assert_eq!(
+      sized_object(GovObjectType::Trigger, size).check_trigger_size(),
+      expected
+    );
+  }
+
   #[rstest]
   #[case::p2sh("7mUyau75ATy1c6LoZeG3D57jKBkR4iHJkE", Network::Main, None)]
   #[case::p2pkh("XgNfgrEB9n6uCY9Pi1hb2foimxPdtiZ4Z2", Network::Main, None)]
@@ -686,8 +737,12 @@ mod tests {
 
       if obj.object_type == GovObjectType::Proposal {
         let proposal: Proposal = from_json_slice(&obj.data);
-        let faults = [proposal.check(), proposal.check_address(Network::Main.addr())];
-        assert_eq!(faults, [None, None], "{label}");
+        let faults = [
+          obj.check_proposal_size(),
+          proposal.check(),
+          proposal.check_address(Network::Main.addr()),
+        ];
+        assert_eq!(faults, [None, None, None], "{label}");
         assert_eq!(from_json::<Value>(&to_json(&proposal)), details.data, "{label}");
       }
       if obj.object_type == GovObjectType::Trigger {
