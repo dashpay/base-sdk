@@ -23,6 +23,8 @@ mod rotation;
 mod sign;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "bls")]
+mod vvec;
 
 pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
 pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHash};
@@ -33,3 +35,5 @@ pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
 pub use rotation::{rotated_members, QrCycle, QrQuarter, QrRemoved, QrRotationError, QrSkipMode, QrSnapshot, QrWalk};
 pub use sign::{llmq_sig_hash, request_id, signing_quorum};
+#[cfg(feature = "bls")]
+pub use vvec::QrVvec;
