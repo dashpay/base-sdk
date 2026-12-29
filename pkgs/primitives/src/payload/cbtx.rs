@@ -156,6 +156,12 @@ pub enum CbTxInvalid {
   /// `bad-cbtx-height`
   #[error("bad-cbtx-height: {height}")]
   BadHeight { height: BlockHeight },
+  /// `bad-cbtx-null-clsig`
+  #[error("bad-cbtx-null-clsig")]
+  MissingChainLock,
+  /// `bad-cbtx-older-clsig`
+  #[error("bad-cbtx-older-clsig")]
+  OlderChainLock,
   /// `bad-cbtx-cldiff`
   #[error("bad-cbtx-cldiff: {diff}")]
   BadClHeightDiff { diff: u64 },
@@ -164,8 +170,9 @@ pub enum CbTxInvalid {
 impl Checkable for CoinbaseCommitment {
   type Error = CbTxInvalid;
 
-  /// Checks the rules that need no chain context. The others are in
-  /// [`CoinbaseCommitment::check_at`].
+  /// Checks the rules that need no chain context. [`Self::check_at`] covers the
+  /// rules for the block, and [`Self::check_chainlock_age`] covers the age of
+  /// the ChainLock.
   fn check(&self) -> Option<Self::Error> {
     let version = self.version.to_base();
     if matches!(self.version, CbCommitmentVersion::Unknown(_)) {
@@ -241,6 +248,18 @@ impl CoinbaseCommitment {
     };
     let version = self.version.to_base();
     (!versions.contains(&version)).then_some(CbTxInvalid::BadVersion { version })
+  }
+
+  /// Checks that the ChainLock is no older than the ChainLock of `prev`, the
+  /// commitment of the previous block.
+  pub fn check_chainlock_age(&self, prev: &Self) -> Option<CbTxInvalid> {
+    let prev_diff = prev.best_cl_height_diff.filter(|_| prev.has_chainlock())?;
+    let diff = self.best_cl_height_diff?;
+    if !self.has_chainlock() {
+      return Some(CbTxInvalid::MissingChainLock);
+    }
+    // The offset of one ChainLock grows by one with each block.
+    (diff > prev_diff.saturating_add(1)).then_some(CbTxInvalid::OlderChainLock)
   }
 
   /// Height of the block that the carried ChainLock covers, `None` without a
@@ -436,6 +455,31 @@ mod tests {
     let at = |height: u32| activation.check_at(&TxContext::new(Network::Testnet3, BlockHeight::from_u32(height)));
     assert_eq!(at(height.to_u32()), None);
     assert_eq!(at(height.to_u32() + 1), Some(CbTxInvalid::BadHeight { height }));
+  }
+
+  /// The previous coinbase has a ChainLock of height 100 unless its offset is
+  /// `None`.
+  #[rstest]
+  #[case::same_lock(Some(0), Some(1), None)]
+  #[case::newer_lock(Some(0), Some(0), None)]
+  #[case::older_lock(Some(0), Some(2), Some(CbTxInvalid::OlderChainLock))]
+  #[case::past_genesis(Some(0), Some(102), Some(CbTxInvalid::OlderChainLock))]
+  #[case::lock_dropped(Some(0), None, Some(CbTxInvalid::MissingChainLock))]
+  #[case::first_lock(None, Some(50), None)]
+  #[case::no_lock(None, None, None)]
+  fn chainlock_does_not_age(
+    activation: CoinbaseCommitment,
+    #[case] prev: Option<u64>,
+    #[case] diff: Option<u64>,
+    #[case] expected: Option<CbTxInvalid>,
+  ) {
+    let at = |height, diff: Option<u64>| CoinbaseCommitment {
+      height: BlockHeight::from_u32(height),
+      best_cl_height_diff: Some(diff.unwrap_or_default()),
+      best_cl_signature: diff.map_or(Some(BlsSigBytes::default()), |_| activation.best_cl_signature),
+      ..activation.clone()
+    };
+    assert_eq!(at(102, diff).check_chainlock_age(&at(101, prev)), expected);
   }
 
   /// Only version 4 and later read the asset unlock root.
