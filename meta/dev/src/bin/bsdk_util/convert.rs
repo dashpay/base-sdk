@@ -10,7 +10,7 @@ use crate::logging::log_msg;
 use crate::Application;
 
 use clap::ValueEnum;
-use dash_dev::{Capture, QuorumCapture};
+use dash_dev::{Capture, QuorumCapture, SessionCapture};
 
 use std::fs;
 
@@ -19,6 +19,8 @@ use std::fs;
 pub enum CaptureKind {
   /// Quorums of one cycle.
   Quorums,
+  /// Messages of one session, with its quorum.
+  Session,
 }
 
 impl CaptureKind {
@@ -35,6 +37,7 @@ impl CaptureKind {
       output,
       match self {
         Self::Quorums => json_to_cbor::<QuorumCapture>,
+        Self::Session => json_to_cbor::<SessionCapture>,
       },
     )
   }
@@ -52,6 +55,7 @@ impl CaptureKind {
       output,
       match self {
         Self::Quorums => cbor_to_json::<QuorumCapture>,
+        Self::Session => cbor_to_json::<SessionCapture>,
       },
     )
   }

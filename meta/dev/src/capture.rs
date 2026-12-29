@@ -252,6 +252,66 @@ impl Capture for QuorumCapture {
   }
 }
 
+/// Message that names its quorum, by the name that it has on the network.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CapturedCommand {
+  /// Contribution to a session.
+  QContrib,
+  /// Complaint of a session.
+  QComplaint,
+  /// Justification of a session.
+  QJustify,
+  /// Premature commitment of a session.
+  QPCommit,
+  /// Recovered signature of the quorum.
+  QSigRec,
+  /// Answer to a request for the data of the quorum.
+  QData,
+}
+
+/// A message about one quorum, as a node received it.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CapturedMessage {
+  /// Kind of the message.
+  pub command: CapturedCommand,
+  /// Bytes of the payload.
+  #[serde(with = "dash_types::serialize::hex")]
+  pub payload: Vec<u8>,
+}
+
+/// The messages of one session, with the quorum that came of it.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SessionCapture {
+  /// The cycle of the quorum, which holds that quorum alone.
+  pub quorum: QuorumCapture,
+  /// Messages by the phase that sends them, then by arrival.
+  pub messages: Vec<CapturedMessage>,
+}
+
+impl SessionCapture {
+  /// Payloads of the messages that `command` names, by arrival.
+  pub fn payloads(&self, command: CapturedCommand) -> impl Iterator<Item = &[u8]> {
+    let messages = self.messages.iter().filter(move |message| message.command == command);
+    messages.map(|message| &message.payload[..])
+  }
+}
+
+impl Capture for SessionCapture {
+  fn is_sound(&self) -> bool {
+    let [quorum] = &self.quorum.quorums[..] else {
+      return false;
+    };
+    // Payloads start with the type and the base block of their quorum.
+    let mut prefix = Vec::new();
+    self.quorum.llmq_type.encode(&mut prefix);
+    quorum.base.hash.encode(&mut prefix);
+    self.quorum.is_sound() && self.messages.iter().all(|message| message.payload.starts_with(&prefix))
+  }
+}
+
 /// Opens the capture in the CBOR file `path`.
 ///
 /// # Panics
@@ -346,5 +406,29 @@ mod tests {
     let mut cbor = capture.to_cbor().unwrap();
     cbor.push(0);
     assert!(QuorumCapture::from_cbor(&cbor).is_err());
+  }
+
+  #[rstest]
+  fn sessions_hold_messages_of_their_quorum(capture: QuorumCapture) {
+    let mut payload = Vec::new();
+    capture.llmq_type.encode(&mut payload);
+    capture.quorums[0].base.hash.encode(&mut payload);
+    let message = CapturedMessage {
+      command: CapturedCommand::QComplaint,
+      payload,
+    };
+    let mut session = SessionCapture {
+      quorum: capture,
+      messages: Vec::from([message]),
+    };
+    let cbor = session.to_cbor().unwrap();
+    let json = SessionCapture::from_cbor(&cbor).unwrap().to_json().unwrap();
+    assert_eq!(SessionCapture::from_json(&json).unwrap().to_cbor().unwrap(), cbor);
+
+    session.messages[0].payload[1] ^= 1;
+    assert!(session.to_cbor().is_err());
+    session.messages.clear();
+    session.quorum.quorums.push(session.quorum.quorums[0].clone());
+    assert!(session.to_cbor().is_err());
   }
 }
