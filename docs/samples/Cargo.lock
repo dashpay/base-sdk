@@ -354,6 +354,7 @@ dependencies = [
  "dash-pkc",
  "dash-types",
  "serde",
+ "thiserror",
 ]
 
 [[package]]
