@@ -29,10 +29,14 @@ cfg_if::cfg_if! {
     mod __private {
       pub use serde_json::Value;
     }
+    mod capture;
     mod corpus;
     mod json;
 
     pub use __private::Value;
+    pub use capture::{
+      open_capture, Capture, CapturedBlock, CapturedCycle, CapturedMasternode, CapturedQuorum, QuorumCapture,
+    };
     pub use corpus::{assert_serde_rt, Corpus, WycheExpected};
     pub use encode::assert_cbor_raw;
     pub use json::{assert_json_rt, from_json, from_json_slice, json_rejects, to_json};
