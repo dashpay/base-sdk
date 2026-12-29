@@ -6,6 +6,13 @@
 
 //! Montgomery arithmetic of the prime fields.
 
+#[cfg(all(
+  target_arch = "aarch64",
+  target_pointer_width = "64",
+  not(any(cpubits = "32", miri, feature = "portable"))
+))]
+#[expect(unsafe_code, reason = "assembly")]
+mod aarch64;
 mod kernel;
 mod portable;
 mod wide;
