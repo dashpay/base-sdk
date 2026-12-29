@@ -139,10 +139,16 @@ pub fn decode_vec<T: BaseCodec>(data: &mut &[u8], limit: usize) -> Result<Vec<T>
   decode_elements(data, count)
 }
 
+/// How many elements to reserve at once with `left` bytes to read. An element
+/// takes at least one byte, so a false count reserves next to nothing.
+fn batch_len<T>(left: usize) -> usize {
+  (MAX_VECTOR_ALLOCATE / core::mem::size_of::<T>().max(1)).min(left)
+}
+
 /// Decodes `count` elements, reserving in batches so that the reservation
 /// stays within one batch of the elements decoded.
 fn decode_elements<T: BaseCodec>(data: &mut &[u8], count: usize) -> Result<Vec<T>, DecodeError> {
-  let batch = MAX_VECTOR_ALLOCATE / core::mem::size_of::<T>().max(1);
+  let batch = batch_len::<T>(data.len());
   let mut items = Vec::new();
   let mut allocated = 0usize;
   for _ in 0..count {
@@ -378,7 +384,7 @@ impl<T: Codec> __CodecMarker for T {}
 
 #[cfg(test)]
 mod tests {
-  use super::{decode_vec, encoded_size, BaseCodec, DecodeError};
+  use super::{batch_len, decode_vec, encoded_size, BaseCodec, DecodeError};
   use crate::prelude::*;
   use crate::{VecDecoder, VecEncoder};
 
@@ -387,6 +393,13 @@ mod tests {
   #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
   #[error("sample text")]
   struct SampleError;
+
+  #[rstest]
+  #[case::few_bytes(5, 5)]
+  #[case::many_bytes(1 << 20, 104_166)]
+  fn batches_fit_the_bytes_left(#[case] left: usize, #[case] len: usize) {
+    assert_eq!(batch_len::<[u8; 48]>(left), len);
+  }
 
   #[rstest]
   fn dec_error_displays_the_inner_error() {
