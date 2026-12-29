@@ -15,6 +15,7 @@ use crate::prelude::*;
 use crate::provider::{
   ProDisTx, ProRegTx, ProTxVersion, ProUpRegTx, ProUpRevTx, ProUpServTx, ProUpShareTx, ProUpSharedRegTx,
 };
+use crate::rules::TxContext;
 use crate::transaction::Transaction;
 use crate::types::NIError;
 
@@ -358,6 +359,14 @@ impl SpecialPayload {
   /// Returns `true` for unrecognized transaction types.
   pub fn is_unknown(&self) -> bool {
     matches!(self, Self::Unknown { .. })
+  }
+
+  /// Checks the rules that depend on the block.
+  pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<PayloadInvalid> {
+    match self {
+      Self::CoinbaseCommitment(p) => p.check_at(ctx).map(PayloadInvalid::CbTx),
+      _ => None,
+    }
   }
 
   /// Whether v24 has to be active for a block to hold the payload.

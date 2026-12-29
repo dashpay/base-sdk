@@ -7,9 +7,11 @@
 //! CoinbaseCommitment coinbase commitment payload (type 5).
 
 use crate::codec::impl_payload;
+use crate::rules::TxContext;
 use crate::{hash_impl, MerkleRoot};
 
 use bitcoin_units::BlockHeight;
+use dash_params::BuriedDeployment;
 use dash_pkc::bls::{BlsScChia, BlsScIetf, BlsSigBytes};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
@@ -151,6 +153,9 @@ pub enum CbTxInvalid {
   /// `bad-cbtx-invalid`
   #[error("bad-cbtx-invalid")]
   NotCoinbase,
+  /// `bad-cbtx-height`
+  #[error("bad-cbtx-height: {height}")]
+  BadHeight { height: BlockHeight },
   /// `bad-cbtx-cldiff`
   #[error("bad-cbtx-cldiff: {diff}")]
   BadClHeightDiff { diff: u64 },
@@ -159,8 +164,8 @@ pub enum CbTxInvalid {
 impl Checkable for CoinbaseCommitment {
   type Error = CbTxInvalid;
 
-  /// Checks the rules that need no chain context. The version that the active
-  /// deployments require is left to the caller.
+  /// Checks the rules that need no chain context. The others are in
+  /// [`CoinbaseCommitment::check_at`].
   fn check(&self) -> Option<Self::Error> {
     let version = self.version.to_base();
     if matches!(self.version, CbCommitmentVersion::Unknown(_)) {
@@ -218,6 +223,26 @@ impl Checkable for CoinbaseCommitment {
 hash_impl!(CoinbaseCommitment);
 
 impl CoinbaseCommitment {
+  /// Checks the height, and the version that the active deployments require.
+  pub fn check_at(&self, ctx: &TxContext) -> Option<CbTxInvalid> {
+    if self.height != ctx.height() {
+      return Some(CbTxInvalid::BadHeight { height: self.height });
+    }
+
+    let has_balance = ctx.is_active(BuriedDeployment::V20);
+    let versions = if has_balance && ctx.is_active(BuriedDeployment::V24) {
+      4..=4
+    } else if has_balance {
+      3..=3
+    } else if ctx.is_active_before(BuriedDeployment::Dip0008) {
+      2..=2
+    } else {
+      1..=2
+    };
+    let version = self.version.to_base();
+    (!versions.contains(&version)).then_some(CbTxInvalid::BadVersion { version })
+  }
+
   /// Height of the block that the carried ChainLock covers, `None` without a
   /// ChainLock or with an offset past the genesis block.
   ///
@@ -261,6 +286,7 @@ mod tests {
   use crate::prelude::*;
 
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx, check_sptx_raw, vec_from_hex, Corpus};
+  use dash_params::Network;
   use dash_pkc::bls::BlsSecretKey;
   use rstest::{fixture, rstest};
 
@@ -377,6 +403,39 @@ mod tests {
     };
     assert_eq!(cbtx.check(), expected);
     assert_eq!(cbtx.chainlock_height(), None);
+  }
+
+  /// Mainnet deployments raise the version at 1088641, 1987776 and 2588544.
+  #[rstest]
+  #[case::before_dip8(1_088_640, 1..=2)]
+  #[case::dip8(1_088_641, 2..=2)]
+  #[case::before_v20(1_987_775, 2..=2)]
+  #[case::v20(1_987_776, 3..=3)]
+  #[case::before_v24(2_588_543, 3..=3)]
+  #[case::v24(2_588_544, 4..=4)]
+  fn deployments_set_the_version(
+    activation: CoinbaseCommitment,
+    #[case] height: u32,
+    #[case] versions: core::ops::RangeInclusive<u16>,
+  ) {
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    for version in 1..=4 {
+      let cbtx = CoinbaseCommitment {
+        version: CbCommitmentVersion::from_base(version),
+        height: ctx.height(),
+        ..activation.clone()
+      };
+      let expected = (!versions.contains(&version)).then_some(CbTxInvalid::BadVersion { version });
+      assert_eq!(cbtx.check_at(&ctx), expected, "version {version}");
+    }
+  }
+
+  #[rstest]
+  fn height_is_that_of_the_block(activation: CoinbaseCommitment) {
+    let height = activation.height();
+    let at = |height: u32| activation.check_at(&TxContext::new(Network::Testnet3, BlockHeight::from_u32(height)));
+    assert_eq!(at(height.to_u32()), None);
+    assert_eq!(at(height.to_u32() + 1), Some(CbTxInvalid::BadHeight { height }));
   }
 
   /// Only version 4 and later read the asset unlock root.
