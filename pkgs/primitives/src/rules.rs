@@ -50,6 +50,13 @@ impl TxContext {
     self.height >= self.network.consensus().deployment_height(deployment)
   }
 
+  /// Whether an owner may leave voting to another key, which starts after the
+  /// block that enforces DIP0003.
+  pub(crate) fn has_separate_voting(&self) -> bool {
+    let (enforcement, _) = self.network.consensus().dip0003_enforcement;
+    self.height > enforcement
+  }
+
   /// Whether a deployment is active for the previous block.
   pub(crate) fn is_active_before(&self, deployment: BuriedDeployment) -> bool {
     self.height > self.network.consensus().deployment_height(deployment)

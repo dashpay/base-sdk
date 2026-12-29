@@ -442,6 +442,7 @@ impl Transaction {
   ///
   /// Rules that need earlier blocks, unspent outputs or registered masternodes
   /// are left to the caller.
+  /// [`ProUpRegTx::check_owner_at`](crate::ProUpRegTx::check_owner_at) is one.
   pub fn check_at(&self, ctx: &TxContext) -> Option<TxInvalid> {
     let tx_type = self.tx_type;
     let has_special = ctx.is_active(BuriedDeployment::Dip0003);
