@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Builds for x86_64 without `portable` require ADX, as the system requirements already state.**
+
 ## [0.1.1-beta] - 2026-11-07
 
 ### Changed
