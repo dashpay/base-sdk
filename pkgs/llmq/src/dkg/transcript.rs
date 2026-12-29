@@ -8,7 +8,7 @@
 
 use super::{DkgCommitment, DkgContribution, DkgError, DkgJustification, DkgMessage, DkgPhase};
 use crate::bitset::DynBitset;
-use crate::commitment::QrBase;
+use crate::commitment::{QrBase, QrCommitment};
 use crate::curve::{QrCurve, QrEncoding};
 use crate::member::QrMember;
 use crate::prelude::*;
@@ -18,6 +18,7 @@ use dash_num::Hash256;
 use dash_params::LlmqParams;
 use dash_pkc::bls::{BlsEnvelopes, BlsError, BlsKey};
 use dash_types::type_id::Unencodable;
+use dash_types::Hashable;
 use getset::{CopyGetters, Getters};
 use rand_core::TryCryptoRng;
 
@@ -280,6 +281,45 @@ impl<C: QrCurve> DkgTranscript<C> {
     )
   }
 
+  /// Combines the commitments of members that agree, once the session reaches
+  /// [`DkgPhase::Finalize`]. Each result passes [`QrCommitment::verify`].
+  ///
+  /// Every set of valid members gives one commitment at most. Its message with
+  /// the lowest hash decides the quorum key, and those with another are left
+  /// out.
+  ///
+  /// # Errors
+  ///
+  /// Returns `WrongPhase` in any other phase.
+  pub fn finalize(&self) -> Result<Vec<QrCommitment<C>>, DkgError> {
+    self.require(DkgPhase::Finalize)?;
+    let mut groups = BTreeMap::<&[u8], BTreeMap<Hash256, (usize, &DkgCommitment<C>)>>::new();
+    for (sender, record) in self.records.iter().enumerate() {
+      for message in &record.messages {
+        if let DkgMessage::Commitment(commitment) = message {
+          groups
+            .entry(commitment.valid_members().data())
+            .or_default()
+            .insert(commitment.hash(), (sender, commitment));
+        }
+      }
+    }
+    let large = groups
+      .values()
+      .filter(|group| group.len() >= usize::from(self.params.min_size));
+    let agreed = large.filter_map(|group| {
+      let digest = group.values().next()?.1.digest();
+      let same = group.values().filter(|(_, commitment)| commitment.digest() == digest);
+      Some(same.copied().collect::<BTreeMap<_, _>>())
+    });
+    Ok(
+      agreed
+        .filter_map(|group| self.combine(&group))
+        .filter(|commitment| commitment.verify(&self.params, &self.base, &self.members).is_ok())
+        .collect(),
+    )
+  }
+
   /// Whether the member at `index` is dropped from the quorum.
   pub fn is_bad(&self, index: usize) -> bool {
     self.records.get(index).is_none_or(|record| record.is_bad)
@@ -531,6 +571,40 @@ impl<C: QrCurve> DkgTranscript<C> {
     }
     self.records[sender].complaints.retain(|by| !answered.contains(by));
   }
+
+  /// Combines `group`, commitments with one digest by the index of their
+  /// senders.
+  fn combine(&self, group: &BTreeMap<usize, &DkgCommitment<C>>) -> Option<QrCommitment<C>> {
+    let first = group.values().next()?;
+    let mut sigs = Vec::new();
+    let mut shares = Vec::new();
+    for (sender, commitment) in group {
+      sigs.push(C::Key::decode_sig(&commitment.sig()).ok()?);
+      let id = share_id(&self.members[*sender]);
+      shares.push((id, C::Key::decode_sig(&commitment.quorum_sig()).ok()?));
+    }
+    let keys: Vec<&C::Key> = group.keys().map(|sender| &self.member_keys[*sender]).collect();
+    let members_sig = C::Key::aggregate_sigs(&sigs.iter().collect::<Vec<_>>(), &keys).ok()?;
+    let quorum_sig = C::Key::recover_sig(&shares).ok()?;
+    let (version, index) = if self.params.use_rotation {
+      let index = self.base.height().checked_rem(u32::from(self.params.dkg_interval))?;
+      (4, Some(i16::try_from(index).ok()?))
+    } else {
+      (3, None)
+    };
+    Some(QrCommitment::new(
+      version,
+      self.base.llmq_type(),
+      self.base.quorum_hash(),
+      index,
+      self.bits(|index| group.contains_key(&index)),
+      first.valid_members().clone(),
+      first.quorum_public_key(),
+      first.quorum_vvec_hash(),
+      C::Key::encode_sig(&quorum_sig),
+      C::Key::encode_sig(&members_sig),
+    ))
+  }
 }
 
 /// A signature to verify, and the slot of its message.
@@ -567,6 +641,12 @@ mod tests {
   use dash_pkc::bls::{Bls12, BlsPkBytes, BlsScIetf, BlsSigBytes};
   use dash_pkc::bls12::Bls12SecretKey;
   use dash_pkc::dh::Bls12EsMultiEnvelopeBytes;
+  #[cfg(feature = "bls24")]
+  use dash_pkc::{
+    bls::Bls24,
+    bls24::{Bls24PkBytes, Bls24SecretKey, Bls24SigBytes},
+    dh::Bls24EsMultiEnvelopeBytes,
+  };
   use dash_types::Numeric;
   use rstest::rstest;
 
@@ -1155,6 +1235,192 @@ mod tests {
     let receipts = session.observer.receive(&messages, &mut session.rng).unwrap();
     assert_eq!(receipts, errors.into_iter().map(Err).collect::<Vec<_>>());
     assert_eq!(session.observer, before);
+  }
+
+  /// The commitments of seven members make the quorum. Those of six do not, and
+  /// a member that commits to a false key adds nothing.
+  #[rstest]
+  #[case::enough(7, 1)]
+  #[case::too_few(6, 0)]
+  fn quorum_forms(#[case] signers: usize, #[case] formed: usize) {
+    let mut session = Session::new();
+    session.settle(&session.contributions()[1..]);
+    session.settle(&[]);
+    session.settle(&[]);
+    assert_eq!(
+      session.observer.finalize(),
+      Err(DkgError::WrongPhase {
+        phase: DkgPhase::Commit
+      })
+    );
+    let commits: Vec<_> = (1..=signers).map(|member| session.commit(member, |_| {})).collect();
+    session.observer.receive(&commits, &mut session.rng).unwrap();
+    let false_hash = session.commit(11, |commit| commit.vvec_hash = QrVvecHash::ZERO);
+    session.observer.receive(&[false_hash], &mut session.rng).unwrap();
+    session.observer.advance();
+
+    let commitments = session.observer.finalize().unwrap();
+    assert_eq!(commitments.len(), formed);
+    for commitment in commitments {
+      assert_eq!(
+        commitment.verify(&SESSION, &session.observer.base, &session.observer.members),
+        Ok(())
+      );
+      let bits = |range: core::ops::Range<usize>| session.observer.bits(|index| range.contains(&index));
+      assert_eq!(*commitment.valid_members(), bits(1..12));
+      assert_eq!(*commitment.signers(), bits(1..1 + signers));
+    }
+  }
+
+  /// Nobody can judge commitments to a member whose contribution never came.
+  /// Seven members agree and one does not, whose key counts if its message has
+  /// the lowest hash. No quorum forms then.
+  #[rstest]
+  fn lowest_hash_decides_the_key() {
+    let mut session = Session::new();
+    session.settle(&session.contributions()[1..]);
+    session.settle(&[]);
+    session.settle(&[]);
+    let vvecs: Vec<Vec<_>> = (session.polynomials.iter())
+      .map(|polynomial| polynomial.iter().map(SecretKey::public_key).collect())
+      .collect();
+    let vvec = QrVvec::<Bls12>::sum(&vvecs.iter().map(Vec::as_slice).collect::<Vec<_>>()).unwrap();
+    let signer = |sender| {
+      let shares: Vec<_> = (0..12).map(|dealer| session.share(dealer, sender)).collect();
+      SecretKey::aggregate(&shares.iter().collect::<Vec<_>>()).unwrap()
+    };
+    let commit = |sender, signer: &SecretKey, vvec_hash| {
+      let message = session.commit(sender, |commit| {
+        commit.valid = [true; 12].into_iter().collect();
+        commit.key = (&vvec.keys()[0]).into();
+        commit.vvec_hash = vvec_hash;
+        commit.signer = signer.clone();
+      });
+      let hash = match &message {
+        DkgMessage::Commitment(commitment) => commitment.hash(),
+        _ => Hash256::ZERO,
+      };
+      (hash, message)
+    };
+    let agreed: BTreeMap<_, _> = (1..=7)
+      .map(|sender| commit(sender, &signer(sender), vvec.vvec_hash()))
+      .collect();
+    let lowest = *agreed.keys().next().unwrap();
+    let other_signer = signer(8);
+    for formed in [0, 1] {
+      let mut others = (0..=u8::MAX).map(|byte| commit(8, &other_signer, QrVvecHash::from_lendian([byte; 32])));
+      let (_, other) = others.find(|(hash, _)| usize::from(*hash > lowest) == formed).unwrap();
+      let mut observer = session.observer.clone();
+      let messages: Vec<_> = agreed.values().cloned().chain([other]).collect();
+      let receipts = observer.receive(&messages, &mut RngSeeded(3)).unwrap();
+      assert_eq!(receipts, [Ok(DkgReceipt::Accepted); 8]);
+      observer.advance();
+      let commitments = observer.finalize().unwrap();
+      assert_eq!(commitments.len(), formed);
+      assert!(commitments
+        .iter()
+        .all(|commitment| commitment.signers().count_ones() == 7));
+    }
+  }
+
+  /// The commitment of a quorum that rotates carries its index, also with
+  /// places left empty.
+  #[rstest]
+  #[case::plain(false, 240, 3, None)]
+  #[case::rotated(true, 241, 4, Some(1))]
+  fn short_quorums_form(
+    #[case] use_rotation: bool,
+    #[case] height: u32,
+    #[case] version: u16,
+    #[case] index: Option<i16>,
+  ) {
+    let params = LlmqParams {
+      use_rotation,
+      ..SESSION
+    };
+    let base = QrBase::new(TYPE, height, QrHash::from_lendian([7; 32]), QrEncoding::Current);
+    let mut session = Session::open(params, base, 9);
+    session.settle(&session.contributions());
+    session.settle(&[]);
+    session.settle(&[]);
+    let commits: Vec<_> = (0..7).map(|member| session.commit(member, |_| {})).collect();
+    session.settle(&commits);
+    let commitments = session.observer.finalize().unwrap();
+    assert_eq!(commitments.len(), 1);
+    assert_eq!(
+      (commitments[0].version(), commitments[0].quorum_index()),
+      (version, index)
+    );
+    assert_eq!(commitments[0].valid_members().count_ones(), 9);
+  }
+
+  /// A session of three members on BLS24-509 gives a commitment that verifies.
+  #[cfg(feature = "bls24")]
+  #[rstest]
+  fn bls24_quorum_forms() {
+    let params = crate::tests::PLAIN;
+    let secret = |member: u8, place: u8| Bls24SecretKey::from_ikm(&[[member; 24], [place; 24]].concat()).unwrap();
+    let ids = [1, 2, 3].map(|member| Hash256::from_lendian([member; 32]));
+    let members = [1, 2, 3].map(|member| {
+      let key = secret(member, 0).public_key();
+      QrMember::<Bls24>::new(
+        ids[usize::from(member) - 1],
+        None,
+        (&key).into(),
+        QrEncoding::Current,
+        true,
+      )
+    });
+    let mut observer = DkgTranscript::new(params, base(QrEncoding::Current), members.to_vec()).unwrap();
+    let hash = observer.base.quorum_hash();
+    let polynomials = [1, 2, 3].map(|dealer| [secret(dealer, 1), secret(dealer, 2)]);
+    let mut rng = RngSeeded(3);
+    let mut send = |observer: &mut DkgTranscript<Bls24>, build: &dyn Fn(usize, Bls24SigBytes) -> DkgMessage<Bls24>| {
+      let messages = [0, 1, 2].map(|sender| {
+        let digest = build(sender, Bls24SigBytes::default()).digest();
+        let sig = secret(sender as u8 + 1, 0).sign_digest(digest.as_bytes());
+        build(sender, (&sig).into())
+      });
+      let receipts = observer.receive(&messages, &mut rng).unwrap();
+      assert_eq!(receipts, [Ok(DkgReceipt::Accepted); 3]);
+      observer.advance();
+    };
+
+    observer.advance();
+    send(&mut observer, &|sender, sig| {
+      let vvec: Vec<Bls24PkBytes> = polynomials[sender].iter().map(|sk| (&sk.public_key()).into()).collect();
+      let shares = Bls24EsMultiEnvelopeBytes::new(vvec[0], vec![vec![0; 80]; 3]).unwrap();
+      DkgContribution::new(TYPE, hash, ids[sender], vvec, shares, sig).into()
+    });
+    observer.advance();
+    observer.advance();
+
+    let valid = observer.valid_members();
+    let vvec = observer.quorum_vvec(&valid).unwrap().clone();
+    let key = Bls24PkBytes::from(&vvec.keys()[0]);
+    send(&mut observer, &|sender, sig| {
+      let id = share_id(&members[sender]);
+      let shares = [0, 1, 2].map(|dealer| Bls24SecretKey::derive_share(&polynomials[dealer].each_ref(), &id).unwrap());
+      let key_share = Bls24SecretKey::aggregate(&shares.each_ref()).unwrap();
+      let build = |share, sig| {
+        DkgCommitment::new(
+          TYPE,
+          hash,
+          ids[sender],
+          valid.clone(),
+          key,
+          vvec.vvec_hash(),
+          share,
+          sig,
+        )
+      };
+      let digest = build(Bls24SigBytes::default(), sig).digest();
+      build((&key_share.sign_digest(digest.as_bytes())).into(), sig).into()
+    });
+
+    let commitments = observer.finalize().unwrap();
+    assert_eq!(commitments.len(), 1);
+    assert_eq!(commitments[0].verify(&params, &observer.base, &members), Ok(()));
   }
 
   /// Dealers with a key in common are dropped before members commit.
