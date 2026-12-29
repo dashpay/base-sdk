@@ -40,7 +40,10 @@ pub(super) struct Kernel {
 }
 
 cfg_if::cfg_if! {
-  if #[cfg(all(target_arch = "x86_64", target_pointer_width = "64", not(any(miri, feature = "portable"))))] {
+  if #[cfg(all(target_arch = "aarch64", target_pointer_width = "64", not(any(miri, feature = "portable"))))] {
+    /// The kernel of the target.
+    const KERNEL: Option<Kernel> = Some(super::aarch64::KERNEL);
+  } else if #[cfg(all(target_arch = "x86_64", target_pointer_width = "64", not(any(miri, feature = "portable"))))] {
     /// The kernel of the target.
     const KERNEL: Option<Kernel> = Some(super::x86_64v3::KERNEL);
   } else {
