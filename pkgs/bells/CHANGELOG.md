@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The `portable` feature, which builds the curves for hosts below the system requirements.
+
+### Changed
+
+- **Builds of `p509` without `portable` require x86-64-v3, ADX and AES on x86_64, and NEON and AES on AArch64.**
+- The base field of BLS24-509 runs in assembly on x86_64 and AArch64, which speeds up every operation of the curve.
+- Inverses and square tests of the base field take division steps in constant time, which speeds up hashing and signing.
+
 ## [0.2.0-beta] - 2026-12-28
 
 ### Added
