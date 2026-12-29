@@ -6,9 +6,10 @@ import '../../contrib/afl.just'
 # Install cargo-afl and build AFL++
 setup: setup_afl
 
-# Check the fuzz harness of bells
+# Replay the corpora natively and as a baseline `portable` build
 test:
     cargo test --locked -p bells-fuzz
+    RUSTFLAGS="" cargo test --locked -p bells-fuzz --features bells/portable
 
 # Fuzz `${target}`, passing extra arguments to `afl-fuzz`
 run target *args: (run_afl "bells" "bells-fuzz" target rustflags "" ramdisk args)
