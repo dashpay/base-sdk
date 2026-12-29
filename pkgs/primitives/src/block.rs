@@ -214,33 +214,42 @@ impl Checkable for Block {
 /// Computes the merkle root from a list of transaction hashes.
 ///
 /// Returns `(root, mutated)` where `mutated` is `true` when a
-/// duplicated last-element pair was detected (CVE-2012-2459).
+/// pair of equal nodes was hashed (CVE-2012-2459).
 fn compute_merkle_root(leaves: &[TxHash]) -> (MerkleRoot, bool) {
-  if leaves.is_empty() {
-    return (MerkleRoot::default(), false);
-  }
+  let leaves: Vec<_> = leaves.iter().copied().map(Hash256::from).collect();
+  let (root, mutated) = merkle_root(&leaves);
+  (root.into(), mutated)
+}
 
-  let mut hashes: Vec<Hash256> = leaves.iter().map(|h| Hash256::from_lendian(*h.as_bytes())).collect();
+/// Computes the merkle root over `leaves`, null for none.
+///
+/// The flag tells that a pair of equal nodes was hashed, in any layer.
+/// Repeating the last leaves of a list makes such pairs and keeps its root
+/// (CVE-2012-2459).
+fn merkle_root(leaves: &[Hash256]) -> (Hash256, bool) {
+  let mut layer = leaves.to_vec();
   let mut mutated = false;
-
-  while hashes.len() > 1 {
-    let len = hashes.len();
-    let half = len.div_ceil(2);
-    for i in 0..half {
-      let left = i * 2;
-      let right = if left + 1 < len { left + 1 } else { left };
-      if left != right && hashes[left] == hashes[right] {
-        mutated = true;
-      }
-      let mut combined = [0u8; 64];
-      combined[..32].copy_from_slice(hashes[left].as_bytes());
-      combined[32..].copy_from_slice(hashes[right].as_bytes());
-      hashes[i] = Hash256::from_lendian(sha256d::Hash::hash(&combined).to_byte_array());
-    }
-    hashes.truncate(half);
+  while layer.len() > 1 {
+    mutated |= layer.as_chunks::<2>().0.iter().any(|[left, right]| left == right);
+    layer = next_layer(&layer);
   }
+  (layer.first().copied().unwrap_or_default(), mutated)
+}
 
-  (MerkleRoot::from_lendian(*hashes[0].as_bytes()), mutated)
+/// Pairs the nodes of a layer. The last node of an odd layer pairs with
+/// itself.
+fn next_layer(layer: &[Hash256]) -> Vec<Hash256> {
+  layer
+    .chunks(2)
+    .map(|pair| parent(&pair[0], pair.last().unwrap_or(&pair[0])))
+    .collect()
+}
+
+fn parent(left: &Hash256, right: &Hash256) -> Hash256 {
+  let mut pair = [0; 64];
+  pair[..32].copy_from_slice(left.as_bytes());
+  pair[32..].copy_from_slice(right.as_bytes());
+  Hash256::from_lendian(sha256d::Hash::hash(&pair).to_byte_array())
 }
 
 impl Block {
@@ -557,5 +566,24 @@ mod tests {
     };
     assert_eq!(block(&lock).coinbase_commitment_tx(), None);
     assert_eq!(block(&first).coinbase_commitment_tx(), Some(&first));
+  }
+  /// Repeating the last nodes gives the root of the shorter list and raises the
+  /// flag, in whichever layer the nodes are.
+  #[rstest]
+  #[case::leaf(3, 1)]
+  #[case::pair_of_leaves(6, 2)]
+  fn repeated_nodes_raise_the_flag(#[case] count: u8, #[case] repeated: usize) {
+    let mut leaves: Vec<_> = (0..count).map(|i| Hash256::from_lendian([i; 32])).collect();
+    let (root, mutated) = merkle_root(&leaves);
+    assert!(!mutated);
+    leaves.extend_from_within(leaves.len() - repeated..);
+    assert_eq!(merkle_root(&leaves), (root, true));
+  }
+
+  #[rstest]
+  fn few_leaves_need_no_hashing() {
+    assert_eq!(merkle_root(&[]), (Hash256::ZERO, false));
+    let leaf = Hash256::from_lendian([1; 32]);
+    assert_eq!(merkle_root(&[leaf]), (leaf, false));
   }
 }
