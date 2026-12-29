@@ -321,6 +321,10 @@ pub enum ProposalInvalid {
   /// URL contains whitespace.
   #[error("url has whitespace")]
   UrlWhitespace,
+  /// URL has one kind of square bracket without the other in its network
+  /// location.
+  #[error("url invalid")]
+  BadUrl,
   /// Payment address is not a P2PKH or P2SH address of the network.
   #[error("payment address is invalid")]
   BadAddress,
@@ -354,15 +358,29 @@ impl Checkable for Proposal {
       return Some(ProposalInvalid::BadPaymentAmount);
     }
 
+    if self.url.bytes().any(|b| b.is_ascii_whitespace() || b == b'\x0B') {
+      return Some(ProposalInvalid::UrlWhitespace);
+    }
     if self.url.len() < MIN_URL_LEN {
       return Some(ProposalInvalid::UrlTooShort { len: self.url.len() });
     }
-    if self.url.bytes().any(|b| b.is_ascii_whitespace()) {
-      return Some(ProposalInvalid::UrlWhitespace);
+    if !has_paired_brackets(&self.url) {
+      return Some(ProposalInvalid::BadUrl);
     }
 
     None
   }
+}
+
+/// Whether the network location of `url`, from `//` to the path, query or
+/// fragment, holds both square brackets or neither.
+fn has_paired_brackets(url: &str) -> bool {
+  let rest = url.split_once(':').map_or(url, |(_, rest)| rest);
+  let Some(location) = rest.strip_prefix("//") else {
+    return true;
+  };
+  let location = location.split(['/', '?', '#']).next().unwrap_or_default();
+  location.contains('[') == location.contains(']')
 }
 
 #[cfg(all(test, feature = "serde"))]
@@ -444,6 +462,22 @@ mod tests {
   ) {
     let proposal: Proposal = from_json(&proposal_json("payment_address", &to_json(&address)));
     assert_eq!(proposal.check_address(network.addr()), expected);
+  }
+
+  #[rstest]
+  #[case::plain("https://dash.org/p?a[=1", None)]
+  #[case::paired("http://[::1]:80/path", None)]
+  #[case::paired_in_reverse("http://][", None)]
+  #[case::no_location("mailto:[a", None)]
+  #[case::open_only("http://[::1/path", Some(ProposalInvalid::BadUrl))]
+  #[case::colon_ends_the_scheme("//::1]", None)]
+  #[case::close_after_scheme("http://::1]?q", Some(ProposalInvalid::BadUrl))]
+  #[case::short("a.b", Some(ProposalInvalid::UrlTooShort { len: 3 }))]
+  #[case::short_with_space("a b", Some(ProposalInvalid::UrlWhitespace))]
+  #[case::vertical_tab("https://dash.org/\u{b}", Some(ProposalInvalid::UrlWhitespace))]
+  fn url_is_well_formed(#[case] url: &str, #[case] expected: Option<ProposalInvalid>) {
+    let proposal: Proposal = from_json(&proposal_json("url", &to_json(&url)));
+    assert_eq!(proposal.check(), expected);
   }
 
   #[rstest]
