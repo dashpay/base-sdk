@@ -681,12 +681,12 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
   const WIDE_TERMS: usize = monty::wide_terms::<Prime<P>, L>();
 
   #[inline(always)]
-  fn wide_product<const N: usize>(a: [&Self; N], b: [&Self; N]) -> Self::Wide {
-    monty::wide_product(a.map(|element| &element.0), b.map(|element| &element.0))
+  fn wide_product<const N: usize>(out: &mut Self::Wide, a: [&Self; N], b: [&Self; N]) {
+    monty::wide_product(out, a.map(|element| &element.0), b.map(|element| &element.0));
   }
 
   #[inline(always)]
-  fn reduce(wide: Self::Wide) -> Self {
+  fn reduce(wide: &Self::Wide) -> Self {
     Self(monty::reduce(wide))
   }
 

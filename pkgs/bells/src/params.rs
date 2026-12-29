@@ -19,7 +19,7 @@ use subtle::{Choice, CtOption};
 use zeroize::Zeroize;
 
 use core::fmt::Debug;
-use core::ops::{Add, Sub};
+use core::ops::{AddAssign, SubAssign};
 
 /// The sextic twist that carries G2, over `Fp4 = Fp2[v] / (v^2 - (1 + u))`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -98,19 +98,20 @@ pub trait BaseField: SignedField {
   /// of the `minus` pairs.
   fn sum_of_products<const N: usize, const M: usize>(plus: &[(Self, Self); N], minus: &[(Self, Self); M]) -> Self;
 
-  /// A signed sum of products ahead of its reduction, zero by default.
-  type Wide: Copy + Default + Add<Output = Self::Wide> + Sub<Output = Self::Wide>;
+  /// A signed sum of products ahead of its reduction, zero by default. A sum
+  /// or a difference takes the place of its first term.
+  type Wide: Default + for<'a> AddAssign<&'a Self::Wide> + for<'a> SubAssign<&'a Self::Wide>;
 
   /// The squares of the modulus that bound a [`Self::Wide`] at its
   /// reduction, above or below zero.
   const WIDE_TERMS: usize;
 
-  /// Returns the product of the sum of `a` with the sum of `b`, four elements
-  /// at most each.
-  fn wide_product<const N: usize>(a: [&Self; N], b: [&Self; N]) -> Self::Wide;
+  /// Leaves in `out` the product of the sum of `a` with the sum of `b`, four
+  /// elements at most each.
+  fn wide_product<const N: usize>(out: &mut Self::Wide, a: [&Self; N], b: [&Self; N]);
 
   /// Returns the element of `wide`.
-  fn reduce(wide: Self::Wide) -> Self;
+  fn reduce(wide: &Self::Wide) -> Self;
 
   /// Returns a square root in constant time, none for a non-square.
   fn sqrt(&self) -> CtOption<Self> {

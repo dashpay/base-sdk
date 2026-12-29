@@ -69,21 +69,39 @@ pub type Fp2<P> = Quadratic<Fp2Config<P>>;
 type Wide<P> = <<P as Bls24Params>::Fp as BaseField>::Wide;
 
 impl<P: Bls24Params> Fp2<P> {
-  /// Returns the sum of the products of the `pairs` ahead of its reduction,
-  /// each by the method of Karatsuba. A factor is the sum of its `N` elements,
-  /// for `M = 2 * N`.
+  /// Leaves in `real` and `imaginary` the sum of the products of the `pairs`
+  /// ahead of its reduction, each by the method of Karatsuba. A factor is the
+  /// sum of its `N` elements, for `M = 2 * N`.
   #[inline(always)]
   fn wide_sum_of_products<const K: usize, const N: usize, const M: usize>(
+    real: &mut Wide<P>,
+    imaginary: &mut Wide<P>,
     pairs: [([&Self; N], [&Self; N]); K],
-  ) -> [Wide<P>; 2] {
+  ) {
     const { assert!(M == 2 * N, "the cross product sums both coefficients") };
-    let [mut low, mut high, mut cross] = [Wide::<P>::default(); 3];
-    for (a, b) in pairs {
-      low = low + P::Fp::wide_product(a.map(|element| &element.c0), b.map(|element| &element.c0));
-      high = high + P::Fp::wide_product(a.map(|element| &element.c1), b.map(|element| &element.c1));
-      cross = cross + P::Fp::wide_product::<M>(Self::coefficients(a), Self::coefficients(b));
+    // The products of the first coefficients, of the second, and of the sums
+    // of both.
+    let products = |low: &mut Wide<P>, high: &mut Wide<P>, cross: &mut Wide<P>, (a, b): &([&Self; N], [&Self; N])| {
+      P::Fp::wide_product(low, a.map(|element| &element.c0), b.map(|element| &element.c0));
+      P::Fp::wide_product(high, a.map(|element| &element.c1), b.map(|element| &element.c1));
+      P::Fp::wide_product::<M>(cross, Self::coefficients(*a), Self::coefficients(*b));
+    };
+    let Some((first, rest)) = pairs.split_first() else {
+      return;
+    };
+    let mut high = Wide::<P>::default();
+    products(real, &mut high, imaginary, first);
+    for pair in rest {
+      let mut terms = [(); 3].map(|()| Wide::<P>::default());
+      let [low, second, cross] = &mut terms;
+      products(low, second, cross, pair);
+      *real += low;
+      high += second;
+      *imaginary += cross;
     }
-    [low - high, cross - (low + high)]
+    *imaginary -= real;
+    *imaginary -= &high;
+    *real -= &high;
   }
 
   /// Returns the `M = 2 * N` coefficients of the `elements`, those of `c0`
@@ -124,17 +142,26 @@ impl<P: Bls24Params> Fp4Config<P> {
         "the sum keeps to the bound of its reduction"
       )
     };
-    let low = Fp2::wide_sum_of_products::<K, 1, 2>(pairs.map(|(a, b)| ([&a.c0], [&b.c0])));
-    let high = Fp2::wide_sum_of_products::<K, 1, 2>(pairs.map(|(a, b)| ([&a.c1], [&b.c1])));
-    let cross = Fp2::wide_sum_of_products::<K, 2, 4>(pairs.map(|(a, b)| ([&a.c0, &a.c1], [&b.c0, &b.c1])));
-    let sum = [low[0] + high[0], low[1] + high[1]];
-    // `(1 + u) * high` is `high` and `high[0] * u - high[1]`.
-    Self::reduce([sum[0] - high[1], sum[1] + high[0], cross[0] - sum[0], cross[1] - sum[1]])
+    let [mut low, mut high, mut cross] = [(); 3].map(|()| [Wide::<P>::default(), Wide::<P>::default()]);
+    let ([low0, low1], [high0, high1], [cross0, cross1]) = (&mut low, &mut high, &mut cross);
+    Fp2::wide_sum_of_products::<K, 1, 2>(low0, low1, pairs.map(|(a, b)| ([&a.c0], [&b.c0])));
+    Fp2::wide_sum_of_products::<K, 1, 2>(high0, high1, pairs.map(|(a, b)| ([&a.c1], [&b.c1])));
+    Fp2::wide_sum_of_products::<K, 2, 4>(cross0, cross1, pairs.map(|(a, b)| ([&a.c0, &a.c1], [&b.c0, &b.c1])));
+    // `low` takes `high`, and `cross` gives up that sum.
+    *low0 += high0;
+    *low1 += high1;
+    *cross0 -= low0;
+    *cross1 -= low1;
+    // `(1 + u) * high` is `high` and `high[0] * u - high[1]`. The sum held
+    // `high` and now holds that product.
+    *low0 -= high1;
+    *low1 += high0;
+    Self::reduce([low0, low1, cross0, cross1])
   }
 
   /// Returns the element of the coefficients `wide`.
   #[inline(always)]
-  fn reduce(wide: [Wide<P>; 4]) -> Fp4<P> {
+  fn reduce(wide: [&Wide<P>; 4]) -> Fp4<P> {
     Fp4::from_coefficients(wide.map(P::Fp::reduce))
   }
 }
@@ -159,15 +186,19 @@ impl<P: Bls24Params> QuadraticConfig for Fp4Config<P> {
     // `(c0 + c1) * (c0 + (1 + u) * c1)` holds `(2 + u) * c0 * c1` beside the
     // even part of the square.
     let shifted = Self::mul_by_non_residue(a.c1);
-    let product = Fp2::wide_sum_of_products::<1, 1, 2>([([&a.c0], [&a.c1])]);
-    let cross = Fp2::wide_sum_of_products::<1, 2, 4>([([&a.c0, &a.c1], [&a.c0, &shifted])]);
-    let double = [product[0] + product[0], product[1] + product[1]];
-    Self::reduce([
-      cross[0] - double[0] + product[1],
-      cross[1] - double[1] - product[0],
-      double[0],
-      double[1],
-    ])
+    let [mut product, mut cross] = [(); 2].map(|()| [Wide::<P>::default(), Wide::<P>::default()]);
+    let ([product0, product1], [cross0, cross1]) = (&mut product, &mut cross);
+    Fp2::wide_sum_of_products::<1, 1, 2>(product0, product1, [([&a.c0], [&a.c1])]);
+    Fp2::wide_sum_of_products::<1, 2, 4>(cross0, cross1, [([&a.c0, &a.c1], [&a.c0, &shifted])]);
+    // The even part is `cross - (2 + u) * product`.
+    *cross0 -= product0;
+    *cross0 -= product0;
+    *cross0 += product1;
+    *cross1 -= product1;
+    *cross1 -= product1;
+    *cross1 -= product0;
+    let [even0, even1, half0, half1] = [cross0, cross1, product0, product1].map(|wide| P::Fp::reduce(wide));
+    Fp4::from_coefficients([even0, even1, half0.double(), half1.double()])
   }
 }
 
@@ -643,17 +674,15 @@ mod tests {
     }
 
     let square = most * most;
-    let (mut above, mut below) = (
-      <P::Fp as BaseField>::Wide::default(),
-      <P::Fp as BaseField>::Wide::default(),
-    );
+    let [mut above, mut below, mut term] = [(); 3].map(|()| <P::Fp as BaseField>::Wide::default());
+    P::Fp::wide_product(&mut term, [&most], [&most]);
     let mut sum = P::Fp::ZERO;
     for _ in 0..P::Fp::WIDE_TERMS {
-      above = above + P::Fp::wide_product([&most], [&most]);
-      below = below - P::Fp::wide_product([&most], [&most]);
+      above += &term;
+      below -= &term;
       sum = sum + square;
-      assert_eq!(P::Fp::reduce(above), sum);
-      assert_eq!(P::Fp::reduce(below), -sum);
+      assert_eq!(P::Fp::reduce(&above), sum);
+      assert_eq!(P::Fp::reduce(&below), -sum);
     }
   }
 

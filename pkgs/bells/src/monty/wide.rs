@@ -6,33 +6,45 @@
 
 //! Sums of products ahead of their reduction.
 
-use crypto_bigint::modular::ConstMontyParams;
-use crypto_bigint::{Limb, Uint};
+use super::portable;
 
-use core::ops::{Add, Sub};
+use crypto_bigint::modular::ConstMontyParams;
+use crypto_bigint::{Uint, Word};
+
+use core::ops::{AddAssign, SubAssign};
 
 /// A signed sum of products ahead of its reduction, in two's complement over
-/// the low and the high words.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct Wide<const L: usize>(pub(super) Uint<L>, pub(super) Uint<L>);
+/// the low and the high words. Sums and differences take the place of their
+/// first term, as a copy of one would hold up the loads that follow it.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Wide<const L: usize>(pub(super) [[Word; L]; 2]);
 
-impl<const L: usize> Add for Wide<L> {
-  type Output = Self;
-
+impl<const L: usize> Wide<L> {
+  /// Returns the low and the high words.
   #[inline(always)]
-  fn add(self, rhs: Self) -> Self {
-    let (low, carry) = self.0.carrying_add(&rhs.0, Limb::ZERO);
-    Self(low, self.1.carrying_add(&rhs.1, carry).0)
+  pub(super) fn halves(&self) -> (Uint<L>, Uint<L>) {
+    (Uint::from_words(self.0[0]), Uint::from_words(self.0[1]))
   }
 }
 
-impl<const L: usize> Sub for Wide<L> {
-  type Output = Self;
-
+impl<const L: usize> Default for Wide<L> {
   #[inline(always)]
-  fn sub(self, rhs: Self) -> Self {
-    let (low, borrow) = self.0.borrowing_sub(&rhs.0, Limb::ZERO);
-    Self(low, self.1.borrowing_sub(&rhs.1, borrow).0)
+  fn default() -> Self {
+    Self([[0; L]; 2])
+  }
+}
+
+impl<const L: usize> AddAssign<&Self> for Wide<L> {
+  #[inline(always)]
+  fn add_assign(&mut self, rhs: &Self) {
+    portable::wide_add(self, rhs);
+  }
+}
+
+impl<const L: usize> SubAssign<&Self> for Wide<L> {
+  #[inline(always)]
+  fn sub_assign(&mut self, rhs: &Self) {
+    portable::wide_sub(self, rhs);
   }
 }
 
