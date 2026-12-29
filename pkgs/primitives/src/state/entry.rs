@@ -6,12 +6,15 @@
 
 //! Entries of the simplified masternode list.
 
-use crate::{hash_impl, BlockHash, MnType, PlatformNodeId, ServiceV1, TxHash};
+use crate::prelude::*;
+use crate::{BlockHash, MnType, PlatformNodeId, ServiceV1, TxHash};
 
+use bitcoin_hashes::sha256d;
+use dash_num::Hash256;
 use dash_pkc::bls::BlsPkBytes;
 use dash_script::PubKeyHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
-use dash_types::{impl_new, impl_type, type_id::TypeId, Numeric};
+use dash_types::{impl_new, impl_type, type_id::TypeId, Hashable, Numeric};
 use getset::{CopyGetters, Getters};
 
 use core::fmt;
@@ -100,6 +103,24 @@ impl BaseCodec for SimplifiedMnListEntry {
 
   fn encode(&self, buf: &mut impl EncodeBuf) {
     self.version.encode(buf);
+    self.encode_unversioned(buf);
+  }
+}
+
+/// The hash covers every field but the entry version.
+impl Hashable for SimplifiedMnListEntry {
+  type Hash = Hash256;
+
+  fn hash(&self) -> Self::Hash {
+    let mut buf = Vec::new();
+    self.encode_unversioned(&mut buf);
+    Hash256::from_lendian(sha256d::Hash::hash(&buf).to_byte_array())
+  }
+}
+
+impl SimplifiedMnListEntry {
+  /// Writes the fields after the entry version.
+  fn encode_unversioned(&self, buf: &mut impl EncodeBuf) {
     self.pro_reg_tx_hash.encode(buf);
     self.confirmed_hash.encode(buf);
     self.service.encode(buf);
@@ -117,10 +138,47 @@ impl BaseCodec for SimplifiedMnListEntry {
   }
 }
 
-hash_impl!(SimplifiedMnListEntry);
-
 impl fmt::Display for SimplifiedMnListEntry {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{}", self.pro_reg_tx_hash)
+  }
+}
+
+#[cfg(all(test, feature = "serde"))]
+#[expect(clippy::unwrap_used, reason = "test code")]
+pub(super) mod tests {
+  use super::*;
+
+  use dash_dev::Corpus;
+  use dash_pkc::bls::{BlsScChia, BlsSecretKey};
+  use rstest::rstest;
+
+  /// The entry at place `i` of the vector.
+  pub(in crate::state) fn legacy_entry(i: u8) -> SimplifiedMnListEntry {
+    let service: ServiceV1 = format!("0.0.0.{i}:{i}").parse().unwrap();
+    let mut id = [0; 32];
+    id[0] = i;
+    let mut key_id = [0; 20];
+    key_id[0] = i;
+    let key = BlsSecretKey::<BlsScChia>::from_bytes(&id).unwrap();
+    SimplifiedMnListEntry::new(
+      1,
+      TxHash::from(id),
+      BlockHash::from(id),
+      service,
+      BlsPkBytes::from_bytes(key.public_key().to_bytes()),
+      PubKeyHash::from(key_id),
+      true,
+      MnType::Regular,
+      None,
+      None,
+    )
+  }
+
+  #[rstest]
+  fn entry_hashes_match_vectors() {
+    let hashes: Vec<_> = (1..=15).map(|i| legacy_entry(i).hash()).collect();
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "mnlist");
+    assert_eq!(hashes, corpus.value::<Vec<Hash256>>("legacyHashes"));
   }
 }
