@@ -133,6 +133,24 @@ pub enum ProTxInvalid {
   /// `bad-protx-payout-reward-sum`
   #[error("bad-protx-payout-reward-sum: {total}")]
   BadPayoutRewardSum { total: u32 },
+  /// `bad-protx-collateral-index`
+  #[error("bad-protx-collateral-index: {index}")]
+  BadCollateralIndex { index: u32 },
+  /// `bad-protx-collateral`
+  #[error("bad-protx-collateral: {amount}")]
+  BadCollateralAmount { amount: i64 },
+  /// `bad-protx-collateral-dest`
+  #[error("bad-protx-collateral-dest")]
+  BadCollateralScript,
+  /// `bad-protx-collateral-reuse`
+  #[error("bad-protx-collateral-reuse")]
+  CollateralKeyReuse,
+  /// `bad-protx-sig`
+  #[error("bad-protx-sig")]
+  UnneededCollateralSig,
+  /// `bad-protx-shares-collateral-script`
+  #[error("bad-protx-shares-collateral-script")]
+  BadSharedCollateralScript,
   /// `bad-protx-shares-external`
   #[error("bad-protx-shares-external")]
   ExternalSharedCollateral,
@@ -346,7 +364,12 @@ impl SpecialPayload {
   pub(crate) fn check_carrier(&self, tx: &Transaction) -> Option<PayloadInvalid> {
     let inputs_hash = match self {
       Self::AssetLock(p) => return p.check_credits(tx).map(PayloadInvalid::AssetLock),
-      Self::ProviderRegister(p) => p.inputs_hash(),
+      Self::ProviderRegister(p) => {
+        if let Some(e) = p.check_collateral(tx) {
+          return Some(PayloadInvalid::ProTx(e));
+        }
+        p.inputs_hash()
+      }
       Self::ProviderUpdateService(p) => p.inputs_hash(),
       Self::ProviderUpdateRegistrar(p) => p.inputs_hash(),
       Self::ProviderUpdateRevoke(p) => p.inputs_hash(),
@@ -359,7 +382,13 @@ impl SpecialPayload {
       | Self::ProviderDissolve(_)
       | Self::Unknown { .. } => return None,
     };
-    (inputs_hash != tx.inputs_hash()).then_some(PayloadInvalid::ProTx(ProTxInvalid::BadInputsHash))
+    if inputs_hash != tx.inputs_hash() {
+      return Some(PayloadInvalid::ProTx(ProTxInvalid::BadInputsHash));
+    }
+    match self {
+      Self::ProviderRegister(p) => p.check_collateral_sig().map(PayloadInvalid::ProTx),
+      _ => None,
+    }
   }
 
   /// Decodes a payload from its transaction type and raw bytes.
