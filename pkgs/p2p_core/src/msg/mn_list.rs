@@ -7,13 +7,18 @@
 //! Simplified masternode list.
 
 use crate::codec::codec_p2p;
+use crate::msg::bloom::MAX_BLOCK_TRANSACTIONS;
 use crate::prelude::*;
 
+use dash_llmq::merkle::{MerkleProofError, PartialMerkleTree};
 use dash_llmq::{QrCommitment, QrHash};
 use dash_params::LlmqType;
 use dash_pkc::bls::BlsSigBytes;
-use dash_primitives::{BlockHash, SimplifiedMnListEntry, Transaction, TxHash};
-use dash_types::type_id::TypeId;
+use dash_primitives::{
+  BlockHash, CoinbaseCommitment, MerkleRoot, SimplifiedMnListEntry, SpecialPayload, Transaction, TxHash,
+};
+use dash_types::type_id::{TypeId, Unencodable};
+use dash_types::Hashable;
 use getset::{CopyGetters, Getters};
 
 use core::fmt;
@@ -105,6 +110,53 @@ pub struct MnListDiffPayload {
 }
 }
 
+/// Failure to prove a [`MnListDiffPayload`].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
+pub enum MnListDiffInvalid {
+  /// The proof of the coinbase transaction is malformed.
+  #[error(transparent)]
+  BadTree(#[from] MerkleProofError),
+  /// The proof places no coinbase transaction in the block.
+  #[error("coinbase transaction is not proven by the block header")]
+  UnprovenCoinbase,
+  /// The payload of the coinbase transaction does not read.
+  #[error("coinbase transaction has a malformed payload")]
+  BadPayload,
+  /// The coinbase transaction commits to no list.
+  #[error("coinbase transaction commits to no masternode list")]
+  NoCommitment,
+}
+
+impl MnListDiffPayload {
+  /// The partial merkle tree that proves [`Self::cb_tx`].
+  pub fn coinbase_proof(&self) -> PartialMerkleTree {
+    let hashes = self.merkle_hashes.iter().map(|&hash| hash.into()).collect();
+    PartialMerkleTree::from_flags(self.total_transactions, &self.merkle_flags, hashes)
+  }
+
+  /// Reads the coinbase commitment of the target block and proves it against
+  /// `header_root`, the merkle root in the header of that block.
+  ///
+  /// # Errors
+  ///
+  /// Returns `BadTree` for a malformed proof, `UnprovenCoinbase` when it leads
+  /// to another root or to anything but the coinbase transaction, `BadPayload`
+  /// when the commitment does not read, and `NoCommitment` without one.
+  pub fn prove_coinbase(&self, header_root: &MerkleRoot) -> Result<CoinbaseCommitment, MnListDiffInvalid> {
+    let (root, matches) = self.coinbase_proof().extract_matches(MAX_BLOCK_TRANSACTIONS)?;
+    // An input rules out a transaction of 64 bytes, the size of two nodes.
+    let is_proven = self.cb_tx.is_coinbase() && matches == [(0, self.cb_tx.hash().into())];
+    if !is_proven || *header_root != root.into() {
+      return Err(MnListDiffInvalid::UnprovenCoinbase);
+    }
+    match self.cb_tx.decode_payload() {
+      Some(Ok(SpecialPayload::CoinbaseCommitment(commitment))) => Ok(commitment),
+      Some(Err(_)) => Err(MnListDiffInvalid::BadPayload),
+      _ => Err(MnListDiffInvalid::NoCommitment),
+    }
+  }
+}
+
 impl fmt::Display for MnListDiffPayload {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
@@ -138,16 +190,106 @@ pub struct QuorumClSig {
 }
 
 #[cfg(all(test, feature = "serde"))]
+#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
 
-  use dash_dev::{assert_serde_rt, check_wire, Corpus};
-  use rstest::rstest;
+  use dash_dev::{assert_serde_rt, check_wire, vec_from_hex, Corpus};
+  use dash_num::Hash256;
+  use dash_primitives::{OutPoint, TxIn, TxType};
+  use dash_types::codec::BaseCodec;
+  use dash_types::Numeric;
+  use rstest::{fixture, rstest};
 
   #[rstest]
   fn corpus_mnlistdiff() {
     let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "mnlistdiff");
     let items = corpus.entries::<MnListDiffPayload>("mnlistdiff", check_wire);
     assert_serde_rt("mnlistdiff", &items);
+  }
+
+  #[fixture]
+  fn paloma() -> [MnListDiffPayload; 2] {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "mnlistdiff");
+    corpus
+      .value::<[String; 2]>("paloma")
+      .map(|raw| MnListDiffPayload::decode(&mut &vec_from_hex(&raw)[..]).unwrap())
+  }
+
+  /// The root that the proof leads to, used as the root of the header.
+  fn header_root(diff: &MnListDiffPayload) -> MerkleRoot {
+    diff.coinbase_proof().extract_matches(10).unwrap().0.into()
+  }
+
+  /// `diff` with `cb_tx` as the only transaction of its block.
+  fn with_coinbase(diff: &MnListDiffPayload, cb_tx: Transaction) -> MnListDiffPayload {
+    MnListDiffPayload {
+      total_transactions: 1,
+      merkle_hashes: vec![cb_tx.hash()],
+      merkle_flags: vec![1],
+      cb_tx,
+      ..diff.clone()
+    }
+  }
+
+  #[rstest]
+  #[case::commitment(TxType::CoinbaseCommitment, OutPoint::new(TxHash::ZERO, u32::MAX), 0, None)]
+  #[case::spends_a_coin(
+    TxType::CoinbaseCommitment,
+    OutPoint::new(TxHash::ZERO, 0),
+    0,
+    Some(MnListDiffInvalid::UnprovenCoinbase)
+  )]
+  #[case::cut_payload(
+    TxType::CoinbaseCommitment,
+    OutPoint::new(TxHash::ZERO, u32::MAX),
+    1,
+    Some(MnListDiffInvalid::BadPayload)
+  )]
+  #[case::plain_coinbase(
+    TxType::Spend,
+    OutPoint::new(TxHash::ZERO, u32::MAX),
+    0,
+    Some(MnListDiffInvalid::NoCommitment)
+  )]
+  fn coinbase_must_commit(
+    paloma: [MnListDiffPayload; 2],
+    #[case] tx_type: TxType,
+    #[case] spent: OutPoint,
+    #[case] cut: usize,
+    #[case] expected: Option<MnListDiffInvalid>,
+  ) {
+    let [diff, _] = paloma;
+    let payload = diff.cb_tx.extra_payload();
+    let payload = payload[..payload.len() - cut].to_vec();
+    let input = TxIn::new(spent, Default::default(), 0);
+    let cb_tx = Transaction::new(3, tx_type, vec![input], diff.cb_tx.outputs().to_vec(), 0, payload);
+    let diff = with_coinbase(&diff, cb_tx);
+    assert_eq!(diff.prove_coinbase(&header_root(&diff)).err(), expected);
+  }
+
+  #[rstest]
+  fn coinbase_is_proven_at_place_zero(paloma: [MnListDiffPayload; 2]) {
+    let [diff, other] = paloma;
+    let root = header_root(&diff);
+    assert_eq!(
+      diff.prove_coinbase(&MerkleRoot::ZERO),
+      Err(MnListDiffInvalid::UnprovenCoinbase)
+    );
+    let mut swapped = diff.clone();
+    swapped.cb_tx = other.cb_tx;
+    assert_eq!(swapped.prove_coinbase(&root), Err(MnListDiffInvalid::UnprovenCoinbase));
+
+    let leaves = [(Hash256::ZERO, false), (diff.cb_tx.hash().into(), true)];
+    let tree = PartialMerkleTree::build(&leaves).unwrap();
+    let mut second_place = diff;
+    second_place.total_transactions = tree.count();
+    second_place.merkle_hashes = tree.hashes().iter().map(|&hash| hash.into()).collect();
+    second_place.merkle_flags = vec![0b101];
+    let root = header_root(&second_place);
+    assert_eq!(
+      second_place.prove_coinbase(&root),
+      Err(MnListDiffInvalid::UnprovenCoinbase)
+    );
   }
 }
