@@ -475,6 +475,16 @@ impl ProRegTx {
     if ctx.is_active(BuriedDeployment::V24) && version < ProTxVersion::BasicBls {
       return Some(ProTxInvalid::VersionDisallowed { version });
     }
+    if self.mn_type == MnType::Evo && !ctx.has_evo_shares() {
+      if !self.shares.is_empty() {
+        return Some(ProTxInvalid::EvoShares);
+      }
+      if self.payouts.len() > 1 {
+        return Some(ProTxInvalid::EvoPayouts {
+          count: self.payouts.len(),
+        });
+      }
+    }
     None
   }
 
@@ -573,6 +583,29 @@ pub(super) mod tests {
   fn regtest(txid: &str) -> ProRegTx {
     let (txid, raw) = REGTEST.into_iter().find(|(t, _)| *t == txid).unwrap();
     decode_sptx(&vec_from_hex(raw), txid)
+  }
+
+  /// The regtest block at `height`, where v19 is active from the start and
+  /// v24 from height 432.
+  fn regtest_at(height: u32) -> TxContext {
+    TxContext::new(Network::Regtest, BlockHeight::from_u32(height))
+  }
+
+  #[rstest]
+  #[case::shared(REGTEST[2].0, 600, None)]
+  #[case::version_3_early(
+    REGTEST[2].0,
+    431,
+    Some(ProTxInvalid::BadVersion { version: ProTxVersion::CoreV24 })
+  )]
+  #[case::evo_payouts(REGTEST[1].0, 600, Some(ProTxInvalid::EvoPayouts { count: 2 }))]
+  #[case::evo_shares(REGTEST[4].0, 600, Some(ProTxInvalid::EvoShares))]
+  fn deployments_allow_owner_rewards(#[case] txid: &str, #[case] height: u32, #[case] expected: Option<ProTxInvalid>) {
+    let ctx = regtest_at(height);
+    assert_eq!(regtest(txid).check_at(&ctx), expected);
+    if height >= 432 {
+      assert_eq!(regtest(txid).check_at(&ctx.with_evo_shares()), None);
+    }
   }
 
   const DASH: i64 = 100_000_000;

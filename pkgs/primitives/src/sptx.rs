@@ -98,6 +98,12 @@ pub enum ProTxInvalid {
   /// `bad-protx-version-disallowed`
   #[error("bad-protx-version-disallowed: {version}")]
   VersionDisallowed { version: ProTxVersion },
+  /// `bad-protx-shares-evo`
+  #[error("bad-protx-shares-evo")]
+  EvoShares,
+  /// `bad-protx-payouts-evo`
+  #[error("bad-protx-payouts-evo: {count}")]
+  EvoPayouts { count: usize },
   /// `bad-protx-type`
   #[error("bad-protx-type: {mn_type}")]
   BadMnType { mn_type: MnType },
