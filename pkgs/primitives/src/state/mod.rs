@@ -7,6 +7,7 @@
 //! State that a node derives from the blocks of a chain.
 
 mod active;
+mod credit_pool;
 mod deployment;
 mod entry;
 mod mn_list;
@@ -15,6 +16,7 @@ mod reward;
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod testing;
 
+pub use credit_pool::{CreditPool, CreditPoolInvalid};
 pub use deployment::{
   deployment_threshold, deployment_window, is_signallable, is_signalling, DeploymentPeriod, DeploymentState,
   HardForkSignalInvalid, HardForkSignals,
