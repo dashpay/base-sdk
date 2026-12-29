@@ -33,7 +33,7 @@ pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHa
 #[cfg(feature = "bls")]
 pub use curve::QrCurve;
 pub use curve::QrEncoding;
-pub use data::{QrDataRequest, QrDataResponse, QrDataStatus};
+pub use data::{QrDataInvalid, QrDataRequest, QrDataResponse, QrDataStatus};
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
 pub use relay::QrRecoveredSig;
