@@ -9,13 +9,12 @@
 use super::public_ops::Bls24PublicKey;
 use super::secret_ops::Bls24SecretKey;
 use super::sig_ops::Bls24Signature;
-use super::stack::wiped;
-use crate::bls::BlsError;
-use crate::bls::{BlsShareId, BLS_ID_LEN};
+use crate::bls::{wiped, BlsError, BlsShareId, BLS_ID_LEN};
 use crate::prelude::*;
 
-use bells::p509::{B24509PublicKey, B24509Scalar, B24509SecretKey, B24509Signature, B24509G1, B24509G2};
+use bells::p509::{B24509PublicKey, B24509Scalar, B24509SecretKey, B24509Signature, Params, B24509G1, B24509G2};
 use bells::util::threshold;
+use bells::Bls24Params;
 use dash_types::qtypestr;
 #[cfg(feature = "codec")]
 use dash_types::type_id::Unencodable;
@@ -162,7 +161,7 @@ impl Bls24SecretKey {
       return Err(BlsError::InvalidThreshold);
     }
     let xs = id_scalars(ids)?;
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let mut coeffs = Zeroizing::new(Vec::with_capacity(threshold));
       coeffs.push(*self.live_scalar()?);
       for _ in 1..threshold {
@@ -189,7 +188,7 @@ impl Bls24SecretKey {
       return Err(BlsError::InsufficientCoefficients);
     }
     let x = id_scalar(id)?;
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let mut coeffs = Zeroizing::new(Vec::with_capacity(master_sks.len()));
       for sk in master_sks {
         coeffs.push(*sk.live_scalar()?);
@@ -216,7 +215,7 @@ impl Bls24SecretKey {
     }
     let ids: Vec<BlsShareId> = shares.iter().map(|share| share.id).collect();
     let xs = id_scalars(&ids)?;
-    wiped(|| {
+    wiped(Params::wipe_stack, || {
       let mut ys = Zeroizing::new(Vec::with_capacity(shares.len()));
       for share in shares {
         ys.push(*share.sk.live_scalar()?);

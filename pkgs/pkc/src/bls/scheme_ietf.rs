@@ -19,6 +19,7 @@ use crate::sealed::Sealed;
 use bells::util::threshold::{self, ThresholdError};
 use bells::util::MultiScalarMul;
 use blst::min_pk::{AggregatePublicKey, AggregateSignature, PublicKey, SecretKey, Signature};
+use blst::{blst_p1_affine, blst_p2_affine};
 use zeroize::Zeroizing;
 
 /// Domain separation tag for the basic (NUL) signature scheme.
@@ -31,6 +32,8 @@ const DST_POP_PROVE: &[u8] = b"BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_";
 impl Sealed for BlsScIetf {}
 
 impl BlsScheme for BlsScIetf {
+  const PRIME_ORDER: bool = true;
+
   type InnerSk = SecretKey;
   type InnerPk = PublicKey;
   type InnerSig = Signature;
@@ -103,23 +106,32 @@ impl BlsScheme for BlsScIetf {
   }
 
   /// Lift the blst public key into a projective G1 point.
-  fn pk_to_g1(pk: &Self::InnerPk) -> Result<G1, BlsError> {
-    let aff = G1Affine::deserialize(&pk.serialize()).map_err(|_| BlsError::InvalidPublicKey)?;
-    Ok(aff.to_projective())
-  }
-
-  /// Re-encode the projective point and parse it back through `validate`.
-  fn g1_to_pk(point: G1) -> Result<Self::InnerPk, BlsError> {
-    Self::pk_from_bytes(&Self::g1_bytes(&point.to_affine()))
-  }
-
-  /// Uncompress the standard encoding without re-running `validate`.
   ///
-  /// The bytes come from `pk_to_bytes` on a key that `pk_from_bytes` already
-  /// validated, so a second subgroup check would only repeat that work.
-  fn secure_agg_point(pk_bytes: &[u8; 48]) -> Result<G1, BlsError> {
-    let aff = G1Affine::uncompress(pk_bytes).map_err(|_| BlsError::InvalidPublicKey)?;
-    Ok(aff.to_projective())
+  /// A key lifts where its encoding decodes, so the points of order 3, which
+  /// have no encoding, are refused.
+  fn pk_to_g1(pk: &Self::InnerPk) -> Result<G1, BlsError> {
+    let point = G1Affine::from(*<&blst_p1_affine>::from(pk));
+    if !point.on_curve() || point.has_order_3() {
+      return Err(BlsError::InvalidPublicKey);
+    }
+    Ok(point.to_projective())
+  }
+
+  /// Check the curve equation, which `validate` takes for granted, and run
+  /// `validate`, which refuses the identity and points of another order.
+  fn g1_to_pk(point: G1) -> Result<Self::InnerPk, BlsError> {
+    let point = point.to_affine();
+    if !point.on_curve() {
+      return Err(BlsError::InvalidPublicKey);
+    }
+    let pk = PublicKey::from(blst_p1_affine::from(point));
+    pk.validate().map_err(|_| BlsError::InvalidPublicKey)?;
+    Ok(pk)
+  }
+
+  /// Lift the key, whose order the weighted sum checks.
+  fn secure_agg_point(pk: &Self::InnerPk) -> Result<G1, BlsError> {
+    Self::pk_to_g1(pk)
   }
 
   /// Decode the compressed G2 point and run `validate`.
@@ -155,13 +167,23 @@ impl BlsScheme for BlsScIetf {
 
   /// Lift the blst signature into a projective G2 point.
   fn sig_to_g2(sig: &Self::InnerSig) -> Result<G2, BlsError> {
-    let aff = G2Affine::deserialize(&sig.serialize()).map_err(|_| BlsError::InvalidSignature)?;
-    Ok(aff.to_projective())
+    let point = G2Affine::from(*<&blst_p2_affine>::from(sig));
+    if !point.on_curve() {
+      return Err(BlsError::InvalidSignature);
+    }
+    Ok(point.to_projective())
   }
 
-  /// Re-encode the projective point and parse it back through `validate`.
+  /// Check the curve equation, which `validate` takes for granted, and run
+  /// `validate`, which refuses the identity and points of another order.
   fn g2_to_sig(point: G2) -> Result<Self::InnerSig, BlsError> {
-    Self::sig_from_bytes(&Self::g2_bytes(&point.to_affine()))
+    let point = point.to_affine();
+    if !point.on_curve() {
+      return Err(BlsError::InvalidSignature);
+    }
+    let sig = Signature::from(blst_p2_affine::from(point));
+    sig.validate(true).map_err(|_| BlsError::InvalidSignature)?;
+    Ok(sig)
   }
 
   /// Sign with the basic-scheme DST.
@@ -277,8 +299,9 @@ impl BlsScIetf {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::tests::bls12::{MSG_DEADBEEF, RSEED};
+  use crate::tests::bls12::{G1_OFF_SUBGROUP_IETF, G2_OFF_SUBGROUP_IETF, MSG_DEADBEEF, RSEED};
 
+  use blst::{blst_p1, blst_p2};
   use dash_dev::{arr_from_hex, vec_from_hex, Corpus};
   use hex_conservative::hex;
   use hex_conservative::DisplayHex;
@@ -346,6 +369,23 @@ mod tests {
     assert_eq!(BlsScIetf::sig_to_g2(&cancelled).unwrap(), decompressed);
   }
 
+  /// The points of order 3 are on the curve, and blst reads neither their
+  /// compressed nor their serialized encodings.
+  #[test]
+  fn keys_of_order_3_are_not_lifted() {
+    let mut encoding = [0u8; 48];
+    encoding[0] = 0xa0;
+    let point = G1Affine::uncompress_on_curve(&encoding).unwrap().to_projective();
+    for point in [point, -point] {
+      assert!(!point.is_inf() && (point + point + point).is_inf());
+      let pk = PublicKey::from(blst_p1_affine::from(point.to_affine()));
+      assert!(PublicKey::deserialize(&pk.serialize()).is_err());
+      assert!(PublicKey::uncompress(&pk.compress()).is_err());
+      assert_eq!(BlsScIetf::pk_to_g1(&pk), Err(BlsError::InvalidPublicKey));
+    }
+    assert!(!G1Affine::generator().has_order_3() && !G1::default().to_affine().has_order_3());
+  }
+
   #[test]
   fn pyecc_signature_matches() {
     let sk = BlsScIetf::sk_from_bytes(&hex!(
@@ -386,5 +426,49 @@ mod tests {
     assert!(BlsScIetf::verify(&sig, b"wrong", &pk0).is_err());
     assert!(BlsScIetf::verify(&sig, &MSG_DEADBEEF, &pk1).is_err());
     assert_eq!(BlsScIetf::sign(&sk0, &MSG_DEADBEEF), sig);
+  }
+
+  /// A point becomes a key or a signature exactly where its encoding decodes
+  /// to one. The identity and a point outside the subgroup are refused.
+  #[test]
+  fn points_convert_where_their_encodings_decode() {
+    let sk = BlsScIetf::sk_from_ikm(&RSEED[0]).unwrap();
+    let pk = BlsScIetf::derive_pk(&sk);
+    let sig = BlsScIetf::sign(&sk, &MSG_DEADBEEF);
+    let (g1, g2) = (BlsScIetf::pk_to_g1(&pk).unwrap(), BlsScIetf::sig_to_g2(&sig).unwrap());
+    let odd_g1 = G1Affine::uncompress(&G1_OFF_SUBGROUP_IETF).unwrap().to_projective();
+    let odd_g2 = G2Affine::uncompress(&G2_OFF_SUBGROUP_IETF).unwrap().to_projective();
+    assert_eq!(BlsScIetf::g1_to_pk(g1), Ok(pk));
+    assert_eq!(BlsScIetf::g2_to_sig(g2), Ok(sig));
+    for point in [g1, g1 + g1, G1::default(), odd_g1, g1 + odd_g1] {
+      let decoded = BlsScIetf::pk_from_bytes(&BlsScIetf::g1_bytes(&point.to_affine()));
+      assert_eq!(BlsScIetf::g1_to_pk(point), decoded);
+    }
+    for point in [g2, g2 + g2, G2::default(), odd_g2, g2 + odd_g2] {
+      let decoded = BlsScIetf::sig_from_bytes(&BlsScIetf::g2_bytes(&point.to_affine()));
+      assert_eq!(BlsScIetf::g2_to_sig(point), decoded);
+    }
+    assert_eq!(BlsScIetf::g1_to_pk(odd_g1), Err(BlsError::InvalidPublicKey));
+    assert_eq!(BlsScIetf::g2_to_sig(odd_g2), Err(BlsError::InvalidSignature));
+  }
+
+  /// Another `z` moves a point to an isomorphic curve, where the subgroup
+  /// check of `validate` still holds. Only the curve equation refuses it.
+  #[test]
+  fn points_off_the_curve_are_refused() {
+    let sk = BlsScIetf::sk_from_ikm(&RSEED[0]).unwrap();
+    let mut g1 = blst_p1::from(BlsScIetf::pk_to_g1(&BlsScIetf::derive_pk(&sk)).unwrap());
+    g1.z = g1.x;
+    let pk = PublicKey::from(blst_p1_affine::from(G1::from(g1).to_affine()));
+    assert!(pk.validate().is_ok());
+    assert_eq!(BlsScIetf::g1_to_pk(G1::from(g1)), Err(BlsError::InvalidPublicKey));
+    assert!(BlsScIetf::pk_to_g1(&pk).is_err());
+
+    let mut g2 = blst_p2::from(BlsScIetf::sig_to_g2(&BlsScIetf::sign(&sk, &MSG_DEADBEEF)).unwrap());
+    g2.z.fp[0] = g2.x.fp[0];
+    let sig = Signature::from(blst_p2_affine::from(G2::from(g2).to_affine()));
+    assert!(sig.validate(true).is_ok());
+    assert_eq!(BlsScIetf::g2_to_sig(G2::from(g2)), Err(BlsError::InvalidSignature));
+    assert!(BlsScIetf::sig_to_g2(&sig).is_err());
   }
 }

@@ -75,7 +75,8 @@ pub mod bls {
 pub mod bls12 {
   lib_only! {
     use crate::bls::{BlsScChia, BlsScheme};
-    use crate::bls12::G1Affine;
+    use crate::bls12::group::Point;
+    use crate::bls12::{G1Affine, G2Affine, G1, G2};
     use crate::prelude::*;
 
     use blst::BLST_ERROR;
@@ -153,6 +154,38 @@ pub mod bls12 {
       "a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002"
     ));
+
+    /// `odd` times the order of the subgroup and `cofactor_over_q2`, the
+    /// cofactor of its curve over the square of a small prime `q`, big-endian.
+    ///
+    /// The points of order `q` are a product of two groups of order `q`, so
+    /// the result has order `q` unless it is the point at infinity.
+    fn of_small_order<G: Point>(odd: G, cofactor_over_q2: &[u8]) -> G {
+      [GROUP_ORDER.as_slice(), cofactor_over_q2].iter().fold(odd, |point, scalar| {
+        let scalar: Vec<u8> = scalar.iter().rev().copied().collect();
+        point.mul_scalar(&scalar, scalar.len() * 8)
+      })
+    }
+
+    /// A point of G1 of order 11, outside the prime-order subgroup.
+    pub fn g1_of_order_11() -> G1 {
+      let odd = G1Affine::uncompress(&G1_OFF_SUBGROUP_IETF).unwrap().to_projective();
+      let point = of_small_order(odd, &hex!("797dfbc5773068627ab75c63702343"));
+      assert!(!point.is_inf() && (0..11).fold(G1::default(), |sum, _| sum + point).is_inf());
+      point
+    }
+
+    /// A point of G2 of order 13, outside the prime-order subgroup.
+    pub fn g2_of_order_13() -> G2 {
+      let odd = G2Affine::uncompress(&G2_OFF_SUBGROUP_IETF).unwrap().to_projective();
+      let cofactor_over_169 = hex!(concat!(
+        "08d5fc7522f6c4d5a3c5663541d68b60a5f9bdc250555d81be2a9b0c648304",
+        "5a5b213dcb71085945e0aef29c5e8629edf4046db800a8373336b3150941cfdd"
+      ));
+      let point = of_small_order(odd, &cofactor_over_169);
+      assert!(!point.is_inf() && (0..13).fold(G2::default(), |sum, _| sum + point).is_inf());
+      point
+    }
 
     /// Re-encode a Chia G1 coordinate under the IETF compression bit.
     pub const fn ietf_g1_encoding(mut chia: [u8; 48]) -> [u8; 48] {
