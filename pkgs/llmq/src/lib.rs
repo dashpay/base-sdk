@@ -19,6 +19,7 @@ mod member;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
 mod qr_type;
+mod relay;
 mod rotation;
 mod sign;
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub use curve::QrCurve;
 pub use curve::QrEncoding;
 pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
+pub use relay::QrRecoveredSig;
 pub use rotation::{rotated_members, QrCycle, QrQuarter, QrRemoved, QrRotationError, QrSkipMode, QrSnapshot, QrWalk};
 pub use sign::{llmq_sig_hash, request_id, signing_quorum};
 #[cfg(feature = "bls")]
