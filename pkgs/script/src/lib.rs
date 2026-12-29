@@ -14,6 +14,7 @@ extern crate std;
 
 #[cfg(feature = "codec")]
 mod addrs;
+mod collateral;
 #[cfg(feature = "codec")]
 mod error;
 mod opcode;
@@ -23,6 +24,7 @@ mod sigops;
 
 #[cfg(feature = "codec")]
 pub use addrs::Recipient;
+pub use collateral::{is_shared_collateral_script, SHARED_COLLATERAL_SCRIPT};
 #[cfg(feature = "codec")]
 pub use dash_pkc::__private::__EcdsaPkHash as PubKeyHash;
 #[cfg(feature = "codec")]
