@@ -9,15 +9,12 @@
 use crate::codec::{codec_p2p, impl_p2p};
 use crate::prelude::*;
 
-use dash_num::{hash_impl, Hash256};
+use dash_llmq::merkle::PartialMerkleTree;
+use dash_num::hash_impl;
 use dash_primitives::BlockHeader;
-use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{enum_map, impl_new, impl_num, impl_vec};
 use getset::{CopyGetters, Getters};
-
-// TODO(pasta): substitute `PartialMerkleTree` with the upstream type when its
-// decoder can be used.
 
 enum_map! {
   /// How matches update a [`FilterLoad`] filter. The two low bits select
@@ -89,70 +86,6 @@ impl FilterAdd {
   pub const MAX_DATA_SIZE: usize = 520;
 }
 
-/// Packs bits eight to a byte, least significant first, padding the last
-/// byte with unset bits.
-fn pack_bits(bits: &[bool]) -> Vec<u8> {
-  bits
-    .chunks(8)
-    .map(|chunk| {
-      chunk
-        .iter()
-        .enumerate()
-        .fold(0, |byte, (i, &bit)| byte | (u8::from(bit) << i))
-    })
-    .collect()
-}
-
-/// Unpacks eight bits from each byte, least significant first.
-fn unpack_bits(bytes: &[u8]) -> Vec<bool> {
-  bytes
-    .iter()
-    .flat_map(|&byte| (0..8).map(move |i| byte & (1 << i) != 0))
-    .collect()
-}
-
-impl_new! {
-/// The leaves of a tree that were matched, with the nodes that prove them
-/// against its root.
-#[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, TypeId)]
-#[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
-pub struct PartialMerkleTree {
-  /// Number of leaves in the tree.
-  #[getset(get_copy = "pub")]
-  count: u32,
-  /// Whether a matched leaf is at or under each node of the walk, in
-  /// depth-first order from the root.
-  #[getset(get = "pub")]
-  bits: Vec<bool>,
-  /// Leaves and inner nodes, in depth-first order from the root.
-  #[getset(get = "pub")]
-  hashes: Vec<Hash256>,
-}
-}
-
-impl_p2p!(PartialMerkleTree);
-
-impl BaseCodec for PartialMerkleTree {
-  fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
-    let count = u32::decode(data)?;
-    let hashes = Vec::<Hash256>::decode(data)?;
-    let bytes = Vec::<u8>::decode(data)?;
-    Ok(Self {
-      count,
-      bits: unpack_bits(&bytes),
-      hashes,
-    })
-  }
-
-  fn encode(&self, buf: &mut impl EncodeBuf) {
-    self.count.encode(buf);
-    self.hashes.encode(buf);
-    pack_bits(&self.bits).encode(buf);
-  }
-}
-
-hash_impl!(PartialMerkleTree);
-
 codec_p2p! {
 /// A `merkleblock` payload, holding a block header and a partial merkle tree.
 #[derive(Clone, CopyGetters, Debug, Eq, Getters, Hash, PartialEq, TypeId)]
@@ -174,6 +107,7 @@ mod tests {
   use crate::{CommandString, P2pMsg};
 
   use dash_dev::{assert_serde_rt, check_wire, Corpus};
+  use dash_types::codec::BaseCodec;
   use hex_conservative::decode_to_vec;
   use rstest::rstest;
   use serde::Deserialize;

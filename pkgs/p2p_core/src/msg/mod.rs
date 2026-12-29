@@ -37,7 +37,7 @@ use dash_types::type_id::Unencodable;
 
 pub use addr::{Addr, AddrV2Entry, AddrV2Msg, TimestampedAddr};
 pub use blocks::{GetBlocks, SendCmpct};
-pub use bloom::{BloomFlags, FilterAdd, FilterLoad, MerkleBlock, PartialMerkleTree};
+pub use bloom::{BloomFlags, FilterAdd, FilterLoad, MerkleBlock};
 pub use cfilter::{CFCheckpt, CFHeaders, CFilter, FilterHash, FilterHeader, GetCFCheckpt, GetCFHeaders, GetCFilters};
 pub use chainlock::ClSig;
 pub use coinjoin::SendDsq;
