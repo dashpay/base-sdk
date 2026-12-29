@@ -46,6 +46,19 @@ This crate is `#![no_std]` + `alloc` by default.
 | --- | --- | --- |
 | `full` | | Enables all features and `std` support. |
 | `p509` | | Enables the BLS24-509 curve. |
+| `portable` | | Allows builds of the curves without the target features listed below. |
+
+## System Requirements
+
+The curves of this crate rely on instruction set extensions that set hardware minimums for the architectures listed
+below. Builds for these architectures fail unless the build flags for them are
+[defined](https://github.com/dashpay/base-sdk/blob/develop/.cargo/config.toml) or the `portable` feature is enabled.
+
+* (x86_64) Intel Broadwell, AMD Zen, or newer with AES-NI and ADX enabled.
+* (AArch64) ARMv8-A or newer with cryptographic extensions.
+
+Using non-`portable` builds on hosts that do not meet the above requirements will likely result in abrupt termination
+due to illegal instructions (`SIGILL`).
 
 ## Debug Builds
 
