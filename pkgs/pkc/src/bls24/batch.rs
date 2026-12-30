@@ -10,7 +10,7 @@ use super::public_ops::Bls24PublicKey;
 use super::secret_ops::Bls24SecretKey;
 use super::share_ops::id_scalar;
 use super::sig_ops::Bls24Signature;
-use crate::bls::{admit_share, impl_batch, verify_admitted, BlsError, BlsShareId, SharePoints};
+use crate::bls::{admit_share, verify_admitted, BlsError, BlsShareId, SharePoints};
 use crate::prelude::*;
 
 use bells::p509::{B24509PublicKey, B24509Signature, B24509G2};
@@ -81,8 +81,6 @@ impl Bls24PublicKey {
     verify_admitted(&x, points, rng)
   }
 }
-
-impl_batch!(Bls24PublicKey, Bls24SecretKey, Bls24Signature);
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "test code")]

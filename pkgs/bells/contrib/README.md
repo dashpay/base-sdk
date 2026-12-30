@@ -25,7 +25,9 @@ by the rule of the least abscissa, and `Z` by the search of appendix H.1 of RFC 
 The inputs follow rules as well. The scalars are the edges `0` to `3`, `|x0|`, `(r - 1) / 2` and `r - 1`, and the
 outputs of `hash_to_field` of RFC 9380 into the scalars under the tag `BELLS_TEST_SCALAR_`. The messages are those of
 appendix J of RFC 9380 and the bytes `0` to `31`. The abscissas to decode are `0` to `4`, the roots of `x^3 + b`, and
-those of the generators and their doubles. The tables of keys, aggregates, thresholds and pairings name those values.
+those of the generators and their doubles. The tables of keys, aggregates, thresholds, blinding factors and pairings
+name those values. A blinding factor is also `1 / 3`. Its inverse and the key `3` each take a point of order 3 to
+infinity.
 
 A corpus keys each row by its input. Bytes are keyed by their hex. A number is keyed by its big-endian hex, or by an
 expression that names it, such as `r - 1`, and its row then carries the hex. Rows of two inputs nest one key in the

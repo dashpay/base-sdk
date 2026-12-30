@@ -69,6 +69,7 @@ cfg_if::cfg_if! {
 
     pub use error::Error;
     pub use group::{Point, G1, G2};
-    pub use params::{Bls24Params, Twist};
+    pub use pairing::G2Prepared;
+    pub use params::{Bls24Params, CurveOps, Twist};
   }
 }

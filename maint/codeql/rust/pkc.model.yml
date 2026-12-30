@@ -135,11 +135,14 @@ extensions:
       pack: base-sdk/codeql-rust
       extensible: armLacksTrait
     data:
-      # Batch verification
-      - ["Ecdsa", "PublicKey", "BlsBatch"]              # BLS curves only
-      - ["Ecdsa", "PublicKey", "Sealed"]                # Follows from `BlsBatch`
-      - ["Eddsa", "PublicKey", "BlsBatch"]              # BLS curves only
-      - ["Eddsa", "PublicKey", "Sealed"]                # Follows from `BlsBatch`
+      # Operations over any `BlsCurve`
+      - ["Ecdsa", "PublicKey", "BlsKey"]                # BLS curves only
+      - ["Ecdsa", "PublicKey", "Sealed"]                # Follows from `BlsKey`
+      - ["Eddsa", "PublicKey", "BlsKey"]                # BLS curves only
+      - ["Eddsa", "PublicKey", "Sealed"]                # Follows from `BlsKey`
+      # Blind signatures over any `BlsCurve`
+      - ["Ecdsa", "PublicKey", "BlsBlindOps"]           # BLS curves only
+      - ["Eddsa", "PublicKey", "BlsBlindOps"]           # BLS curves only
       # Ed25519
       # Consensus wire format
       - ["Eddsa", "PublicKey", "Decode"]                  # Not a wire type, see `Unencodable`

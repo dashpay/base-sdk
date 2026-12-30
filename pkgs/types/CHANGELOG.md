@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `impl_new!` and `impl_vec!` accept structs with type parameters.
+
 ## [0.3.1-beta] - 2026-12-28
 
 ### Added

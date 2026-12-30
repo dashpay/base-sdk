@@ -657,6 +657,7 @@ dependencies = [
  "dash-dev",
  "dash-num",
  "dash-types",
+ "delegate",
  "divan",
  "ed25519-dalek",
  "ff",
