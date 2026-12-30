@@ -33,6 +33,8 @@ macro_rules! lib_only {
   ($($item:item)*) => {};
 }
 
+#[cfg(all(feature = "bls", feature = "bls24"))]
+mod blind;
 #[cfg(feature = "bls")]
 mod bls12;
 #[cfg(feature = "bls24")]
