@@ -25,6 +25,7 @@ extern crate std;
   not(any(doc, feature = "portable")),
   target_arch = "x86_64",
   not(all(
+    target_feature = "adx",
     target_feature = "aes",
     target_feature = "avx",
     target_feature = "avx2",
@@ -38,8 +39,8 @@ extern crate std;
   ))
 ))]
 compile_error!(concat!(
-  "dash-pow requires x86-64-v3 and AES, build with ",
-  "`-C target-cpu=x86-64-v3 -C target-feature=+aes` or enable `portable`",
+  "dash-pow requires x86-64-v3, ADX and AES, build with ",
+  "`-C target-cpu=x86-64-v3 -C target-feature=+adx,+aes` or enable `portable`",
 ));
 #[cfg(all(
   not(any(doc, feature = "portable")),

@@ -19,6 +19,39 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+#[cfg(all(
+  not(any(doc, feature = "portable")),
+  feature = "__k24",
+  target_arch = "x86_64",
+  not(all(
+    target_feature = "adx",
+    target_feature = "aes",
+    target_feature = "avx",
+    target_feature = "avx2",
+    target_feature = "bmi1",
+    target_feature = "bmi2",
+    target_feature = "f16c",
+    target_feature = "fma",
+    target_feature = "lzcnt",
+    target_feature = "movbe",
+    target_feature = "xsave",
+  ))
+))]
+compile_error!(concat!(
+  "bells requires x86-64-v3, ADX and AES for its curves, build with ",
+  "`-C target-cpu=x86-64-v3 -C target-feature=+adx,+aes` or enable `portable`",
+));
+#[cfg(all(
+  not(any(doc, feature = "portable")),
+  feature = "__k24",
+  target_arch = "aarch64",
+  not(all(target_feature = "neon", target_feature = "aes"))
+))]
+compile_error!(concat!(
+  "bells requires NEON and AES for its curves, build with ",
+  "`-C target-feature=+neon,+aes` or enable `portable`",
+));
+
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
 

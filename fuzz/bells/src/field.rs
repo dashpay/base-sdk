@@ -168,7 +168,9 @@ fn assert_base_field<P: Bls24Params>(operands: &[(u8, [u8; Int::BYTES]); OPERAND
   assert_eq!(inverse, a.invert_mod(&p).into_option(), "inverse");
   assert_eq!(bool::from(x.is_odd()), a.is_odd().to_bool(), "parity");
   // As `p = 3 mod 4`, `-1` is no square, so `a` or `-a` has a root.
-  match Option::<P::Fp>::from(x.sqrt()) {
+  let root = Option::<P::Fp>::from(x.sqrt());
+  assert_eq!(bool::from(x.is_square()), root.is_some(), "quadratic character");
+  match root {
     Some(root) => assert_eq!(integer(&root).square_mod(&p), a, "square root"),
     None => {
       let root = Option::<P::Fp>::from((-x).sqrt()).map(|root| integer(&root).square_mod(&p));
@@ -205,16 +207,23 @@ fn assert_sums_of_products<P: Bls24Params>(values: &[Int; OPERANDS], p: &NonZero
 fn assert_wide_products<P: Bls24Params>(values: &[Int; OPERANDS], p: &NonZero<Int>) {
   let element = values.each_ref().map(base::<P>);
   let product = |index: usize| values[index].mul_mod(&values[index + 1], p);
-  let wide = |index: usize| P::Fp::wide_product([&element[index]], [&element[index + 1]]);
+  let wide = |index: usize| {
+    let mut product = <P::Fp as BaseField>::Wide::default();
+    P::Fp::wide_product(&mut product, [&element[index]], [&element[index + 1]]);
+    product
+  };
   let mut expected = values[0]
     .add_mod(&values[1], p)
     .mul_mod(&values[2].add_mod(&values[3], p), p)
     .add_mod(&product(4), p);
-  let mut sum = P::Fp::wide_product([&element[0], &element[1]], [&element[2], &element[3]]) + wide(4);
+  let mut sum = <P::Fp as BaseField>::Wide::default();
+  P::Fp::wide_product(&mut sum, [&element[0], &element[1]], [&element[2], &element[3]]);
+  sum += &wide(4);
   for index in [6, 8, 10, 12, 14] {
-    (expected, sum) = (expected.sub_mod(&product(index), p), sum - wide(index));
+    expected = expected.sub_mod(&product(index), p);
+    sum -= &wide(index);
     assert_eq!(
-      base_integer::<P>(&P::Fp::reduce(sum)),
+      base_integer::<P>(&P::Fp::reduce(&sum)),
       expected,
       "products reduced once"
     );

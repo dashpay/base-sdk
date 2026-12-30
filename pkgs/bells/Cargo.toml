@@ -32,6 +32,7 @@ default = []
 std = []
 full = ["p509", "std"]
 p509 = ["__k24"]
+portable = []
 # The dependencies of the curves, enabled through them.
 __k24 = [
   "dep:crypto-bigint",
