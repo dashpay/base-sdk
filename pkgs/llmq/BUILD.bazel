@@ -3,6 +3,8 @@ load("//bazel/rust:targets.bzl", "target_library_rust")
 target_library_rust(
     name = "dash-llmq",
     crate_features = [
+        "bls",
+        "bls24",
         "full",
         "serde",
         "std",

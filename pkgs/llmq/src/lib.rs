@@ -14,12 +14,22 @@ extern crate std;
 
 mod bitset;
 mod commitment;
+mod curve;
+mod member;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
 mod qr_type;
+mod rotation;
 mod sign;
+#[cfg(test)]
+mod tests;
 
 pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
-pub use commitment::{QrCommitment, QrHash, QrVvecHash};
+pub use commitment::{QrBase, QrCommitment, QrCommitmentInvalid, QrHash, QrVvecHash};
+#[cfg(feature = "bls")]
+pub use curve::QrCurve;
+pub use curve::QrEncoding;
+pub use member::{select_members, QrMember, QrModifier};
 pub use qr_type::QrType;
-pub use sign::{llmq_sig_hash, request_id};
+pub use rotation::{rotated_members, QrCycle, QrQuarter, QrRemoved, QrRotationError, QrSkipMode, QrSnapshot, QrWalk};
+pub use sign::{llmq_sig_hash, request_id, signing_quorum};
