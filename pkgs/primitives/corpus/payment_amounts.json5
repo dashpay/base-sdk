@@ -1,0 +1,58 @@
+//
+// Payment amount vectors. Generated with the reference implementation
+// (dashpay/dash v24.0.0, 938fba5028).
+//
+// The amounts are as a trigger lists them, with `null` for those refused.
+//
+// To run the program, paste it at the end of the `net_tests` suite in
+// `src/test/net_tests.cpp` at the specified revision, include
+// `governance/superblock.h` there, build it with
+// `make -C src test/test_dash` and run
+// `./src/test/test_dash --run_test=net_tests/payment_amounts`. The output
+// should match the section.
+//
+
+{
+/*
+BOOST_AUTO_TEST_CASE(payment_amounts)
+{
+    for (const std::string amount : {"0", "1", "10.5", "2.20000000", "0.00000001", "0.000000010", "0.000000001", "1.000000000",
+                                     "21000000", "21000000.00000001", "21000001", "00000000000000000001", "01", "00.5", "1.", ".5", "1.2.3",
+                                     "", "-1", "+1", "1e2", " 1", "1 ", "0.123456780000000000", "0.1234567800000000000", "99999999999999999999"}) {
+        try {
+            std::printf("    { \"amount\": \"%s\", \"duffs\": %lld },\n", amount.c_str(), (long long)ParsePaymentAmount(amount));
+        } catch (const std::runtime_error&) {
+            std::printf("    { \"amount\": \"%s\", \"duffs\": null },\n", amount.c_str());
+        }
+    }
+}
+*/
+  "payment_amounts": [
+    { "amount": "0", "duffs": 0 },
+    { "amount": "1", "duffs": 100000000 },
+    { "amount": "10.5", "duffs": 1050000000 },
+    { "amount": "2.20000000", "duffs": 220000000 },
+    { "amount": "0.00000001", "duffs": 1 },
+    { "amount": "0.000000010", "duffs": 1 },
+    { "amount": "0.000000001", "duffs": null },
+    { "amount": "1.000000000", "duffs": 100000000 },
+    { "amount": "21000000", "duffs": 2100000000000000 },
+    { "amount": "21000000.00000001", "duffs": null },
+    { "amount": "21000001", "duffs": null },
+    { "amount": "00000000000000000001", "duffs": null },
+    { "amount": "01", "duffs": null },
+    { "amount": "00.5", "duffs": null },
+    { "amount": "1.", "duffs": null },
+    { "amount": ".5", "duffs": null },
+    { "amount": "1.2.3", "duffs": null },
+    { "amount": "", "duffs": null },
+    { "amount": "-1", "duffs": null },
+    { "amount": "+1", "duffs": null },
+    { "amount": "1e2", "duffs": null },
+    { "amount": " 1", "duffs": null },
+    { "amount": "1 ", "duffs": null },
+    { "amount": "0.123456780000000000", "duffs": 12345678 },
+    { "amount": "0.1234567800000000000", "duffs": null },
+    { "amount": "99999999999999999999", "duffs": null },
+  ],
+}
