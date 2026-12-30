@@ -532,11 +532,11 @@ impl<P: Bls24Params, const L: usize> Element for Fp<P, L> {
   const ONE: Self = Self(ConstMontyForm::ONE);
 
   fn invert(&self) -> CtOption<Self> {
-    CtOption::from(self.0.invert()).map(Self)
+    monty::invert(&self.0).map(Self)
   }
 
   fn invert_vartime(&self) -> Option<Self> {
-    Option::from(self.0.invert_vartime()).map(Self)
+    monty::invert_vartime(&self.0).map(Self)
   }
 
   fn sum_of_two_products(a: Self, b: Self, c: Self, d: Self) -> Self {
