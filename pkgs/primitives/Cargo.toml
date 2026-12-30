@@ -5,6 +5,7 @@ exclude = [
   "*.bazel",
   "*.just",
   "contrib",
+  "tests",
 ]
 readme = "README.md"
 authors.workspace = true

@@ -7,9 +7,12 @@
 //! Entrypoint for Base SDK Debug Utility.
 
 mod bspcheck;
+mod convert;
 mod logging;
 mod platform;
 mod policy;
+
+use crate::convert::CaptureKind;
 
 use clap::{Parser, Subcommand};
 use indicatif::ProgressBar;
@@ -100,6 +103,28 @@ enum Command {
     /// Path to a linearized chain, or "-" for stdin.
     file: String,
   },
+  /// Convert a capture of a chain from JSON to CBOR.
+  Pack {
+    /// What the capture holds.
+    kind: CaptureKind,
+
+    /// Path to the capture in JSON.
+    input: String,
+
+    /// Path of the corpus file to write.
+    output: String,
+  },
+  /// Convert a capture of a chain from CBOR to JSON.
+  Unpack {
+    /// What the capture holds.
+    kind: CaptureKind,
+
+    /// Path to the corpus file.
+    input: String,
+
+    /// Path of the JSON file to write.
+    output: String,
+  },
 }
 
 fn main() -> ExitCode {
@@ -128,7 +153,9 @@ fn main() -> ExitCode {
       no_fastfail,
       progress,
       file,
-    } => bspcheck::run(&app, &file, threads, memory, report_freq, no_fastfail, progress),
+    } => bspcheck::run(&app, &file, threads, memory, report_freq, no_fastfail, progress).map_err(|e| e.to_string()),
+    Command::Pack { kind, input, output } => kind.pack(&app, &input, &output),
+    Command::Unpack { kind, input, output } => kind.unpack(&app, &input, &output),
   };
 
   match result {
