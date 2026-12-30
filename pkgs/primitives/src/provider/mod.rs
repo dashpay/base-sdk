@@ -21,6 +21,14 @@ mod version;
 #[cfg(feature = "serde")]
 pub(crate) use self::sig::compact_hex;
 
+/// The regtest dissolution of a shared masternode, as txid and raw bytes.
+#[cfg(all(test, feature = "serde"))]
+pub(crate) const DISSOLUTION: (&str, &str) = self::prodistx::tests::REGTEST[0];
+
+/// A regtest shared registration, as txid and raw bytes.
+#[cfg(all(test, feature = "serde"))]
+pub(crate) const SHARED_REGISTRATION: (&str, &str) = self::proregtx::tests::REGTEST[2];
+
 pub use self::prodistx::ProDisTx;
 pub use self::proregtx::ProRegTx;
 pub use self::proupregtx::ProUpRegTx;

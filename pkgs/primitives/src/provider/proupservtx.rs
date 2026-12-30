@@ -10,6 +10,7 @@ use super::service::{
   check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
   encode_net_info, encode_platform_fields, PlatformFields,
 };
+use super::share::payee;
 use super::{OperatorKey, OperatorSig, ProTxVersion};
 use crate::codec::impl_payload;
 use crate::prelude::*;
@@ -141,6 +142,8 @@ impl Signable for ProUpServTx {
 impl Checkable for ProUpServTx {
   type Error = ProTxInvalid;
 
+  /// Checks the rules that need no chain context. Refusing an operator payout
+  /// where the registration sets no operator reward is left to the caller.
   fn check(&self) -> Option<Self::Error> {
     if matches!(self.mn_type, MnType::Unknown(_)) {
       return Some(ProTxInvalid::BadMnType { mn_type: self.mn_type });
@@ -161,7 +164,12 @@ impl Checkable for ProUpServTx {
       return Some(e);
     }
 
-    check_platform_fields(self.version, self.mn_type, self.platform_fields())
+    if let Some(e) = check_platform_fields(self.version, self.mn_type, self.platform_fields(), &self.net_info) {
+      return Some(e);
+    }
+
+    let script = &self.script_operator_payout;
+    (!script.is_empty() && payee(script).is_none()).then_some(ProTxInvalid::BadOperatorPayoutScript)
   }
 }
 
@@ -292,6 +300,10 @@ mod tests {
   #[case::null_platform_node_id(
     |ptx: &mut ProUpServTx| ptx.platform_node_id = Some(PlatformNodeId::default()),
     ProTxInvalid::NullPlatformNodeId
+  )]
+  #[case::operator_payout_to_op_true(
+    |ptx: &mut ProUpServTx| ptx.script_operator_payout = ScriptPubKeyBuf::from_bytes(vec![0x51]),
+    ProTxInvalid::BadOperatorPayoutScript
   )]
   fn check(#[case] edit: fn(&mut ProUpServTx), #[case] expected: ProTxInvalid) {
     let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "proupservtx");

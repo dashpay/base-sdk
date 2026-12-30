@@ -593,6 +593,11 @@ impl Checkable for NetInfoV1 {
     if let Some(error) = self.0.check() {
       return Some(NIError::BadAddr { error });
     }
+    if !self.0.addr().is_ipv4() {
+      return Some(NIError::BadType {
+        entry_type: self.0.addr().network().to_base(),
+      });
+    }
     if is_special_use(&self.0.addr()) {
       return Some(NIError::SpecialUse);
     }
@@ -993,7 +998,7 @@ mod tests {
   #[case::valid("1.2.3.4", 9999, None)]
   #[case::bad_port("1.2.3.4", 0, Some(NIError::BadAddr { error: NetAddrError::BadPort { port: 0 } }))]
   #[case::null_addr_raw("[::0]", 9999, Some(NIError::BadAddr { error: NetAddrError::BadRange { value: 0 } }))]
-  #[case::ipv6_valid("[2001::1]", 9999, None)]
+  #[case::ipv6("[2001::1]", 9999, Some(NIError::BadType { entry_type: 2 }))]
   #[case::ipv4_local("127.0.0.1", 9999, Some(NIError::SpecialUse))]
   fn check_v1(#[case] addr_str: &str, #[case] port: u16, #[case] expected: Option<NIError>) {
     let addr: AddrV1 = addr_str.parse().unwrap();

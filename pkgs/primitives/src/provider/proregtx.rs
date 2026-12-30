@@ -10,7 +10,9 @@ use super::service::{
   check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
   encode_net_info, encode_platform_fields, PlatformFields,
 };
-use super::share::{check_payout_version, check_payouts, check_shares, EVO_COLLATERAL, MAX_REWARD, REGULAR_COLLATERAL};
+use super::share::{
+  check_payout_version, check_payouts, check_shares, payee, EVO_COLLATERAL, MAX_REWARD, REGULAR_COLLATERAL,
+};
 use super::{CollateralShare, CollateralSig, JoinSig, OperatorKey, PayoutShare, ProTxVersion};
 use crate::codec::{decode_items, decode_list, encode_items, encode_list, impl_payload};
 use crate::prelude::*;
@@ -24,10 +26,10 @@ use bitcoin_primitives::script::ScriptPubKeyBuf;
 use dash_num::Hash256;
 use dash_params::AddrParams;
 use dash_pkc::ecdsa::{EcdsaError, ECDSA_REC_SIG_LEN};
-use dash_script::{PubKeyHash, Recipient};
+use dash_script::{is_shared_collateral_script, PubKeyHash, Recipient};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
-use dash_types::{Checkable, Numeric, Signable};
+use dash_types::{Checkable, Hashable, Numeric, Signable};
 use getset::{CopyGetters, Getters};
 use hex_conservative::DisplayHex;
 
@@ -244,11 +246,7 @@ impl Signable for ProRegTx {
 
 /// The digest a [`JoinSig`] signs.
 pub(super) fn join_digest((tx, ptx): &(Transaction, ProRegTx)) -> [u8; 32] {
-  let mut prevouts = Vec::new();
   let mut outputs = Vec::new();
-  for input in tx.inputs() {
-    input.prevout().encode(&mut prevouts);
-  }
   for output in tx.outputs() {
     output.encode(&mut outputs);
   }
@@ -257,7 +255,7 @@ pub(super) fn join_digest((tx, ptx): &(Transaction, ProRegTx)) -> [u8; 32] {
   String::from(PREFIX_STR).encode(&mut buf);
   ptx.version.encode(&mut buf);
   write_tx_header(tx, &mut buf);
-  sha256d(&prevouts).encode(&mut buf);
+  tx.inputs_hash().encode(&mut buf);
   for input in tx.inputs() {
     input.sequence().encode(&mut buf);
   }
@@ -280,6 +278,9 @@ pub(super) fn join_digest((tx, ptx): &(Transaction, ProRegTx)) -> [u8; 32] {
 impl Checkable for ProRegTx {
   type Error = ProTxInvalid;
 
+  /// Checks the rules on the payload alone. The check of the transaction covers
+  /// a collateral that it creates. One in another transaction, and all
+  /// signatures, are left to the caller.
   fn check(&self) -> Option<Self::Error> {
     if self.mn_type == MnType::Evo && self.version < ProTxVersion::BasicBls {
       return Some(ProTxInvalid::EvoVersionTooLow { version: self.version });
@@ -348,7 +349,7 @@ impl Checkable for ProRegTx {
 
     // The reference checks the reward with the payload itself, and the
     // platform fields only after that.
-    check_platform_fields(self.version, self.mn_type, self.platform_fields())
+    check_platform_fields(self.version, self.mn_type, self.platform_fields(), &self.net_info)
   }
 }
 
@@ -404,6 +405,66 @@ impl ProRegTx {
     }
   }
 
+  /// Index of the output that holds the collateral, `None` when it is held by
+  /// another transaction.
+  pub(crate) fn internal_collateral(&self) -> Option<usize> {
+    self
+      .collateral_hash
+      .is_null()
+      .then(|| usize::try_from(self.collateral_index).ok())?
+  }
+
+  /// The collateral that the masternode type needs, in duffs.
+  fn collateral_amount(&self) -> i64 {
+    match self.mn_type {
+      MnType::Evo => EVO_COLLATERAL,
+      _ => REGULAR_COLLATERAL,
+    }
+  }
+
+  /// Checks that there is no signature for a collateral that the transaction of
+  /// the payload creates. Only one in another transaction needs it.
+  pub(crate) fn check_collateral_sig(&self) -> Option<ProTxInvalid> {
+    let is_needed = !self.collateral_hash.is_null();
+    (!is_needed && !self.sig.as_slice().is_empty()).then_some(ProTxInvalid::UnneededCollateralSig)
+  }
+
+  /// Checks the collateral when `tx`, the transaction of the payload, creates
+  /// it. One in another transaction needs that transaction.
+  pub(crate) fn check_collateral(&self, tx: &Transaction) -> Option<ProTxInvalid> {
+    let index = self.internal_collateral()?;
+    let Some(output) = tx.outputs().get(index) else {
+      return Some(ProTxInvalid::BadCollateralIndex {
+        index: self.collateral_index,
+      });
+    };
+    let amount = output.value().to_sat();
+    if amount != self.collateral_amount() {
+      return Some(ProTxInvalid::BadCollateralAmount { amount });
+    }
+    if !self.shares.is_empty() {
+      let is_shared = is_shared_collateral_script(output.script_pubkey().as_bytes());
+      return (!is_shared).then_some(ProTxInvalid::BadSharedCollateralScript);
+    }
+
+    // Paying a key is the same as paying its hash.
+    let dest = match Recipient::from_script(output.script_pubkey()) {
+      Some(Recipient::PubKey(key)) => Recipient::PubKeyHash(key.hash()),
+      Some(dest @ (Recipient::PubKeyHash(_) | Recipient::ScriptHash(_))) => dest,
+      _ => return Some(ProTxInvalid::BadCollateralScript),
+    };
+    if [self.key_id_owner, self.key_id_voting]
+      .map(Recipient::PubKeyHash)
+      .contains(&dest)
+    {
+      return Some(ProTxInvalid::CollateralKeyReuse);
+    }
+    let mut payees = self.payouts.iter().filter_map(|payout| payee(payout.script_payout()));
+    payees
+      .any(|payee| payee == dest)
+      .then_some(ProTxInvalid::PayoutKeyReuse)
+  }
+
   /// The platform fields as set.
   fn platform_fields(&self) -> PlatformFields {
     (self.platform_node_id, self.platform_p2p_port, self.platform_http_port)
@@ -412,13 +473,9 @@ impl ProRegTx {
   /// Checks the collateral shares, or the owner payouts when unshared.
   fn check_owner_rewards(&self) -> Option<ProTxInvalid> {
     if !self.shares.is_empty() {
-      let collateral = match self.mn_type {
-        MnType::Evo => EVO_COLLATERAL,
-        _ => REGULAR_COLLATERAL,
-      };
       return check_shares(
         &self.shares,
-        collateral,
+        self.collateral_amount(),
         self.early_period_blocks,
         self.early_penalty,
         &self.key_id_voting,
@@ -445,15 +502,19 @@ impl fmt::Display for ProRegTx {
 
 #[cfg(all(test, feature = "serde"))]
 #[expect(clippy::unwrap_used, reason = "test code")]
-mod tests {
+pub(super) mod tests {
   use super::*;
   use crate::sign::tests::consent_signs_the_payload;
+  use crate::sptx::TxType;
   use crate::types::{AddrV2, NIEntry, NIError, NIPurpose, NetInfoV2, ServiceV2};
+  use crate::TxOut;
 
+  use bitcoin_units::SignedAmount;
   use dash_dev::{
     arr_from_hex, assert_json_rt, assert_serde_rt, check_sptx, check_sptx_except, decode_sptx, vec_from_hex, Corpus,
   };
   use dash_params::Network;
+  use dash_pkc::ecdsa::EcdsaPkBytes;
   use rstest::rstest;
 
   #[rstest]
@@ -475,7 +536,7 @@ mod tests {
   /// Regtest transactions as txid and raw bytes, from functional tests of the
   /// reference implementation at v24.0.0-rc.4.
   /// `dash-cli -regtest decoderawtransaction <raw>` decodes each one.
-  const REGTEST: [(&str, &str); 5] = [
+  pub(crate) const REGTEST: [(&str, &str); 5] = [
     // feature_masternode_payout_shares.py line 119
     ("e069aa21a4c70c3cfec548d2fb99004207145cae53c400ae319626c966f471c8", "0300010001e1b7fb5c4c16e4f80c6106b139248d5fc5d2a0cdd7c0987ee692f407301ef5d7000000006a47304402207bf329ebb1b53f495fafd1bbedb4bc56f0c848d10d7ceedeb62f79d0357abf0002206c833690189df4c71839870ce96262f83d796a882386096c9db6795d77863d8701210259b7fcb2ca6ca1b24a1513262dee6f3b30fc67044e46f297c56af8223e4986d0feffffff01fbdef505000000001976a9140e00d7c0f238858417090e0527d542936a1889a588ac00000000fd3901030000000000e1b7fb5c4c16e4f80c6106b139248d5fc5d2a0cdd7c0987ee692f407301ef5d702000000010100010101047f000001324a23e9fcc90a2468c346cef7eaac3ab9acfe3dd52d93ef271a050424cc43f4cbd80205efd3f12e54749c547c77ec50c0d7d3c115933495c0d99f24cd5a96f32fb9d6fd7c88b2638afa676c107be6e1cdac662a47f81df28d02c409021976a9149b0a785f5f1e69d38df93e5b8523a5f83d27f25688ac581b1976a9145b79ba429200308a7154d6218ee7f97c0be8b67988acb80b00000000000000000000000000737caa8f48f62a42d8775000b9f32d8c895119a46d524084faf5ae4b478c940c41208e6dd09d35343d2d1480ff66552c87f1aa74632ff9cf3cace42f4d693b9a55543982837d8cb3e2ec44b6a672009d9bb82d0d131e49a3fba5e2296565c69a3a6a"),
     // feature_evo_shares_activation.py line 129
@@ -499,6 +560,92 @@ mod tests {
   fn regtest(txid: &str) -> ProRegTx {
     let (txid, raw) = REGTEST.into_iter().find(|(t, _)| *t == txid).unwrap();
     decode_sptx(&vec_from_hex(raw), txid)
+  }
+
+  const DASH: i64 = 100_000_000;
+
+  /// The script that pays the hash of `[id; 20]`.
+  fn p2pkh(id: u8) -> ScriptPubKeyBuf {
+    Recipient::PubKeyHash(PubKeyHash::from([id; 20])).to_script()
+  }
+
+  /// A regular registration whose collateral is output 1 of its transaction.
+  /// The owner, voting and payout keys are 1, 2 and 3.
+  fn with_internal_collateral() -> ProRegTx {
+    let mut ptx = entry("a3d16d7b7f53adf5403b2082b1ddeae9ad52163d29d5c84cb5eea2e0bc1a486c");
+    ptx.version = ProTxVersion::CoreV24;
+    ptx.collateral_hash = TxHash::default();
+    ptx.collateral_index = 1;
+    ptx.key_id_owner = PubKeyHash::from([1; 20]);
+    ptx.key_id_voting = PubKeyHash::from([2; 20]);
+    ptx.payouts = vec![PayoutShare::new(p2pkh(3), MAX_REWARD)];
+    ptx
+  }
+
+  #[rstest]
+  #[case::key_hash(1000 * DASH, p2pkh(4), None)]
+  #[case::script_hash(1000 * DASH, Recipient::ScriptHash([1; 20].into()).to_script(), None)]
+  #[case::evo_amount(4000 * DASH, p2pkh(4), Some(ProTxInvalid::BadCollateralAmount { amount: 4000 * DASH }))]
+  #[case::other_script(
+    1000 * DASH,
+    ScriptPubKeyBuf::from_bytes(vec![0x51]),
+    Some(ProTxInvalid::BadCollateralScript)
+  )]
+  #[case::owner_key(1000 * DASH, p2pkh(1), Some(ProTxInvalid::CollateralKeyReuse))]
+  #[case::voting_key(1000 * DASH, p2pkh(2), Some(ProTxInvalid::CollateralKeyReuse))]
+  #[case::payout_key(1000 * DASH, p2pkh(3), Some(ProTxInvalid::PayoutKeyReuse))]
+  fn internal_collateral_is_checked(
+    #[case] amount: i64,
+    #[case] script: ScriptPubKeyBuf,
+    #[case] expected: Option<ProTxInvalid>,
+  ) {
+    let mut ptx = with_internal_collateral();
+    let outputs = [(0, p2pkh(9)), (amount, script)]
+      .map(|(value, script)| TxOut::new(SignedAmount::from_sat(value).unwrap(), script));
+    let tx = Transaction::new(3, TxType::ProviderRegister, Vec::new(), outputs.to_vec(), 0, Vec::new());
+    assert_eq!(ptx.check_collateral(&tx), expected);
+    ptx.collateral_index = 2;
+    assert_eq!(
+      ptx.check_collateral(&tx),
+      Some(ProTxInvalid::BadCollateralIndex { index: 2 })
+    );
+    ptx.collateral_hash = TxHash::from([1; 32]);
+    assert_eq!(ptx.check_collateral(&tx), None);
+  }
+
+  /// A key that the collateral pays counts as its hash.
+  #[rstest]
+  fn collateral_key_is_its_hash() {
+    let mut ptx = with_internal_collateral();
+    let mut script = vec![33, 2];
+    script.extend([1; 32]);
+    script.push(0xac);
+    let script = ScriptPubKeyBuf::from_bytes(script);
+    ptx.key_id_owner = EcdsaPkBytes::from_bytes(&script.as_bytes()[1..34]).unwrap().hash();
+    ptx.collateral_index = 0;
+    let output = TxOut::new(SignedAmount::from_sat(REGULAR_COLLATERAL).unwrap(), script);
+    let tx = Transaction::new(3, TxType::ProviderRegister, Vec::new(), vec![output], 0, Vec::new());
+    assert_eq!(ptx.check_collateral(&tx), Some(ProTxInvalid::CollateralKeyReuse));
+  }
+
+  /// A shared collateral pays the shared collateral script alone.
+  #[rstest]
+  fn shared_collateral_pays_its_script() {
+    let raw = vec_from_hex(REGTEST[2].1);
+    let tx = Transaction::decode(&mut &raw[..]).unwrap();
+    let ptx = regtest(REGTEST[2].0);
+    assert_eq!(ptx.check_collateral(&tx), None);
+    let mut outputs = tx.outputs().clone();
+    outputs[1] = TxOut::new(outputs[1].value(), p2pkh(1));
+    let tx = Transaction::new(
+      3,
+      tx.tx_type(),
+      tx.inputs().clone(),
+      outputs,
+      0,
+      tx.extra_payload().clone(),
+    );
+    assert_eq!(ptx.check_collateral(&tx), Some(ProTxInvalid::BadSharedCollateralScript));
   }
 
   #[rstest]
