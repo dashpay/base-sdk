@@ -113,10 +113,9 @@ impl_payload!(ProRegTx);
 
 /// The address a payout script pays, or the script in hex.
 fn payee_string(script: &ScriptPubKeyBuf, ctx: &AddrParams) -> String {
-  let script = script.as_bytes();
   Recipient::from_script(script)
-    .and_then(|r| r.to_base58c(ctx))
-    .unwrap_or_else(|| script.to_lower_hex_string())
+    .and_then(|r| r.to_address(ctx))
+    .unwrap_or_else(|| script.as_bytes().to_lower_hex_string())
 }
 
 impl BaseCodec for ProRegTx {
@@ -448,7 +447,6 @@ impl fmt::Display for ProRegTx {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
-  use crate::provider::share::tests::script;
   use crate::sign::tests::consent_signs_the_payload;
   use crate::types::{AddrV2, NIEntry, NIError, NIPurpose, NetInfoV2, ServiceV2};
 
@@ -654,7 +652,7 @@ mod tests {
   fn refund_to(share: &CollateralShare, key: PubKeyHash) -> CollateralShare {
     CollateralShare::new(
       share.amount(),
-      script(Recipient::PubKeyHash(key)),
+      Recipient::PubKeyHash(key).to_script(),
       share.script_reward().clone(),
       share.key_id_owner(),
     )
@@ -663,7 +661,9 @@ mod tests {
   #[rstest]
   #[case::payout_to_owner(
     registration(),
-    |ptx: &mut ProRegTx| ptx.payouts[0] = PayoutShare::new(script(Recipient::PubKeyHash(ptx.key_id_owner)), MAX_REWARD),
+    |ptx: &mut ProRegTx| {
+      ptx.payouts[0] = PayoutShare::new(Recipient::PubKeyHash(ptx.key_id_owner).to_script(), MAX_REWARD);
+    },
     ProTxInvalid::PayoutKeyReuse
   )]
   #[case::unshared_early_period(

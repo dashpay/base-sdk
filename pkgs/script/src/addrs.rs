@@ -4,19 +4,20 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! Address definitions and network parameters.
+//! Output script classification and addressing.
 
 use crate::prelude::*;
-use crate::{opcode::Opcode, PubKeyHash, ScriptHash};
+use crate::{error::ParseAddressError, opcode::Opcode, PubKeyHash, ScriptHash};
 
-use base58ck::decode_check;
+use base58ck::decode_check_to_array;
+use bitcoin_primitives::script::{Builder, ScriptPubKey, ScriptPubKeyBuf};
 use dash_num::Hash160;
 use dash_params::AddrParams;
 use dash_pkc::ecdsa::EcdsaPkBytes;
-use dash_types::codec::{BaseCodec, EncodeBuf};
+use dash_types::codec::BaseCodec;
 use dash_types::{type_cvrt, type_id::Unencodable, Hashable, Numeric};
 
-/// Recipient parsed from address.
+/// Recipient of a transaction output.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Unencodable)]
 #[cfg_attr(feature = "serde", derive(::serde::Serialize, ::serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "type", content = "data"))]
@@ -37,49 +38,33 @@ pub enum Recipient {
 
 impl Recipient {
   /// Parse a scriptPubKey. Returns `None` for unrecognized patterns.
-  pub fn from_script(script: &[u8]) -> Option<Self> {
-    let len = script.len();
-
-    // P2PKH: OP_DUP OP_HASH160 <20 bytes> OP_EQUALVERIFY OP_CHECKSIG
-    if len == 25
-      && script[0] == Opcode::Dup.to_base()
-      && script[1] == Opcode::Hash160.to_base()
-      && script[2] == Hash160::LEN as u8
-      && script[23] == Opcode::EqualVerify.to_base()
-      && script[24] == Opcode::CheckSig.to_base()
-    {
-      let bytes: &[u8; Hash160::LEN] = script[3..23].try_into().ok()?;
-      return Some(Self::PubKeyHash(PubKeyHash::from(*bytes)));
+  pub fn from_script(script: &ScriptPubKey) -> Option<Self> {
+    let bytes = script.as_bytes();
+    if script.is_p2pkh() {
+      let hash: [u8; Hash160::LEN] = bytes[3..23].try_into().ok()?;
+      return Some(Self::PubKeyHash(PubKeyHash::from(hash)));
     }
-
-    // P2SH: OP_HASH160 <20 bytes> OP_EQUAL
-    if len == 23
-      && script[0] == Opcode::Hash160.to_base()
-      && script[1] == Hash160::LEN as u8
-      && script[22] == Opcode::Equal.to_base()
-    {
-      let bytes: &[u8; Hash160::LEN] = script[2..22].try_into().ok()?;
-      return Some(Self::ScriptHash(ScriptHash::from(*bytes)));
+    if script.is_p2sh() {
+      let hash: [u8; Hash160::LEN] = bytes[2..22].try_into().ok()?;
+      return Some(Self::ScriptHash(ScriptHash::from(hash)));
     }
-
-    // P2PK: <33 or 65 byte pubkey> OP_CHECKSIG
-    if (len == 35 || len == 67) && script[0] as usize == len - 2 && script[len - 1] == Opcode::CheckSig.to_base() {
-      let pk = EcdsaPkBytes::from_bytes(&script[1..len - 1])?;
-      return Some(Self::PubKey(pk));
-    }
-
-    // OP_RETURN
-    if script.first() == Some(&Opcode::Return.to_base()) {
+    if script.is_op_return() {
       return Some(Self::Unspendable);
     }
 
-    None
+    // P2PK: <33 or 65 byte pubkey> OP_CHECKSIG
+    match bytes {
+      [len, key @ .., op] if usize::from(*len) == key.len() && *op == Opcode::CheckSig.to_base() => {
+        EcdsaPkBytes::from_bytes(key).map(Self::PubKey)
+      }
+      _ => None,
+    }
   }
 
-  /// Encode as a Base58Check address.
+  /// Encode as an address.
   ///
   /// Returns `None` for `Unspendable`, which has no address form.
-  pub fn to_base58c(&self, params: &AddrParams) -> Option<String> {
+  pub fn to_address(&self, params: &AddrParams) -> Option<String> {
     match self {
       Self::PubKeyHash(h) => Some(h.to_base58c(params.pubkey_addr)),
       Self::ScriptHash(h) => Some(h.to_base58c(params.script_addr)),
@@ -88,53 +73,58 @@ impl Recipient {
     }
   }
 
-  /// Decode a Base58Check address string.
+  /// Parse an address.
   ///
-  /// Returns `None` when the string is not a valid P2PKH or P2SH address for
-  /// the given network parameters.
-  pub fn from_base58c(s: &str, params: &AddrParams) -> Option<Self> {
-    let data = decode_check(s).ok()?;
-    if data.len() != 21 {
-      return None;
-    }
-    let hash: [u8; Hash160::LEN] = data[1..].try_into().ok()?;
-    if data[0] == params.pubkey_addr {
-      Some(Self::PubKeyHash(PubKeyHash::from(hash)))
-    } else if data[0] == params.script_addr {
-      Some(Self::ScriptHash(ScriptHash::from(hash)))
+  /// # Errors
+  ///
+  /// - [`ParseAddressError::InvalidChar`] if `s` has a character outside the
+  ///   alphabet.
+  /// - [`ParseAddressError::InvalidChecksum`] if the checksum does not match.
+  /// - [`ParseAddressError::InvalidLength`] if the payload has the wrong
+  ///   length.
+  /// - [`ParseAddressError::UnknownVersion`] if the version is not P2PKH or
+  ///   P2SH in `params`.
+  pub fn from_address(s: &str, params: &AddrParams) -> Result<Self, ParseAddressError> {
+    let [version, hash @ ..] = decode_check_to_array::<{ Hash160::LEN + 1 }>(s).map_err(|e| {
+      if let Some(c) = e.invalid_character() {
+        ParseAddressError::InvalidChar(c)
+      } else if e.incorrect_checksum().is_some() {
+        ParseAddressError::InvalidChecksum
+      } else {
+        ParseAddressError::InvalidLength
+      }
+    })?;
+    if version == params.pubkey_addr {
+      Ok(Self::PubKeyHash(PubKeyHash::from(hash)))
+    } else if version == params.script_addr {
+      Ok(Self::ScriptHash(ScriptHash::from(hash)))
     } else {
-      None
+      Err(ParseAddressError::UnknownVersion(version))
     }
   }
 
   /// Encode as a scriptPubKey.
-  pub fn to_script(&self, buf: &mut impl EncodeBuf) {
-    match self {
-      Self::PubKeyHash(h) => {
-        buf.push(Opcode::Dup.to_base());
-        buf.push(Opcode::Hash160.to_base());
-        buf.push(Hash160::LEN as u8);
-        h.encode(buf);
-        buf.push(Opcode::EqualVerify.to_base());
-        buf.push(Opcode::CheckSig.to_base());
-      }
-      Self::ScriptHash(h) => {
-        buf.push(Opcode::Hash160.to_base());
-        buf.push(Hash160::LEN as u8);
-        h.encode(buf);
-        buf.push(Opcode::Equal.to_base());
-      }
+  pub fn to_script(&self) -> ScriptPubKeyBuf {
+    let script = match self {
+      Self::PubKeyHash(h) => Builder::new()
+        .push_opcode(Opcode::Dup.into())
+        .push_opcode(Opcode::Hash160.into())
+        .push_slice(h.as_bytes())
+        .push_opcode(Opcode::EqualVerify.into())
+        .push_opcode(Opcode::CheckSig.into()),
+      Self::ScriptHash(h) => Builder::new()
+        .push_opcode(Opcode::Hash160.into())
+        .push_slice(h.as_bytes())
+        .push_opcode(Opcode::Equal.into()),
       Self::PubKey(pk) => {
-        let bytes = pk.as_bytes();
-        buf.push(bytes.len() as u8);
-        // nosemgrep: codec-no-raw-extend
-        buf.extend_from_slice(bytes);
-        buf.push(Opcode::CheckSig.to_base());
+        // The length prefix of an encoded key is also its push opcode.
+        let mut key = Vec::new();
+        pk.encode(&mut key);
+        Builder::from(key).push_opcode(Opcode::CheckSig.into())
       }
-      Self::Unspendable => {
-        buf.push(Opcode::Return.to_base());
-      }
-    }
+      Self::Unspendable => Builder::new().push_opcode(Opcode::Return.into()),
+    };
+    script.into_script()
   }
 }
 
@@ -185,8 +175,8 @@ mod tests {
     "0000000000000000000000000000000000000000000000000000000000000000",
     "ac",
   ));
-  // The generator's X with a Y that is not its square root: likewise well-formed,
-  // just as unspendable.
+  // The generator's X with a Y that is not its square root: likewise
+  // well-formed, just as unspendable.
   const P2PK_BAD_Y: [u8; 67] = hex!(concat!(
     "41",
     "04",
@@ -209,7 +199,7 @@ mod tests {
   #[case::op_return_data(&hex!("6a04deadbeef"), Recipient::Unspendable)]
   #[case::op_return_bare(&[Opcode::Return.to_base()], Recipient::Unspendable)]
   fn from_script_matches(#[case] script: &[u8], #[case] expected: Recipient) {
-    assert_eq!(Recipient::from_script(script), Some(expected));
+    assert_eq!(Recipient::from_script(ScriptPubKey::from_bytes(script)), Some(expected));
   }
 
   #[rstest]
@@ -220,7 +210,7 @@ mod tests {
   #[case::p2pk_y_not_a_root(&P2PK_BAD_Y, &P2PK_BAD_Y[1..66])]
   fn from_script_p2pk(#[case] script: &[u8], #[case] key_bytes: &[u8]) {
     assert!(matches!(
-      Recipient::from_script(script),
+      Recipient::from_script(ScriptPubKey::from_bytes(script)),
       Some(Recipient::PubKey(pk)) if pk.as_bytes() == key_bytes
     ));
   }
@@ -245,7 +235,7 @@ mod tests {
   #[case::p2sh_pushdata2(&hex!("4d1400000000000000000000000000000000000000000087"))]
   #[case::p2sh_pushdata4(&hex!("4e14000000000000000000000000000000000000000000000087"))]
   fn from_script_rejects(#[case] script: &[u8]) {
-    assert!(Recipient::from_script(script).is_none());
+    assert!(Recipient::from_script(ScriptPubKey::from_bytes(script)).is_none());
   }
 
   #[rstest]
@@ -256,8 +246,9 @@ mod tests {
     Some("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqy"),
   )]
   #[case::op_return(&hex!("6a00"), None)]
-  fn to_base58c_address(#[case] script: &[u8], #[case] expected: Option<&str>) {
-    let addr = Recipient::from_script(script).and_then(|r| r.to_base58c(Network::Main.addr()));
+  fn to_address_encodes(#[case] script: &[u8], #[case] expected: Option<&str>) {
+    let addr =
+      Recipient::from_script(ScriptPubKey::from_bytes(script)).and_then(|r| r.to_address(Network::Main.addr()));
     assert_eq!(addr.as_deref(), expected);
   }
 
@@ -270,36 +261,33 @@ mod tests {
   #[case::p2pk_odd(&P2PK_COMP_ODD)]
   #[case::p2pk_uncomp(&P2PK_UNCOMP)]
   fn to_script_round_trips(#[case] script: &[u8]) {
-    let recipient = Recipient::from_script(script).unwrap();
-    let mut buf = Vec::new();
-    recipient.to_script(&mut buf);
-    assert_eq!(buf.as_slice(), script);
+    let recipient = Recipient::from_script(ScriptPubKey::from_bytes(script)).unwrap();
+    assert_eq!(recipient.to_script().as_bytes(), script);
   }
 
   #[rstest]
   fn unspendable_to_script_drops_operand() {
-    let recipient = Recipient::from_script(&hex!("6a04deadbeef")).unwrap();
-    let mut buf = Vec::new();
-    recipient.to_script(&mut buf);
-    assert_eq!(buf.as_slice(), &[Opcode::Return.to_base()]);
+    let recipient = Recipient::from_script(ScriptPubKey::from_bytes(&hex!("6a04deadbeef"))).unwrap();
+    assert_eq!(recipient.to_script().as_bytes(), &[Opcode::Return.to_base()]);
   }
 
   #[rstest]
   #[case::p2pkh("XdywTHuctyLo75vU4gjnVFeve7erBRcpzP", Recipient::PubKeyHash(PubKeyHash::from([0x24; Hash160::LEN])))]
   #[case::p2sh("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqy", Recipient::ScriptHash(ScriptHash::from([0x24; Hash160::LEN])))]
-  fn from_base58c_round_trips(#[case] addr: &str, #[case] expected: Recipient) {
-    let recipient = Recipient::from_base58c(addr, Network::Main.addr()).unwrap();
+  fn from_address_round_trips(#[case] addr: &str, #[case] expected: Recipient) {
+    let recipient = Recipient::from_address(addr, Network::Main.addr()).unwrap();
     assert_eq!(recipient, expected);
-    assert_eq!(recipient.to_base58c(Network::Main.addr()).as_deref(), Some(addr));
+    assert_eq!(recipient.to_address(Network::Main.addr()).as_deref(), Some(addr));
   }
 
   #[rstest]
-  // Valid Base58Check, but the testnet version byte matches no MAINNET kind.
-  #[case::wrong_version("yPcYUEz4LWzsSpr1dY4BXH5GvQ9DdCV6cv")]
-  #[case::bad_checksum("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqz")]
-  #[case::not_base58("not an address")]
-  #[case::empty("")]
-  fn from_base58c_rejects(#[case] addr: &str) {
-    assert!(Recipient::from_base58c(addr, Network::Main.addr()).is_none());
+  // The testnet version byte matches no mainnet address type.
+  #[case::wrong_version("yPcYUEz4LWzsSpr1dY4BXH5GvQ9DdCV6cv", ParseAddressError::UnknownVersion(140))]
+  #[case::bad_checksum("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovqz", ParseAddressError::InvalidChecksum)]
+  #[case::not_base58("not an address", ParseAddressError::InvalidChar(b' '))]
+  #[case::empty("", ParseAddressError::InvalidLength)]
+  #[case::missing_byte("7VhkNn2LJ9YE35ZGbWkfPjKisrCFT7ovq", ParseAddressError::InvalidLength)]
+  fn from_address_rejects(#[case] addr: &str, #[case] expected: ParseAddressError) {
+    assert_eq!(Recipient::from_address(addr, Network::Main.addr()), Err(expected));
   }
 }
