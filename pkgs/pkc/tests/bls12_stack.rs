@@ -9,8 +9,9 @@
 #![cfg(all(feature = "bls", any(target_os = "linux", target_os = "macos")))]
 #![expect(clippy::unwrap_used, unsafe_code, reason = "test code that reads the stack")]
 
+use dash_dev::rng::RngSeeded;
 use dash_pkc::__deps::blst::blst_p1;
-use dash_pkc::bls::{BlsScChia, BlsScIetf, BlsScheme};
+use dash_pkc::bls::{BlsBlinding, BlsError, BlsScChia, BlsScIetf, BlsScheme};
 use dash_pkc::bls12::{Bls12PublicKey, Bls12SecretKey, Bls12Signature};
 use rstest::rstest;
 
@@ -172,6 +173,39 @@ where
 #[case::ietf_as_chia(assert_shared_layouts_are_wiped::<BlsScIetf, BlsScChia>)]
 fn shared_keys_are_wiped(#[case] assertion: fn()) {
   assertion();
+}
+
+/// The factor that `blind` returns is its one copy, so nothing of the scalar
+/// or of its encoding stays once the caller drops it.
+#[test]
+fn blinding_factors_are_wiped() {
+  type Key = Bls12PublicKey<BlsScIetf>;
+  /// A factor for `pk`, which the seed of the generator fixes.
+  fn blind(pk: &Key) -> Result<BlsBlinding<Key>, BlsError> {
+    let blinded = BlsBlinding::blind(pk, b"DASH_PKC_TEST_BLIND_", b"abc", &mut RngSeeded(7));
+    blinded.map(|(blinding, _)| blinding)
+  }
+  /// The scalar as the factor holds it.
+  fn scalar(blinding: &BlsBlinding<Key>) -> Vec<u8> {
+    let bytes = std::ptr::from_ref(blinding).cast::<u8>();
+    unsafe { std::slice::from_raw_parts(bytes, size_of::<BlsBlinding<Key>>()) }.to_vec()
+  }
+
+  let pk = Bls12SecretKey::<BlsScIetf>::from_ikm(&[7; 32]).unwrap().public_key();
+  let blinding = blind(&pk).unwrap();
+  let (encoding, scalar) = (blinding.to_bytes().to_vec(), scalar(&blinding));
+  assert_eq!(scalar.len(), 32);
+  // The result drops where `blind` wrote it, as a move would copy it.
+  let (_, made, stack) = residue(pk, |pk| {
+    BlsBlinding::blind(pk, b"DASH_PKC_TEST_BLIND_", b"abc", &mut RngSeeded(7)).is_ok()
+  });
+  assert!(made);
+  for (secret, name) in [(&encoding, "encoding"), (&scalar, "scalar")] {
+    let at = stack
+      .windows(16)
+      .position(|bytes| secret.windows(16).any(|part| part == bytes));
+    assert_eq!(at.map(|at| RESIDUE_LEN - at), None, "{name}");
+  }
 }
 
 #[rstest]

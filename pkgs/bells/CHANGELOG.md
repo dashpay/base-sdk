@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The `portable` feature, which builds the curves for hosts below the system requirements.
+- `CurveOps`, which hashes into G1 under any tag and checks products of pairings, and `G2Prepared`, which it takes.
 
 ### Changed
 

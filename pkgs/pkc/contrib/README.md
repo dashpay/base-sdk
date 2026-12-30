@@ -12,6 +12,7 @@ published test suite, or SageMath over the derivation of bells.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `aes_cbc_pkcs5.json5` | _Not applicable_ | | | | | | ✅ |
 | `bls12_aggregate.json5` | `gen_aggregate.cpp` | ✅ | | | | | |
+| `bls12_blind.json5` | `regen_bls12_blind.py` | | | | | ✅ | |
 | `bls12_envelope.json5` | `gen_envelope.cpp` | ✅ | | | | | |
 | `bls12_hash.json5` | `gen_hash.cpp` | ✅ | | | | | |
 | `bls12_keygen.json5` | `gen_keygen.cpp` | ✅ | | | | | |
@@ -22,6 +23,7 @@ published test suite, or SageMath over the derivation of bells.
 | `bls12_sign.json5` | `gen_sign.cpp` | ✅ | | | | | |
 | `bls12_threshold.json5` | `gen_threshold.cpp` | ✅ | | | | | |
 | `bls24_aggregate.json5` | `regen_bls24.py` | | | | | ✅ | |
+| `bls24_blind.json5` | `regen_bls24.py` | | | | | ✅ | |
 | `bls24_sign.json5` | `regen_bls24.py` | | | | | ✅ | |
 | `bls24_threshold.json5` | `regen_bls24.py` | | | | | ✅ | |
 | `chacha20_keystream.json5` | `gen_chacha20.cpp` | ✅ | | | | | |
@@ -63,9 +65,19 @@ they required transcription in order to be consumed here.
 encapsulates each vector again with ELIP-0222's reference implementation, then seals with the pure-Python HKDF-SHA256 and
 AES-256-GCM of [tlslite-ng](https://github.com/tlsfuzzer/tlslite-ng).
 
-The BLS24 corpora sign, deal shares and aggregate the inputs of `pkgs/bells/corpus` under SageMath, over the curve of
-bells' `gen_sage.py`, the reference code of RFC 9380 that it hashes by and the Miller loop of snark-2-chains that it
-pairs by. `pkgs/bells/contrib/README.md` describes how they key their rows.
+The BLS24 corpora sign, blind, deal shares and aggregate the inputs of `pkgs/bells/corpus` under SageMath, over the
+curve of bells' `gen_sage.py`, the reference code of RFC 9380 that it hashes by and the Miller loop of snark-2-chains
+that it pairs by. `pkgs/bells/contrib/README.md` describes how they key their rows.
+
+`bls12_blind.json5` blinds abc under SageMath over BLS12-381, after the key that signs it, which `regen_bls12_blind.py`
+hashes into G2 by the reference code of RFC 9380, once that code reproduces the vectors of its suite. Its keys and
+factors are 1, 13, `1 / 13`, `r - 1` and the outputs of `hash_to_field` under the tag `DASH_PKC_TEST_SCALAR_`. Its rows
+are keyed by the rules of `pkgs/bells/contrib/README.md`.
+
+A row of either blind corpus holds what a signer and a user refuse as well. `moved_blinded` and `moved_answer` are the
+blinded message and the answer plus a point of small order, 13 on BLS12-381 and 3 on BLS24-509, which leaves the group
+of signatures. The key of that order and the factor of its inverse take the point to infinity, so their products are
+in the group again. `other_answer` is the answer of the key `k + 1`.
 
 The SLH-DSA corpora hold the SLH-DSA-SHA2-128s test groups of NIST's ACVP-Server, as the published files cover every
 parameter set are heavy to read and process. `regen_acvp.py` writes them from the commit pinned by the
@@ -118,6 +130,13 @@ written unless every corpus is computed.
 
 ```bash
 pkgs/pkc/contrib/regen_bls24.py
+```
+
+`regen_bls12_blind.py` requires Python 3.11.4 or later, Git, and the `corpora` extra of `pyproject.toml`. It fetches
+the pinned reference code of RFC 9380. Nothing is written unless the corpus is computed.
+
+```bash
+pkgs/pkc/contrib/regen_bls12_blind.py
 ```
 
 To write the corpora from another release, check the submodule out, then fetch and check out the release's tag and stage

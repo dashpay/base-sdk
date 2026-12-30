@@ -107,6 +107,10 @@ MESSAGES = [
   ("the bytes 0 to 31, the width of a digest", bytes(range(32))),
 ]
 
+# The tag that blinded messages hash under, which no signature of the curve
+# uses.
+BLIND_DST = "BELLS_TEST_BLIND_"
+
 # The five messages of the vectors of appendix J of RFC 9380.
 HASH_MESSAGES = [
   ("the empty message", b""),
@@ -802,6 +806,29 @@ class Derived:
       key, row = scalar(name, sk, "sk")
       return key, {Key(msg.hex(), note): row for note, msg in MESSAGES}
 
+    # A blinding factor is never zero, so the edges start at 1. The key 3 and
+    # the inverse of the factor 1 / 3 take a point of order 3 to infinity.
+    factors = [
+      ("1", 1),
+      ("r - 1", r - 1),
+      ("1 / 3", pow(3, -1, r)),
+      (None, keys[2]),
+    ]
+
+    def blinded(name: str | None, sk: int) -> tuple[str, dict]:
+      """Return the key of *sk* and the factors that blind abc for it."""
+      key, row = scalar(name, sk, "sk")
+      by_factor = {}
+      for factor_name, factor in factors:
+        factor_key, factor_row = scalar(factor_name, factor, "factor")
+        by_factor[factor_key] = {
+          **row,
+          **factor_row,
+          "msg": MESSAGES[1][1].hex(),
+          "dst": BLIND_DST,
+        }
+      return key, by_factor
+
     thresholds: dict = {}
     for threshold, count in THRESHOLDS:
       thresholds.setdefault(str(threshold), {})[str(count)] = {
@@ -845,6 +872,15 @@ class Derived:
         "Coefficients of a polynomial, the constant first, and the ids that"
         " sign abc, by threshold and count.",
         thresholds,
+      ),
+      (
+        "blind",
+        f"Secret keys and the factors that blind abc under {BLIND_DST}, by key"
+        " then factor.",
+        dict(
+          blinded(name, sk)
+          for name, sk in [("1", 1), ("3", 3), (None, keys[0])]
+        ),
       ),
     ]
 

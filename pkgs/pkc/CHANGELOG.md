@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `bls::BlsCurve`, which names the byte types of a curve, implemented by the markers `bls::Bls12` and `bls::Bls24`.
 - `bls::BlsKey`, the decoding, verification, aggregation and threshold operations over any `bls::BlsCurve`, with batch
   verification of signatures and of secret key shares, implemented by `Bls12PublicKey<BlsScIetf>` and `Bls24PublicKey`.
+- `bls::BlsBlind`, blind signatures over any `bls::BlsCurve` that hash the signing key before the message, implemented
+  by `Bls12PublicKey<BlsScIetf>` and `Bls24PublicKey`. `bls::BlsBlindSk` signs blinded messages and reads and writes
+  its scalar, `bls::BlsBlinding` blinds them and unblinds the answers, and `bls::BlsBlindedMsg`, `bls::BlsBlindedSig`
+  and `bls::BlsBlindSig` hold the points.
 
 ### Changed
 
