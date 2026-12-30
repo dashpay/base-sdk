@@ -6,11 +6,14 @@
 
 //! Field arithmetic by the kernel of the target, else by portable code.
 
+#[cfg(all(target_pointer_width = "64", not(cpubits = "32")))]
+use super::divstep;
 use super::portable;
 use super::wide::{wide_terms, Wide};
 
 use crypto_bigint::modular::{ConstMontyForm, ConstMontyParams};
 use crypto_bigint::{Uint, Word};
+use subtle::CtOption;
 use zeroize::Zeroizing;
 
 use core::marker::PhantomData;
@@ -271,6 +274,35 @@ pub(crate) fn pow_vartime<M: ConstMontyParams<L>, const L: usize>(
     left = low;
   }
   power
+}
+
+/// Returns the inverse of `a` in constant time, none for zero. Words of 64
+/// bits take division steps.
+pub(crate) fn invert<M: ConstMontyParams<L>, const L: usize>(
+  a: &ConstMontyForm<M, L>,
+) -> CtOption<ConstMontyForm<M, L>> {
+  cfg_if::cfg_if! {
+    if #[cfg(all(target_pointer_width = "64", not(cpubits = "32")))] {
+      divstep::invert(a)
+    } else {
+      a.invert().into()
+    }
+  }
+}
+
+/// Returns the inverse of `a`, none for zero, in time that may vary with
+/// `a`. Words of 64 bits take the division steps of [`invert`], the faster
+/// of the two.
+pub(crate) fn invert_vartime<M: ConstMontyParams<L>, const L: usize>(
+  a: &ConstMontyForm<M, L>,
+) -> Option<ConstMontyForm<M, L>> {
+  cfg_if::cfg_if! {
+    if #[cfg(all(target_pointer_width = "64", not(cpubits = "32")))] {
+      invert(a).into()
+    } else {
+      a.invert_vartime().into()
+    }
+  }
 }
 
 #[cfg(all(
