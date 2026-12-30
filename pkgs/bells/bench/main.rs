@@ -88,6 +88,11 @@ fn fp_invert<P: Bls24Params>(bencher: Bencher) {
   bencher.bench(|| black_box(a).invert());
 }
 
+fn fp_is_square<P: Bls24Params>(bencher: Bencher) {
+  let a = fp::<P>(1);
+  bencher.bench(|| black_box(a).is_square());
+}
+
 fn fp_sqrt<P: Bls24Params>(bencher: Bencher) {
   let a = fp::<P>(1).square();
   bencher.bench(|| black_box(a).sqrt());
@@ -416,7 +421,7 @@ where
 /// Declares the benchmarks of the curve of `$params`.
 macro_rules! curve {
   ($params:ty) => {
-    curve!(@plain $params: fp_mul fp_square fp_invert fp_sqrt fp24_mul fp24_square fp24_cyclotomic_square);
+    curve!(@plain $params: fp_mul fp_square fp_invert fp_is_square fp_sqrt fp24_mul fp24_square fp24_cyclotomic_square);
     curve!(@plain $params: fp4_mul fp4_square fp4_sum_of_two_products);
     curve!(@plain $params: g1_mul g2_mul g1_mul_vartime g2_mul_vartime g1_decode g2_decode);
     curve!(@plain $params: hash g2_prepare miller miller_prepared final_exp pairing);

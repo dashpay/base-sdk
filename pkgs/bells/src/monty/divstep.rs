@@ -90,18 +90,25 @@ fn combine<const L: usize, const N: usize>(terms: [(&Uint<L>, i64); N]) -> Uint<
 /// The rows of the matrix follow `g` and `f`. The row of `f` doubles where
 /// the row of `g` would halve, so both hold whole numbers.
 ///
+/// A `count` gathers the symbol of `g` over `f` modulo 4. Its low bit follows
+/// the sign of `f`, by the sign of `c` within a batch. A step reads the three
+/// low bits of its `f`, which a batch of [`STEPS`] leaves exact.
+///
 /// # References
 ///
 /// - Theorem 9.4, "Fast constant-time gcd computation and modular inversion", IACR ePrint 2019/266 <https://eprint.iacr.org/2019/266>
 /// - Algorithm 6, "JumpDivsteps_k for Kronecker symbol", "Faster Constant-time Evaluation of the Kronecker Symbol with Application to Elliptic Curve Hashing", IACR ePrint 2023/1261 <https://eprint.iacr.org/2023/1261>
+/// - Theorem 3.5, Section 3.2, "Word-oriented JumpDivsteps version", "Faster Constant-time Evaluation of the Kronecker Symbol with Application to Elliptic Curve Hashing", IACR ePrint 2023/1261 <https://eprint.iacr.org/2023/1261>
 #[inline(always)]
-fn batch<const L: usize>(numbers: &mut [Uint<L>; 2], delta: &mut i64) -> Zeroizing<Matrix> {
+fn batch<const L: usize>(numbers: &mut [Uint<L>; 2], delta: &mut i64, count: Option<&mut i64>) -> Zeroizing<Matrix> {
   let (mut g, mut f) = (numbers[0].as_words()[0] as i64, numbers[1].as_words()[0] as i64);
   let [[mut a, mut b], [mut c, mut e]] = [[1i64, 0], [0, 1]];
+  let mut changes = 0;
   for _ in 0..STEPS {
     // All ones for an odd `g`, and for a delta above zero.
     let (odd, above) = (-(g & 1), !(*delta >> (i64::BITS - 1)));
     let swap = odd & above;
+    let before = f;
     // Returns what the step adds to `g`, which is `y`, its negative or zero.
     let term = |y: i64| (y ^ above).wrapping_sub(above) & odd;
     // Returns what the step leaves in `f`, which is `x` where it swaps.
@@ -110,9 +117,16 @@ fn batch<const L: usize>(numbers: &mut [Uint<L>; 2], delta: &mut i64) -> Zeroizi
     (c, a) = (pick(c, a) << 1, a.wrapping_add(term(c)));
     (e, b) = (pick(e, b) << 1, b.wrapping_add(term(e)));
     *delta = pick(*delta + 2, 2 - *delta);
+    // Two for the reciprocity of a swap and for the symbol of two over `f`.
+    changes += ((before & f) ^ (f >> 1)) & 2;
+    changes += (changes & 1) ^ i64::from(c < 0);
   }
   let [g, f] = &*numbers;
   *numbers = [combine([(g, a), (f, b)]), combine([(g, c), (f, e)])];
+  if let Some(count) = count {
+    *count += changes;
+    *count += (*count & 1) ^ i64::from(negative(&numbers[1]).to_u8());
+  }
   Zeroizing::new([[a, b], [c, e]])
 }
 
@@ -156,13 +170,32 @@ pub(super) fn invert<M: ConstMontyParams<L>, const L: usize>(
   let mut coefficients = Zeroizing::new([*M::PARAMS.r2(), Uint::ZERO]);
   let mut delta = Zeroizing::new(1);
   for _ in 0..const { batches::<M, L>() } {
-    let matrix = batch(&mut numbers, &mut delta);
+    let matrix = batch(&mut numbers, &mut delta, None);
     *coefficients = matrix.map(|row| divide::<M, L>(&coefficients, row));
   }
   let [_, f] = &*numbers;
   let inverse = Zeroizing::new(coefficients[1].wrapping_neg_if(negative(f)));
   let inverse = inverse.wrapping_add(&Uint::ZERO.ct_select(modulus, negative(&inverse)));
   CtOption::new(ConstMontyForm::from_montgomery(inverse), is_unit(f).into())
+}
+
+/// Returns the Jacobi symbol of `form` over the modulus of `M` in constant
+/// time, zero where they share a factor. The Montgomery radix is a square,
+/// so the symbol of the form is that of its element.
+///
+/// # References
+///
+/// - Algorithm 7, "Kronecker symbol based on JumpDivsteps", "Faster Constant-time Evaluation of the Kronecker Symbol with Application to Elliptic Curve Hashing", IACR ePrint 2023/1261 <https://eprint.iacr.org/2023/1261>
+#[inline(never)]
+pub(super) fn symbol<M: ConstMontyParams<L>, const L: usize>(form: &ConstMontyForm<M, L>) -> i8 {
+  let mut numbers = Zeroizing::new([*form.as_montgomery(), *M::PARAMS.modulus().as_ref()]);
+  let (mut delta, mut count) = (Zeroizing::new(1), Zeroizing::new(0));
+  for _ in 0..const { batches::<M, L>() } {
+    batch(&mut numbers, &mut delta, Some(&mut count));
+  }
+  // An odd count rounds up, and the even count is zero or two modulo 4.
+  let count = (*count + (*count & 1)) & 2;
+  is_unit(&numbers[1]).select_i64(0, 1 - count) as i8
 }
 
 #[cfg(all(test, feature = "p509"))]
@@ -210,6 +243,14 @@ mod tests {
     for form in forms() {
       let expected: Option<Form> = form.invert().into();
       assert_eq!(Option::from(invert(&form)), expected, "{form:?}");
+    }
+  }
+
+  /// The symbol is that of `crypto-bigint`, zero for zero.
+  #[rstest]
+  fn symbols_match_crypto_bigint() {
+    for form in forms() {
+      assert_eq!(symbol(&form), form.jacobi_symbol() as i8, "{form:?}");
     }
   }
 }
