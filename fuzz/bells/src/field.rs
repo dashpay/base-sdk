@@ -168,7 +168,9 @@ fn assert_base_field<P: Bls24Params>(operands: &[(u8, [u8; Int::BYTES]); OPERAND
   assert_eq!(inverse, a.invert_mod(&p).into_option(), "inverse");
   assert_eq!(bool::from(x.is_odd()), a.is_odd().to_bool(), "parity");
   // As `p = 3 mod 4`, `-1` is no square, so `a` or `-a` has a root.
-  match Option::<P::Fp>::from(x.sqrt()) {
+  let root = Option::<P::Fp>::from(x.sqrt());
+  assert_eq!(bool::from(x.is_square()), root.is_some(), "quadratic character");
+  match root {
     Some(root) => assert_eq!(integer(&root).square_mod(&p), a, "square root"),
     None => {
       let root = Option::<P::Fp>::from((-x).sqrt()).map(|root| integer(&root).square_mod(&p));

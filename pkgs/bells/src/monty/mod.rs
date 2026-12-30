@@ -27,6 +27,7 @@ mod wide;
 mod x86_64v3;
 
 pub(crate) use self::kernel::{
-  add, double, invert, invert_vartime, mul, neg, pow_vartime, reduce, square, sub, sum_of_products, wide_product,
+  add, double, invert, invert_vartime, is_square, mul, neg, pow_vartime, reduce, square, sub, sum_of_products,
+  wide_product,
 };
 pub(crate) use self::wide::{wide_terms, Wide};

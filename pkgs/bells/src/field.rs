@@ -716,7 +716,7 @@ impl<P: Bls24Params, const L: usize> BaseField for Fp<P, L> {
   /// The Jacobi symbol, which takes fewer steps than the power of a square
   /// root.
   fn is_square(&self) -> Choice {
-    !(self.0.jacobi_symbol() as i8).ct_eq(&-1)
+    monty::is_square(&self.0)
   }
 
   fn is_odd(&self) -> Choice {
