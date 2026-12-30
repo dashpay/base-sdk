@@ -504,21 +504,12 @@ impl<P: Bls24Params, const L: usize> Fp<P, L> {
     } else {
       c3
     };
-    // `scaled` is `c3 / (9 * Z^4)` and `root`, `2 * BETA + 1`, squares to
-    // `-3`. As `c3` squares to `-3 * g(Z) * Z^2`, the root `c6` of `g(Z)` is
-    // `c3 / (Z * root)`, which is `-3 * Z^3 * root * scaled`.
-    let scaled = c3.mul(&inverse.square());
-    let root = <Self as BaseField>::BETA.0.double().add(&ConstMontyForm::ONE);
-    let c5 = scaled.mul(&Self::monty(8));
-    let c6 = scaled.mul(&root).mul(&z.square().mul(&z)).mul(&Self::monty(-3));
     Some(Svdw {
       z: Self(z),
       c1: Self(c1),
       c2: Self(c2),
       c3: Self(c3),
       c4: Self(c4),
-      c5: Self(c5),
-      c6: Self(c6),
     })
   }
 }
