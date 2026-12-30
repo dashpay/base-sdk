@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `bls::BlsCurve`, which names the byte types of a curve, implemented by the markers `bls::Bls12` and `bls::Bls24`.
+- `bls::BlsKey`, the decoding, verification, aggregation and threshold operations over any `bls::BlsCurve`, with batch
+  verification of signatures and of secret key shares, implemented by `Bls12PublicKey<BlsScIetf>` and `Bls24PublicKey`.
+
 ### Changed
 
 - `Bls12SecretKey::dh_exchange` and the ephemeral-static encryption and decryption of BLS12-381 wipe the shared point
@@ -15,7 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   took up to 140 KiB of stack and started the thread pool of blst.
 - The secure aggregates of `BlsScIetf` take one sum of products, which runs on the thread pool of blst from 32 keys.
   They refuse a key or a signature outside the prime-order subgroup.
+- **`bls::BlsKey` replaces `bls::BlsBatch`, whose batch verification it keeps.**
 - **`BlsScheme::secure_agg_point` takes a public key in place of its encoding.**
+- **`Bls12PublicKey::<BlsScIetf>::aggregate` and `Bls12Signature::<BlsScIetf>::aggregate` refuse keys and signatures
+  that cancel.** They return `InvalidPublicKey` and `InvalidSignature`.
 
 ## [0.5.0-beta] - 2026-12-28
 
