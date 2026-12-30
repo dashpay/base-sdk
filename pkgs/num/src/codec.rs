@@ -9,11 +9,12 @@
 /// Blanket `Hashable<Hash = Hash256>` via SHA256d of wire encoding.
 ///
 /// Also asserts that the type implements `TypeId`, producing a
-/// compile error if `#[derive(TypeId)]` was omitted.
+/// compile error if `#[derive(TypeId)]` was omitted. A leading `for[..]`
+/// declares the parameters of a generic type.
 #[macro_export]
 macro_rules! hash_impl {
-  ($($ty:ty),* $(,)?) => { $(
-    impl $crate::__deps::dash_types::Hashable for $ty {
+  (@impl [$($impl_generics:tt)*] $ty:ty) => {
+    impl<$($impl_generics)*> $crate::__deps::dash_types::Hashable for $ty {
       type Hash = $crate::Hash256;
 
       fn hash(&self) -> Self::Hash {
@@ -32,9 +33,15 @@ macro_rules! hash_impl {
         T: $crate::__deps::dash_types::type_id::TypeId,
       {
       }
-      fn _check() { _assert::<$ty>(); }
+      fn _check<$($impl_generics)*>() { _assert::<$ty>(); }
     };
-  )* };
+  };
+  (for[$($generic:tt)*] $ty:ty) => {
+    $crate::hash_impl!(@impl [$($generic)*] $ty);
+  };
+  ($($ty:ty),* $(,)?) => {
+    $($crate::hash_impl!(@impl [] $ty);)*
+  };
 }
 
 /// Declares a flat struct with `new` and generates `BaseCodec` + `Encode` +
@@ -47,22 +54,29 @@ macro_rules! hash_impl {
 macro_rules! codec_base {
   (
     $(#[$attr:meta])*
-    $vis:vis struct $name:ident {
+    $vis:vis struct $name:ident $(<$($g:ident: $bound:path),+ $(,)?>)? {
       $($(#[$fattr:meta])* $fvis:vis $field:ident: $fty:ty),+ $(,)?
     }
   ) => {
     $crate::__deps::dash_types::impl_new! {
       $(#[$attr])*
-      $vis struct $name {
+      $vis struct $name $(<$($g: $bound),+>)? {
         $($(#[$fattr])* $fvis $field: $fty),+
       }
     }
 
-    $crate::codec_base!($name, $crate::__deps::dash_types::MAX_SER_SIZE, { $($field),+ });
+    $crate::codec_base!(
+      @impl [$($($g: $bound),+)?] $name $(<$($g),+>)?,
+      $crate::__deps::dash_types::MAX_SER_SIZE,
+      { $($field),+ }
+    );
   };
-  ($ty:ty, $max:expr, { $($field:ident $(: $limit:expr)?),+ $(,)? }) => {
-    $crate::__deps::dash_types::impl_vec!($ty, { $($field $(: $limit)?),+ });
-    $crate::__deps::dash_types::impl_type!($ty, $max);
+  (@impl $generics:tt $ty:ty, $max:expr, { $($field:ident $(: $limit:expr)?),+ $(,)? }) => {
+    $crate::__deps::dash_types::impl_vec!(for $generics $ty, { $($field $(: $limit)?),+ });
+    $crate::__deps::dash_types::impl_type!(for $generics $ty, $max);
+  };
+  ($ty:ty, $max:expr, $fields:tt) => {
+    $crate::codec_base!(@impl [] $ty, $max, $fields);
   };
 }
 
@@ -75,18 +89,18 @@ macro_rules! codec_base {
 macro_rules! codec_type {
   (
     $(#[$attr:meta])*
-    $vis:vis struct $name:ident {
+    $vis:vis struct $name:ident $(<$($g:ident: $bound:path),+ $(,)?>)? {
       $($(#[$fattr:meta])* $fvis:vis $field:ident: $fty:ty),+ $(,)?
     }
   ) => {
     $crate::codec_base! {
       $(#[$attr])*
-      $vis struct $name {
+      $vis struct $name $(<$($g: $bound),+>)? {
         $($(#[$fattr])* $fvis $field: $fty),+
       }
     }
 
-    $crate::hash_impl!($name);
+    $crate::hash_impl!(@impl [$($($g: $bound),+)?] $name $(<$($g),+>)?);
   };
   ($ty:ty, $max:expr, { $($field:ident),+ $(,)? }) => {
     $crate::codec_base!($ty, $max, { $($field),+ });
@@ -140,6 +154,34 @@ mod tests {
     fn encode(&self, buf: &mut Vec<u8>) {
       buf.push(!self.tag);
     }
+  }
+
+  trait Payload: BaseCodec + TypeId + 'static {}
+
+  codec_type! {
+  #[derive(Debug, Eq, PartialEq, TypeId)]
+  struct Inner {
+    value: u16,
+  }
+  }
+
+  impl Payload for Inner {}
+
+  codec_type! {
+  #[derive(Debug, Eq, PartialEq, TypeId)]
+  struct Outer<P: Payload> {
+    tag: u8,
+    payload: P,
+  }
+  }
+
+  #[rstest]
+  fn codec_type_covers_generic_structs() {
+    let outer = Outer::new(7, Inner::new(0x0201));
+    let mut buf = Vec::new();
+    outer.encode(&mut buf);
+    assert_eq!(buf, [7, 1, 2]);
+    assert_eq!(Outer::decode(&mut buf.as_slice()), Ok(outer));
   }
 
   /// `hash_impl!` hashes the wire encoding of a type that has an `encode`

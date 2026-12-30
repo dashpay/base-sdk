@@ -6,6 +6,7 @@
 
 //! Shared definitions between BLS curves.
 
+mod curve;
 mod error;
 mod schemes;
 mod share_id;
@@ -13,6 +14,7 @@ mod sig_id;
 
 #[doc(hidden)]
 pub use alias::*;
+pub use curve::{Bls12, Bls24, BlsBytes, BlsCurve, BlsEnvelopes};
 pub use error::BlsError;
 pub use schemes::{BlsScChia, BlsScIetf, BlsSchemeId};
 pub use share_id::{BlsShareId, BLS_ID_LEN};
@@ -21,12 +23,14 @@ pub use sig_id::BlsSigId;
 cfg_if::cfg_if! {
   if #[cfg(any(feature = "bls", feature = "bls24"))] {
     mod batch;
+    mod key;
     mod wipe;
 
-    pub(crate) use batch::{admit_share, impl_batch, verify_admitted, SharePoints};
+    pub(crate) use batch::{admit_share, verify_admitted, SharePoints};
+    pub(crate) use key::{impl_key, scalar_from_hex};
     pub(crate) use wipe::wiped;
 
-    pub use batch::BlsBatch;
+    pub use key::BlsKey;
   }
 }
 
