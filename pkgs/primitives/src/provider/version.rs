@@ -7,7 +7,10 @@
 //! Provider transaction version.
 
 use crate::hash_impl;
+use crate::rules::TxContext;
+use crate::sptx::ProTxInvalid;
 
+use dash_params::BuriedDeployment;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::TypeId;
 use dash_types::{enum_map, impl_type, type_cvrt};
@@ -40,6 +43,18 @@ impl BaseCodec for ProTxVersion {
 impl_type!(ProTxVersion);
 
 hash_impl!(ProTxVersion);
+
+impl ProTxVersion {
+  /// Checks that the deployments active for the block allow the version.
+  pub(crate) fn check_at(self, ctx: &TxContext) -> Option<ProTxInvalid> {
+    let is_allowed = match self {
+      Self::LegacyBls => true,
+      Self::BasicBls => ctx.is_active(BuriedDeployment::V19),
+      Self::CoreV24 => ctx.is_active(BuriedDeployment::V19) && ctx.is_active(BuriedDeployment::V24),
+    };
+    (!is_allowed).then_some(ProTxInvalid::BadVersion { version: self })
+  }
+}
 
 type_cvrt!(TryFrom<u16> for ProTxVersion, DecodeError, |version| {
   Self::try_from_base(*version).ok_or_else(|| DecodeError::InvalidValue {

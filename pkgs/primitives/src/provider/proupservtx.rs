@@ -7,20 +7,22 @@
 //! ProUpServTx service-update payload (type 2).
 
 use super::service::{
-  check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
-  encode_net_info, encode_platform_fields, PlatformFields,
+  check_net_info, check_net_info_version, check_network_fields_at, check_platform_fields, decode_net_info,
+  decode_platform_fields, encode_net_info, encode_platform_fields, PlatformFields,
 };
 use super::share::payee;
 use super::{OperatorKey, OperatorSig, ProTxVersion};
 use crate::codec::impl_payload;
 use crate::prelude::*;
 use crate::provider::PlatformNodeId;
+use crate::rules::TxContext;
 use crate::sign::unsigned_digest;
 use crate::sptx::{InputsHash, MnType, ProTxInvalid};
 use crate::types::{NITrait, NetInfo};
 use crate::{hash_impl, TxHash};
 
 use bitcoin_primitives::script::ScriptPubKeyBuf;
+use dash_params::BuriedDeployment;
 use dash_pkc::bls::{BlsError, BlsSigBytes, BLS_SIG_LEN};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::{type_id::TypeId, Checkable, Numeric, Signable};
@@ -203,6 +205,19 @@ impl ProUpServTx {
     }
   }
 
+  /// Checks the rules that depend on the block.
+  pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<ProTxInvalid> {
+    let version = self.version;
+    if let Some(e) = version.check_at(ctx) {
+      return Some(e);
+    }
+    if let Some(e) = check_network_fields_at(&self.net_info, self.platform_fields(), ctx) {
+      return Some(e);
+    }
+    let needs_extended = ctx.is_active(BuriedDeployment::V24) && self.mn_type == MnType::Evo;
+    (needs_extended && version < ProTxVersion::CoreV24).then_some(ProTxInvalid::VersionDisallowed { version })
+  }
+
   /// The platform fields as set.
   fn platform_fields(&self) -> PlatformFields {
     (self.platform_node_id, self.platform_p2p_port, self.platform_http_port)
@@ -226,7 +241,9 @@ mod tests {
   use super::*;
   use crate::types::{NIError, NetInfoV2};
 
+  use bitcoin_units::BlockHeight;
   use dash_dev::{assert_serde_rt, check_sptx, check_sptx_except, Corpus};
+  use dash_params::Network;
   use rstest::rstest;
 
   /// The corpus entries from regtest, whose services are on local addresses.
@@ -293,6 +310,23 @@ mod tests {
       "a regtest label left the corpus"
     );
     assert_serde_rt("proupservtx", &items);
+  }
+
+  /// An Evo update needs extended network info from v24, a regular one does
+  /// not.
+  #[rstest]
+  #[case::evo_before_v24("e8812ae795f44406cbdc70fc5ebe8e975180e8b28d7ab4eb0f7b3e9d66b1d62b", 2_588_543, None)]
+  #[case::evo_from_v24(
+    "e8812ae795f44406cbdc70fc5ebe8e975180e8b28d7ab4eb0f7b3e9d66b1d62b",
+    2_588_544,
+    Some(ProTxInvalid::VersionDisallowed { version: ProTxVersion::BasicBls })
+  )]
+  #[case::regular_from_v24("e4dd4ebdf43cfaf99e4a241e2d6b94316ed4014c25c086d1c41c50c34913cc45", 2_588_544, None)]
+  fn v24_needs_extended_net_info(#[case] txid: &str, #[case] height: u32, #[case] expected: Option<ProTxInvalid>) {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "proupservtx");
+    let ptx = &corpus.entries::<ProUpServTx>("proupservtx", |_, _, _| {})[txid];
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    assert_eq!(ptx.check_at(&ctx), expected);
   }
 
   /// Checks on mainnet Evo update `e8812ae7`.

@@ -8,6 +8,7 @@
 
 use crate::codec::impl_payload;
 use crate::hash_impl;
+use crate::rules::TxContext;
 
 use dash_llmq::QrCommitment;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
@@ -40,6 +41,11 @@ impl_payload!(QcTx);
 impl QcTx {
   /// The payload version in use.
   pub const CURRENT_VERSION: u16 = 1;
+
+  /// Checks that the height is that of the block.
+  pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<QcTxInvalid> {
+    (self.height != ctx.height()).then_some(QcTxInvalid::BadHeight { height: self.height })
+  }
 }
 
 impl BaseCodec for QcTx {
@@ -67,6 +73,9 @@ pub enum QcTxInvalid {
   /// The payload version is not in use.
   #[error("bad-qc-version: {version}")]
   BadPayloadVersion { version: u16 },
+  /// `bad-qc-height`
+  #[error("bad-qc-height: {height}")]
+  BadHeight { height: bitcoin_units::BlockHeight },
 }
 
 impl Checkable for QcTx {
@@ -99,6 +108,7 @@ mod tests {
 
   use dash_dev::{assert_serde_rt, check_sptx, Corpus};
   use dash_llmq::{DynBitset, QrHash, QrType, QrVvecHash};
+  use dash_params::Network;
   use dash_pkc::bls::{BlsPkBytes, BlsSigBytes};
   use dash_types::Numeric;
   use rstest::rstest;
@@ -108,6 +118,17 @@ mod tests {
     let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "qctx");
     let items = corpus.entries::<QcTx>("qctx", check_sptx);
     assert_serde_rt("qctx", &items);
+  }
+
+  #[rstest]
+  fn height_is_that_of_the_block() {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "qctx");
+    let (_, qctx) = corpus.entries::<QcTx>("qctx", |_, _, _| {}).pop_first().unwrap();
+    let height = qctx.height();
+    let next = bitcoin_units::BlockHeight::from_u32(height.to_u32() + 1);
+    assert_eq!(qctx.check_at(&TxContext::new(Network::Main, height)), None);
+    let expected = Some(QcTxInvalid::BadHeight { height });
+    assert_eq!(qctx.check_at(&TxContext::new(Network::Main, next)), expected);
   }
 
   #[rstest]

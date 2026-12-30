@@ -7,8 +7,8 @@
 //! ProRegTx registration payload (type 1).
 
 use super::service::{
-  check_net_info, check_net_info_version, check_platform_fields, decode_net_info, decode_platform_fields,
-  encode_net_info, encode_platform_fields, PlatformFields,
+  check_net_info, check_net_info_version, check_network_fields_at, check_platform_fields, decode_net_info,
+  decode_platform_fields, encode_net_info, encode_platform_fields, PlatformFields,
 };
 use super::share::{
   check_payout_version, check_payouts, check_shares, payee, EVO_COLLATERAL, MAX_REWARD, REGULAR_COLLATERAL,
@@ -17,6 +17,7 @@ use super::{CollateralShare, CollateralSig, JoinSig, OperatorKey, PayoutShare, P
 use crate::codec::{decode_items, decode_list, encode_items, encode_list, impl_payload};
 use crate::prelude::*;
 use crate::provider::PlatformNodeId;
+use crate::rules::TxContext;
 use crate::sign::{message_digest, sha256d, unsigned_digest, verify_compact, write_tx_header};
 use crate::sptx::{InputsHash, MnType, ProTxInvalid, MAX_OPERATOR_REWARD};
 use crate::types::{NITrait, NetInfo};
@@ -24,7 +25,7 @@ use crate::{hash_impl, Transaction, TxHash};
 
 use bitcoin_primitives::script::ScriptPubKeyBuf;
 use dash_num::Hash256;
-use dash_params::AddrParams;
+use dash_params::{AddrParams, BuriedDeployment};
 use dash_pkc::ecdsa::{EcdsaError, ECDSA_REC_SIG_LEN};
 use dash_script::{is_shared_collateral_script, PubKeyHash, Recipient};
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
@@ -465,6 +466,32 @@ impl ProRegTx {
       .then_some(ProTxInvalid::PayoutKeyReuse)
   }
 
+  /// Checks the rules that depend on the block.
+  pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<ProTxInvalid> {
+    let version = self.version;
+    if let Some(e) = version.check_at(ctx) {
+      return Some(e);
+    }
+    if ctx.is_active(BuriedDeployment::V24) && version < ProTxVersion::BasicBls {
+      return Some(ProTxInvalid::VersionDisallowed { version });
+    }
+    if self.mn_type == MnType::Evo && !ctx.has_evo_shares() {
+      if !self.shares.is_empty() {
+        return Some(ProTxInvalid::EvoShares);
+      }
+      if self.payouts.len() > 1 {
+        return Some(ProTxInvalid::EvoPayouts {
+          count: self.payouts.len(),
+        });
+      }
+    }
+    if let Some(e) = check_network_fields_at(&self.net_info, self.platform_fields(), ctx) {
+      return Some(e);
+    }
+    let is_allowed = self.key_id_owner == self.key_id_voting || ctx.has_separate_voting();
+    (!is_allowed).then_some(ProTxInvalid::VotingKeyMismatch)
+  }
+
   /// The platform fields as set.
   fn platform_fields(&self) -> PlatformFields {
     (self.platform_node_id, self.platform_p2p_port, self.platform_http_port)
@@ -509,7 +536,7 @@ pub(super) mod tests {
   use crate::types::{AddrV2, NIEntry, NIError, NIPurpose, NetInfoV2, ServiceV2};
   use crate::TxOut;
 
-  use bitcoin_units::SignedAmount;
+  use bitcoin_units::{BlockHeight, SignedAmount};
   use dash_dev::{
     arr_from_hex, assert_json_rt, assert_serde_rt, check_sptx, check_sptx_except, decode_sptx, vec_from_hex, Corpus,
   };
@@ -560,6 +587,29 @@ pub(super) mod tests {
   fn regtest(txid: &str) -> ProRegTx {
     let (txid, raw) = REGTEST.into_iter().find(|(t, _)| *t == txid).unwrap();
     decode_sptx(&vec_from_hex(raw), txid)
+  }
+
+  /// The regtest block at `height`, where v19 is active from the start and
+  /// v24 from height 432.
+  fn regtest_at(height: u32) -> TxContext {
+    TxContext::new(Network::Regtest, BlockHeight::from_u32(height))
+  }
+
+  #[rstest]
+  #[case::shared(REGTEST[2].0, 600, None)]
+  #[case::version_3_early(
+    REGTEST[2].0,
+    431,
+    Some(ProTxInvalid::BadVersion { version: ProTxVersion::CoreV24 })
+  )]
+  #[case::evo_payouts(REGTEST[1].0, 600, Some(ProTxInvalid::EvoPayouts { count: 2 }))]
+  #[case::evo_shares(REGTEST[4].0, 600, Some(ProTxInvalid::EvoShares))]
+  fn deployments_allow_owner_rewards(#[case] txid: &str, #[case] height: u32, #[case] expected: Option<ProTxInvalid>) {
+    let ctx = regtest_at(height);
+    assert_eq!(regtest(txid).check_at(&ctx), expected);
+    if height >= 432 {
+      assert_eq!(regtest(txid).check_at(&ctx.with_evo_shares()), None);
+    }
   }
 
   const DASH: i64 = 100_000_000;
@@ -646,6 +696,47 @@ pub(super) mod tests {
       tx.extra_payload().clone(),
     );
     assert_eq!(ptx.check_collateral(&tx), Some(ProTxInvalid::BadSharedCollateralScript));
+  }
+
+  /// Mainnet enforces DIP0003 from height 1047200.
+  #[rstest]
+  #[case::before(1_047_200, Some(ProTxInvalid::VotingKeyMismatch))]
+  #[case::after(1_047_201, None)]
+  fn owner_votes_until_enforcement(#[case] height: u32, #[case] expected: Option<ProTxInvalid>) {
+    let mut ptx = entry("a3d16d7b7f53adf5403b2082b1ddeae9ad52163d29d5c84cb5eea2e0bc1a486c");
+    ptx.version = ProTxVersion::LegacyBls;
+    ptx.key_id_voting = PubKeyHash::from([1; 20]);
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    assert_eq!(ptx.check_at(&ctx), expected);
+    ptx.key_id_voting = ptx.key_id_owner;
+    assert_eq!(ptx.check_at(&ctx), None);
+  }
+
+  /// Version 1 is refused from v24, and version 2 before v19.
+  #[rstest]
+  #[case::legacy_before_v19(1_899_071, ProTxVersion::LegacyBls, None)]
+  #[case::basic_before_v19(
+    1_899_071,
+    ProTxVersion::BasicBls,
+    Some(ProTxInvalid::BadVersion { version: ProTxVersion::BasicBls })
+  )]
+  #[case::basic_from_v19(1_899_072, ProTxVersion::BasicBls, None)]
+  #[case::legacy_before_v24(2_588_543, ProTxVersion::LegacyBls, None)]
+  #[case::legacy_from_v24(
+    2_588_544,
+    ProTxVersion::LegacyBls,
+    Some(ProTxInvalid::VersionDisallowed { version: ProTxVersion::LegacyBls })
+  )]
+  #[case::basic_from_v24(2_588_544, ProTxVersion::BasicBls, None)]
+  fn deployments_allow_versions(
+    #[case] height: u32,
+    #[case] version: ProTxVersion,
+    #[case] expected: Option<ProTxInvalid>,
+  ) {
+    let mut ptx = entry("a3d16d7b7f53adf5403b2082b1ddeae9ad52163d29d5c84cb5eea2e0bc1a486c");
+    ptx.version = version;
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    assert_eq!(ptx.check_at(&ctx), expected);
   }
 
   #[rstest]

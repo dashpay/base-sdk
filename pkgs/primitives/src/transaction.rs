@@ -32,6 +32,9 @@ use core::fmt;
 /// Maximum extra payload size in bytes.
 pub const MAX_TX_EXTRA_PAYLOAD: usize = 10_000;
 
+/// Maximum size of a transaction in bytes once DIP0001 is active.
+pub const MAX_DIP0001_TX_SIZE: usize = 100_000;
+
 /// Maximum coinbase script size in bytes.
 pub const MAX_COINBASE_SCRIPT_SIZE: usize = 100;
 
@@ -439,6 +442,7 @@ impl Transaction {
   ///
   /// Rules that need earlier blocks, unspent outputs or registered masternodes
   /// are left to the caller.
+  /// [`ProUpRegTx::check_owner_at`](crate::ProUpRegTx::check_owner_at) is one.
   pub fn check_at(&self, ctx: &TxContext) -> Option<TxInvalid> {
     let tx_type = self.tx_type;
     let has_special = ctx.is_active(BuriedDeployment::Dip0003);
@@ -451,6 +455,12 @@ impl Transaction {
       }
       if self.version < 0 {
         return Some(TxInvalid::BadVersion { version: self.version });
+      }
+    }
+    if ctx.is_active(BuriedDeployment::Dip0001) {
+      let size = codec::encoded_size(self);
+      if size > MAX_DIP0001_TX_SIZE {
+        return Some(TxInvalid::Oversize { size });
       }
     }
     if !has_special && self.has_extra_payload() {
@@ -469,6 +479,9 @@ impl Transaction {
       Ok(payload) => payload?,
       Err(e) => return Some(TxInvalid::PayloadDecode(e)),
     };
+    if let Some(e) = payload.check_at(ctx) {
+      return Some(TxInvalid::PayloadCheck(e));
+    }
     // The types for shared masternodes have no masternode to act on before v24.
     (!has_v24 && payload.needs_v24()).then_some(TxInvalid::PayloadNotAllowed)
   }
@@ -556,7 +569,7 @@ impl fmt::Display for Transaction {
 pub(crate) mod tests {
   use super::*;
   use crate::payload::AssetUnlockInvalid;
-  use crate::provider::{DISSOLUTION, SHARED_REGISTRATION};
+  use crate::provider::{ProTxVersion, DISSOLUTION, SHARED_REGISTRATION};
   use crate::sptx::ProTxInvalid;
 
   use bitcoin_units::BlockHeight;
@@ -932,6 +945,73 @@ pub(crate) mod tests {
     assert_eq!(tx.check_at(&mainnet(1_028_160)), expected);
     let before = tx.has_extra_payload().then_some(TxInvalid::SpecialTxInactive);
     assert_eq!(tx.check_at(&mainnet(1_028_159)), before);
+  }
+
+  /// The testnet coinbase at the v24 activation height.
+  #[rstest]
+  #[case::own_block(1_578_000, None)]
+  #[case::next_block(1_578_001, Some(CbTxInvalid::BadHeight { height: BlockHeight::from_u32(1_578_000) }))]
+  fn coinbase_commitment_is_checked(#[case] height: u32, #[case] expected: Option<CbTxInvalid>) {
+    let tx = carriers("cbtx").remove("ab22dcb7082a94cbf8c11091dc3f4ac3aea5aee150177137791da2b33108bacc");
+    let ctx = TxContext::new(Network::Testnet3, BlockHeight::from_u32(height));
+    let expected = expected.map(|e| TxInvalid::PayloadCheck(PayloadInvalid::CbTx(e)));
+    assert_eq!(tx.unwrap().check_at(&ctx), expected);
+  }
+
+  /// Payloads that name a height are held to it.
+  #[rstest]
+  #[case::quorum_commitment("qctx", "bad-qc-height")]
+  #[case::asset_unlock("assetunlock", "bad-assetunlock-too-late")]
+  fn stated_heights_are_checked(#[case] section: &str, #[case] reason: &str) {
+    let (_, tx) = carriers(section).pop_first().unwrap();
+    let error = tx.check_at(&mainnet(5_000_000)).map(|e| e.to_string());
+    assert!(error.as_deref().is_some_and(|e| e.contains(reason)), "{error:?}");
+  }
+
+  #[rstest]
+  #[case::before(782_207, 100_001, None)]
+  #[case::at_the_limit(782_208, 100_000, None)]
+  #[case::past_the_limit(782_208, 100_001, Some(TxInvalid::Oversize { size: 100_001 }))]
+  fn dip1_limits_size(#[case] height: u32, #[case] size: usize, #[case] expected: Option<TxInvalid>) {
+    let mut tx = typed(1, TxType::Spend, false);
+    // A script of this length has a prefix four bytes longer than an empty one.
+    let script = vec![0; size - codec::encoded_size(&tx) - 4];
+    tx.inputs[0].script_sig = ScriptSigBuf::from_bytes(script);
+    assert_eq!(tx.check_at(&mainnet(height)), expected);
+  }
+
+  /// A special transaction that is both too early and too large is too large.
+  #[rstest]
+  fn size_comes_before_the_type() {
+    let mut tx = typed(3, TxType::AssetLock, false);
+    assert_eq!(tx.check_at(&mainnet(900_000)), Some(TxInvalid::SpecialTxInactive));
+    tx.inputs[0].script_sig = ScriptSigBuf::from_bytes(vec![0; MAX_DIP0001_TX_SIZE]);
+    let error = tx.check_at(&mainnet(900_000));
+    assert!(matches!(error, Some(TxInvalid::Oversize { .. })), "{error:?}");
+  }
+
+  /// Real transactions pass at the mainnet height before v24, or at the
+  /// testnet height from which it is active.
+  #[rstest]
+  #[case::register("proregtx")]
+  #[case::update_registrar("proupregtx")]
+  #[case::update_revoke("prouprevtx")]
+  #[case::asset_lock("assetlock")]
+  #[case::spend("spend")]
+  fn mined_transactions_pass(#[case] section: &str) {
+    for (txid, tx) in carriers(section) {
+      let version = match tx.decode_payload() {
+        Some(Ok(SpecialPayload::ProviderRegister(p))) => Some(p.version()),
+        _ => None,
+      };
+      let (network, height) = if version == Some(ProTxVersion::CoreV24) {
+        (Network::Testnet3, 1_578_000)
+      } else {
+        (Network::Main, 2_588_543)
+      };
+      let ctx = TxContext::new(network, BlockHeight::from_u32(height));
+      assert_eq!(tx.check_at(&ctx), None, "{txid}");
+    }
   }
 
   fn template_output() -> TxOut {

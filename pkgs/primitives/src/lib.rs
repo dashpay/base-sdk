@@ -47,7 +47,8 @@ pub use sign::MESSAGE_MAGIC;
 pub use sptx::*;
 pub use support::RevocationReason;
 pub use transaction::{
-  OutPoint, Transaction, TxHash, TxIn, TxInvalid, TxOut, MAX_COINBASE_SCRIPT_SIZE, MAX_TX_EXTRA_PAYLOAD,
+  OutPoint, Transaction, TxHash, TxIn, TxInvalid, TxOut, MAX_COINBASE_SCRIPT_SIZE, MAX_DIP0001_TX_SIZE,
+  MAX_TX_EXTRA_PAYLOAD,
 };
 pub use types::{
   is_bad_port, AddrV1, AddrV2, NIEntry, NIEntryCode, NIError, NIPurpose, NITrait, NetAddr, NetAddrError, NetInfo,

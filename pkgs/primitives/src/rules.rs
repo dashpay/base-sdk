@@ -21,16 +21,44 @@ pub struct TxContext {
   /// Height of the block.
   #[getset(get_copy = "pub")]
   height: BlockHeight,
+  /// Whether the `evo_shares` deployment is active for the block.
+  #[getset(get_copy = "pub")]
+  has_evo_shares: bool,
 }
 
 impl TxContext {
-  /// The block at `height`.
+  /// The block at `height`, with the `evo_shares` deployment not active.
   pub fn new(network: Network, height: BlockHeight) -> Self {
-    Self { network, height }
+    Self {
+      network,
+      height,
+      has_evo_shares: false,
+    }
+  }
+
+  /// The block with the `evo_shares` deployment active. Miners signal for it,
+  /// so the height alone does not tell.
+  pub fn with_evo_shares(self) -> Self {
+    Self {
+      has_evo_shares: true,
+      ..self
+    }
   }
 
   /// Whether a deployment is active for the block.
   pub fn is_active(&self, deployment: BuriedDeployment) -> bool {
     self.height >= self.network.consensus().deployment_height(deployment)
+  }
+
+  /// Whether an owner may leave voting to another key, which starts after the
+  /// block that enforces DIP0003.
+  pub(crate) fn has_separate_voting(&self) -> bool {
+    let (enforcement, _) = self.network.consensus().dip0003_enforcement;
+    self.height > enforcement
+  }
+
+  /// Whether a deployment is active for the previous block.
+  pub(crate) fn is_active_before(&self, deployment: BuriedDeployment) -> bool {
+    self.height > self.network.consensus().deployment_height(deployment)
   }
 }

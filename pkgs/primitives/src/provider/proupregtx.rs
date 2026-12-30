@@ -10,6 +10,7 @@ use super::share::{check_payout_version, check_payouts, MAX_REWARD};
 use super::{OperatorKey, OwnerSig, PayoutShare, ProTxVersion};
 use crate::codec::{decode_list, encode_list, impl_payload};
 use crate::prelude::*;
+use crate::rules::TxContext;
 use crate::sign::{unsigned_digest, verify_compact};
 use crate::sptx::{InputsHash, ProTxInvalid};
 use crate::{hash_impl, TxHash};
@@ -182,6 +183,13 @@ impl ProUpRegTx {
       sig: OwnerSig::default(),
     }
   }
+
+  /// Checks the voting key against `owner`, the owner key of the masternode
+  /// that the payload updates, for a transaction in the block of `ctx`.
+  pub fn check_owner_at(&self, owner: &PubKeyHash, ctx: &TxContext) -> Option<ProTxInvalid> {
+    let is_allowed = self.key_id_voting == *owner || ctx.has_separate_voting();
+    (!is_allowed).then_some(ProTxInvalid::VotingKeyMismatch)
+  }
 }
 
 impl fmt::Display for ProUpRegTx {
@@ -195,7 +203,9 @@ impl fmt::Display for ProUpRegTx {
 mod tests {
   use super::*;
 
+  use bitcoin_units::BlockHeight;
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx, check_sptx_raw, vec_from_hex, Corpus};
+  use dash_params::Network;
   use dash_script::Recipient;
   use rstest::rstest;
 
@@ -277,5 +287,20 @@ mod tests {
     assert_eq!(ptx.check(), None);
     edit(&mut ptx);
     assert_eq!(ptx.check(), expected);
+  }
+
+  /// Mainnet enforces DIP0003 from height 1047200.
+  #[rstest]
+  #[case::before(1_047_200, Some(ProTxInvalid::VotingKeyMismatch))]
+  #[case::after(1_047_201, None)]
+  fn owner_votes_until_enforcement(#[case] height: u32, #[case] expected: Option<ProTxInvalid>) {
+    let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "proupregtx");
+    let (_, ptx) = corpus
+      .entries::<ProUpRegTx>("proupregtx", |_, _, _| {})
+      .pop_first()
+      .unwrap();
+    let ctx = TxContext::new(Network::Main, BlockHeight::from_u32(height));
+    assert_eq!(ptx.check_owner_at(&PubKeyHash::from([1; 20]), &ctx), expected);
+    assert_eq!(ptx.check_owner_at(&ptx.key_id_voting(), &ctx), None);
   }
 }

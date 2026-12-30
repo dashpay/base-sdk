@@ -15,8 +15,9 @@ use crate::prelude::*;
 use crate::provider::{
   ProDisTx, ProRegTx, ProTxVersion, ProUpRegTx, ProUpRevTx, ProUpServTx, ProUpShareTx, ProUpSharedRegTx,
 };
+use crate::rules::TxContext;
 use crate::transaction::Transaction;
-use crate::types::NIError;
+use crate::types::{NIError, NIPurpose};
 
 use dash_num::make_hash;
 use dash_types::type_id::{TypeId, Unencodable};
@@ -91,6 +92,21 @@ pub enum ProTxInvalid {
   /// `bad-protx-evo-version`
   #[error("bad-protx-evo-version: {version}")]
   EvoVersionTooLow { version: ProTxVersion },
+  /// `bad-protx-version`
+  #[error("bad-protx-version: {version}")]
+  BadVersion { version: ProTxVersion },
+  /// `bad-protx-version-disallowed`
+  #[error("bad-protx-version-disallowed: {version}")]
+  VersionDisallowed { version: ProTxVersion },
+  /// `bad-protx-shares-evo`
+  #[error("bad-protx-shares-evo")]
+  EvoShares,
+  /// `bad-protx-payouts-evo`
+  #[error("bad-protx-payouts-evo: {count}")]
+  EvoPayouts { count: usize },
+  /// `bad-protx-key-not-same`
+  #[error("bad-protx-key-not-same")]
+  VotingKeyMismatch,
   /// `bad-protx-type`
   #[error("bad-protx-type: {mn_type}")]
   BadMnType { mn_type: MnType },
@@ -118,6 +134,12 @@ pub enum ProTxInvalid {
     /// The underlying error.
     error: NIError,
   },
+  /// `bad-protx-netinfo-addr-type`
+  #[error("bad-protx-netinfo-addr-type: first {purpose} entry")]
+  PrimaryNotIpv4 { purpose: NIPurpose },
+  /// `bad-protx-netinfo-addr`
+  #[error("bad-protx-netinfo-addr: first {purpose} entry")]
+  PrimaryAddrMismatch { purpose: NIPurpose },
   /// `bad-protx-payee-reuse`
   #[error("bad-protx-payee-reuse")]
   PayoutKeyReuse,
@@ -358,6 +380,20 @@ impl SpecialPayload {
   /// Returns `true` for unrecognized transaction types.
   pub fn is_unknown(&self) -> bool {
     matches!(self, Self::Unknown { .. })
+  }
+
+  /// Checks the rules that depend on the block.
+  pub(crate) fn check_at(&self, ctx: &TxContext) -> Option<PayloadInvalid> {
+    match self {
+      Self::ProviderRegister(p) => p.check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::ProviderUpdateService(p) => p.check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::ProviderUpdateRegistrar(p) => p.version().check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::ProviderUpdateRevoke(p) => p.version().check_at(ctx).map(PayloadInvalid::ProTx),
+      Self::CoinbaseCommitment(p) => p.check_at(ctx).map(PayloadInvalid::CbTx),
+      Self::QuorumCommitment(p) => p.check_at(ctx).map(PayloadInvalid::Commitment),
+      Self::AssetUnlock(p) => p.check_at(ctx).map(PayloadInvalid::AssetUnlock),
+      _ => None,
+    }
   }
 
   /// Whether v24 has to be active for a block to hold the payload.
