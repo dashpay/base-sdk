@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `impl_new!` and `impl_vec!` accept structs with type parameters.
 
+### Changed
+
+- `codec::decode_vec` reserves no more elements than there are bytes left to read.
+- `serialize::hex::serialize` takes any value that implements `AsRef<[u8]>`.
+
 ## [0.3.1-beta] - 2026-12-28
 
 ### Added

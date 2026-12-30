@@ -560,11 +560,13 @@ version = "0.0.0"
 dependencies = [
  "bitcoin_hashes",
  "cfg-if",
+ "dash-dev",
  "dash-num",
  "dash-params",
  "dash-pkc",
  "dash-types",
  "getset",
+ "rand_core",
  "rstest",
  "serde",
  "thiserror",
