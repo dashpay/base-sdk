@@ -13,7 +13,7 @@ use super::wide::{wide_terms, Wide};
 
 use crypto_bigint::modular::{ConstMontyForm, ConstMontyParams};
 use crypto_bigint::{Uint, Word};
-use subtle::CtOption;
+use subtle::{Choice, ConstantTimeEq, CtOption};
 use zeroize::Zeroizing;
 
 use core::marker::PhantomData;
@@ -303,6 +303,19 @@ pub(crate) fn invert_vartime<M: ConstMontyParams<L>, const L: usize>(
       a.invert_vartime().into()
     }
   }
+}
+
+/// Returns whether `a` is a square modulo the prime of `M`, as zero is, in
+/// constant time. Words of 64 bits take division steps.
+pub(crate) fn is_square<M: ConstMontyParams<L>, const L: usize>(a: &ConstMontyForm<M, L>) -> Choice {
+  cfg_if::cfg_if! {
+    if #[cfg(all(target_pointer_width = "64", not(cpubits = "32")))] {
+      let symbol = divstep::symbol(a);
+    } else {
+      let symbol = a.jacobi_symbol() as i8;
+    }
+  }
+  !symbol.ct_eq(&-1)
 }
 
 #[cfg(all(
