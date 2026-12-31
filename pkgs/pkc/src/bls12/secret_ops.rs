@@ -164,8 +164,7 @@ impl<S: BlsScheme> Bls12SecretKey<S> {
   /// Returns `EmptyAggregation` when no keys are given, or `InvalidSecretKey`
   /// when the sum is not a valid scalar.
   pub fn aggregate(keys: &[&Self]) -> Result<Self, BlsError> {
-    let inner_refs: Vec<&S::InnerSk> = keys.iter().map(|k| &k.0).collect();
-    S::aggregate_sk(&inner_refs).map(Self::from_inner)
+    S::aggregate_sk(&keys.iter().map(|k| &k.0).collect::<Vec<_>>()).map(Self::from_inner)
   }
 
   pub(crate) fn from_inner(inner: S::InnerSk) -> Self {
