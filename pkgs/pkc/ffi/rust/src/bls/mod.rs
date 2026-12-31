@@ -19,7 +19,8 @@ use crate::status::Status;
 ///
 /// Returns the first error `parse` returns.
 pub(crate) fn parse_secrets<T, U>(items: &[T], parse: impl Fn(&T) -> Result<U, Status>) -> Result<Vec<U>, Status> {
-  // One allocation holds every item, so each is dropped where it was parsed.
+  // A list that grows leaves unerased copies of its secrets in freed memory,
+  // so the whole list is allocated up front.
   let mut parsed = Vec::with_capacity(items.len());
   for item in items {
     parsed.push(parse(item)?);

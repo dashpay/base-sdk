@@ -23,3 +23,6 @@ mod entropy;
 mod hash;
 mod prelude;
 mod status;
+#[cfg(all(test, feature = "bls12"))]
+#[expect(unsafe_code, reason = "test code that reads freed memory")]
+mod tests;

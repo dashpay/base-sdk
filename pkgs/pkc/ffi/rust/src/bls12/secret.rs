@@ -7,7 +7,8 @@
 //! Secret keys and the operations they start.
 
 use crate::bls::id::ShareId;
-use crate::bls::scheme::{dispatch, dispatch_as, parse_all, Rules, Scheme};
+use crate::bls::parse_secrets;
+use crate::bls::scheme::{dispatch, dispatch_as, Rules, Scheme};
 use crate::bls12::public::PublicKey;
 use crate::bls12::signature::Signature;
 use crate::prelude::*;
@@ -99,9 +100,9 @@ impl SecretKey {
   /// fails as [`Bls12SecretKey::aggregate`] does.
   pub(crate) fn aggregate(sks: &[Self]) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(sks.iter().map(|sk| sk.scheme))?, S => {
-      let keys = parse_all(sks, Self::parse::<S>)?;
-      let refs: Vec<&Bls12SecretKey<S>> = keys.iter().collect();
-      Ok(Self::new(&Bls12SecretKey::aggregate(&refs)?))
+      Ok(Self::new(&Bls12SecretKey::aggregate(
+        &parse_secrets(sks, Self::parse::<S>)?.iter().collect::<Vec<_>>(),
+      )?))
     })
   }
 
@@ -113,9 +114,10 @@ impl SecretKey {
   /// fails as [`Bls12SecretKey::derive_share`] does.
   pub(crate) fn share(sks: &[Self], id: &ShareId) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(sks.iter().map(|sk| sk.scheme))?, S => {
-      let keys = parse_all(sks, Self::parse::<S>)?;
-      let refs: Vec<&Bls12SecretKey<S>> = keys.iter().collect();
-      Ok(Self::new(&Bls12SecretKey::derive_share(&refs, &id.to_pkc())?))
+      Ok(Self::new(&Bls12SecretKey::derive_share(
+        &parse_secrets(sks, Self::parse::<S>)?.iter().collect::<Vec<_>>(),
+        &id.to_pkc(),
+      )?))
     })
   }
 
@@ -127,11 +129,11 @@ impl SecretKey {
   /// fails as [`Bls12SecretKey::recover_shares`] does.
   pub(crate) fn recover(sks: &[Self], ids: &[ShareId]) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(sks.iter().map(|sk| sk.scheme))?, S => {
-      let shares = sks
-        .iter()
-        .zip(ids)
-        .map(|(sk, id)| Ok(Bls12SkShare::new(id.to_pkc(), sk.parse::<S>()?)))
-        .collect::<Result<Vec<_>, Status>>()?;
+      // One allocation holds every share, so each is dropped where it was parsed.
+      let mut shares = Vec::with_capacity(sks.len().min(ids.len()));
+      for (sk, id) in sks.iter().zip(ids) {
+        shares.push(Bls12SkShare::new(id.to_pkc(), sk.parse::<S>()?));
+      }
       let refs: Vec<&Bls12SkShare<S>> = shares.iter().collect();
       Ok(Self::new(&Bls12SecretKey::recover_shares(&refs)?))
     })
@@ -189,9 +191,11 @@ impl ZeroizeOnDrop for SecretKey {}
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::SecretKey;
+  use crate::bls::id::ShareId;
   use crate::bls::scheme::Scheme;
   use crate::bls12::signature::Signature;
   use crate::status::Status;
+  use crate::tests::freed_copies;
 
   use dash_dev::arr_from_hex;
   use dash_pkc::bls::{BlsScChia, BlsScIetf};
@@ -240,5 +244,18 @@ mod tests {
   fn legacy_rules_refuse_other_lengths() {
     let sk = SecretKey::from_bytes(LEGACY, &arr_from_hex(SK), false).unwrap();
     assert_eq!(sk.sign(&[0u8; 31]).unwrap_err(), Status::FfiInvalidInput);
+  }
+
+  #[rstest]
+  fn lists_leave_no_keys_in_freed_memory() {
+    // No key equals an id, as ids are public and may stay in freed memory.
+    let ids: [_; 10] = core::array::from_fn(|i| ShareId::from([i as u8 + 1; 32]));
+    let sks: [_; 10] = core::array::from_fn(|i| SecretKey::from_bytes(BASIC, &[i as u8 + 11; 32], false).unwrap());
+    let first = sks[0].parse::<BlsScIetf>().unwrap();
+    let copies =
+      |operation: &dyn Fn() -> Result<SecretKey, Status>| freed_copies(&first, || drop(operation().unwrap()));
+    assert_eq!(copies(&|| SecretKey::aggregate(&sks)), 0, "aggregate");
+    assert_eq!(copies(&|| SecretKey::share(&sks, &ids[0])), 0, "share");
+    assert_eq!(copies(&|| SecretKey::recover(&sks, &ids)), 0, "recover");
   }
 }
