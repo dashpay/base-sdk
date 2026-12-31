@@ -59,13 +59,19 @@ pub enum AssetUnlockInvalid {
   /// `bad-txns-assetunlock-fee-outofrange`
   #[error("bad-txns-assetunlock-fee-outofrange: {fee}")]
   FeeOutOfRange { fee: u32 },
+  /// `bad-assetunlocktx-have-input`
+  #[error("bad-assetunlocktx-have-input")]
+  HaveInput,
+  /// `bad-assetunlocktx-too-many-outs`
+  #[error("bad-assetunlocktx-too-many-outs: {count}")]
+  TooManyOutputs { count: usize },
 }
 
 impl Checkable for AssetUnlock {
   type Error = AssetUnlockInvalid;
 
-  /// Checks the rules that need no chain context. Refusing version 2 before
-  /// the v24 deployment is active is left to the caller.
+  /// Checks the rules on the payload alone. The check of the transaction covers
+  /// its inputs and outputs.
   fn check(&self) -> Option<Self::Error> {
     if self.version == 0 || self.version > 2 {
       return Some(AssetUnlockInvalid::BadVersion { version: self.version });
@@ -80,6 +86,18 @@ impl Checkable for AssetUnlock {
 }
 
 impl AssetUnlock {
+  /// The most outputs an asset unlock pays.
+  pub const MAX_OUTPUT_COUNT: usize = 32;
+
+  /// Checks that `tx` spends nothing and pays few enough outputs.
+  pub(crate) fn check_carrier(tx: &Transaction) -> Option<AssetUnlockInvalid> {
+    if !tx.inputs().is_empty() {
+      return Some(AssetUnlockInvalid::HaveInput);
+    }
+    let count = tx.outputs().len();
+    (count > Self::MAX_OUTPUT_COUNT).then_some(AssetUnlockInvalid::TooManyOutputs { count })
+  }
+
   /// The id of the signing request, from the withdrawal index.
   pub fn request_id(&self) -> Hash256 {
     request_id(REQUEST_ID_PREFIX, &self.index)

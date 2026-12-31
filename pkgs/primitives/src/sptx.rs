@@ -15,11 +15,12 @@ use crate::prelude::*;
 use crate::provider::{
   ProDisTx, ProRegTx, ProTxVersion, ProUpRegTx, ProUpRevTx, ProUpServTx, ProUpShareTx, ProUpSharedRegTx,
 };
+use crate::transaction::Transaction;
 use crate::types::NIError;
 
 use dash_num::make_hash;
 use dash_types::type_id::{TypeId, Unencodable};
-use dash_types::{enum_map, impl_new, impl_num, Checkable};
+use dash_types::{enum_map, impl_new, impl_num, Checkable, Numeric};
 use getset::{CopyGetters, Getters};
 
 /// Maximum operator reward in basis points.
@@ -132,6 +133,24 @@ pub enum ProTxInvalid {
   /// `bad-protx-payout-reward-sum`
   #[error("bad-protx-payout-reward-sum: {total}")]
   BadPayoutRewardSum { total: u32 },
+  /// `bad-protx-collateral-index`
+  #[error("bad-protx-collateral-index: {index}")]
+  BadCollateralIndex { index: u32 },
+  /// `bad-protx-collateral`
+  #[error("bad-protx-collateral: {amount}")]
+  BadCollateralAmount { amount: i64 },
+  /// `bad-protx-collateral-dest`
+  #[error("bad-protx-collateral-dest")]
+  BadCollateralScript,
+  /// `bad-protx-collateral-reuse`
+  #[error("bad-protx-collateral-reuse")]
+  CollateralKeyReuse,
+  /// `bad-protx-sig`
+  #[error("bad-protx-sig")]
+  UnneededCollateralSig,
+  /// `bad-protx-shares-collateral-script`
+  #[error("bad-protx-shares-collateral-script")]
+  BadSharedCollateralScript,
   /// `bad-protx-shares-external`
   #[error("bad-protx-shares-external")]
   ExternalSharedCollateral,
@@ -216,6 +235,21 @@ pub enum ProTxInvalid {
   /// `bad-protx-platform-nodeid`
   #[error("bad-protx-platform-nodeid")]
   NullPlatformNodeId,
+  /// `bad-protx-inputs-hash`
+  #[error("bad-protx-inputs-hash")]
+  BadInputsHash,
+  /// `bad-protx-platform-p2p-port`
+  #[error("bad-protx-platform-p2p-port: {port}")]
+  BadPlatformP2pPort { port: u16 },
+  /// `bad-protx-platform-http-port`
+  #[error("bad-protx-platform-http-port: {port}")]
+  BadPlatformHttpPort { port: u16 },
+  /// `bad-protx-platform-dup-ports`
+  #[error("bad-protx-platform-dup-ports")]
+  DuplicatePlatformPorts,
+  /// `bad-protx-operator-payee`
+  #[error("bad-protx-operator-payee")]
+  BadOperatorPayoutScript,
 }
 
 /// A decoded special transaction payload.
@@ -324,6 +358,57 @@ impl SpecialPayload {
   /// Returns `true` for unrecognized transaction types.
   pub fn is_unknown(&self) -> bool {
     matches!(self, Self::Unknown { .. })
+  }
+
+  /// Whether v24 has to be active for a block to hold the payload.
+  ///
+  /// Asset locks and unlocks of version 2 are valid before v24, where only the
+  /// relay policy refuses them.
+  pub(crate) fn needs_v24(&self) -> bool {
+    match self {
+      Self::ProviderRegister(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderUpdateService(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderUpdateRegistrar(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderUpdateRevoke(p) => p.version() >= ProTxVersion::CoreV24,
+      Self::ProviderDissolve(_) | Self::ProviderUpdateShare(_) | Self::ProviderUpdateSharedRegistrar(_) => true,
+      Self::CoinbaseCommitment(p) => p.version().to_base() >= 4,
+      Self::QuorumCommitment(_)
+      | Self::MnhfSignal(_)
+      | Self::AssetLock(_)
+      | Self::AssetUnlock(_)
+      | Self::Unknown { .. } => false,
+    }
+  }
+
+  /// Checks a sound payload against the transaction that carries it.
+  pub(crate) fn check_carrier(&self, tx: &Transaction) -> Option<PayloadInvalid> {
+    let inputs_hash = match self {
+      Self::AssetLock(p) => return p.check_credits(tx).map(PayloadInvalid::AssetLock),
+      Self::ProviderRegister(p) => {
+        if let Some(e) = p.check_collateral(tx) {
+          return Some(PayloadInvalid::ProTx(e));
+        }
+        p.inputs_hash()
+      }
+      Self::ProviderUpdateService(p) => p.inputs_hash(),
+      Self::ProviderUpdateRegistrar(p) => p.inputs_hash(),
+      Self::ProviderUpdateRevoke(p) => p.inputs_hash(),
+      Self::ProviderUpdateShare(p) => p.inputs_hash(),
+      Self::ProviderUpdateSharedRegistrar(p) => p.inputs_hash(),
+      Self::CoinbaseCommitment(_)
+      | Self::QuorumCommitment(_)
+      | Self::MnhfSignal(_)
+      | Self::AssetUnlock(_)
+      | Self::ProviderDissolve(_)
+      | Self::Unknown { .. } => return None,
+    };
+    if inputs_hash != tx.inputs_hash() {
+      return Some(PayloadInvalid::ProTx(ProTxInvalid::BadInputsHash));
+    }
+    match self {
+      Self::ProviderRegister(p) => p.check_collateral_sig().map(PayloadInvalid::ProTx),
+      _ => None,
+    }
   }
 
   /// Decodes a payload from its transaction type and raw bytes.

@@ -8,12 +8,12 @@
 
 use crate::codec::codec_payload;
 use crate::prelude::*;
-use crate::transaction::TxOut;
+use crate::transaction::{Transaction, TxOut};
 
 use bitcoin_units::SignedAmount;
-use dash_script::Recipient;
+use dash_script::{Opcode, Recipient};
 use dash_types::type_id::{TypeId, Unencodable};
-use dash_types::Checkable;
+use dash_types::{Checkable, Numeric};
 use getset::{CopyGetters, Getters};
 
 use core::fmt;
@@ -51,13 +51,31 @@ pub enum AssetLockInvalid {
   /// `bad-assetlocktx-script-pubkey`
   #[error("bad-assetlocktx-script-pubkey: output {index}")]
   CreditBadScript { index: usize },
+  /// `bad-assetlocktx-non-empty-return`
+  #[error("bad-assetlocktx-non-empty-return: output {index}")]
+  NonEmptyReturn { index: usize },
+  /// `bad-assetlocktx-opreturn-outofrange`
+  #[error("bad-assetlocktx-opreturn-outofrange: output {index}")]
+  ReturnOutOfRange { index: usize },
+  /// `bad-assetlocktx-multiple-return`
+  #[error("bad-assetlocktx-multiple-return: output {index}")]
+  MultipleReturn { index: usize },
+  /// `bad-assetlocktx-no-return`
+  #[error("bad-assetlocktx-no-return")]
+  NoReturn,
+  /// `bad-assetlocktx-creditamount`
+  #[error("bad-assetlocktx-creditamount: {credited} credited, {locked} locked")]
+  CreditAmountMismatch {
+    credited: SignedAmount,
+    locked: SignedAmount,
+  },
 }
 
 impl Checkable for AssetLock {
   type Error = AssetLockInvalid;
 
-  /// Checks the rules that need no chain context. Refusing version 2 before
-  /// the v24 deployment is active is left to the caller.
+  /// Checks the rules on the payload alone. The check of the transaction
+  /// compares its burn with the credits.
   fn check(&self) -> Option<Self::Error> {
     if self.version == 0 || self.version > 2 {
       return Some(AssetLockInvalid::BadVersion { version: self.version });
@@ -87,6 +105,49 @@ impl Checkable for AssetLock {
   }
 }
 
+impl AssetLock {
+  /// Reads the amount that `tx` locks, the value of its one `OP_RETURN` output.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`AssetLockInvalid`] unless exactly one output starts with
+  /// `OP_RETURN`, pushes only an empty array after it and has a value.
+  pub fn locked_amount(tx: &Transaction) -> Result<SignedAmount, AssetLockInvalid> {
+    let mut locked = None;
+    for (index, output) in tx.outputs().iter().enumerate() {
+      let script = output.script_pubkey().as_bytes();
+      if script.first() != Some(&Opcode::Return.to_base()) {
+        continue;
+      }
+      if script != [Opcode::Return.to_base(), Opcode::Op0.to_base()] {
+        return Err(AssetLockInvalid::NonEmptyReturn { index });
+      }
+      if !output.value().is_positive() {
+        return Err(AssetLockInvalid::ReturnOutOfRange { index });
+      }
+      if locked.replace(output.value()).is_some() {
+        return Err(AssetLockInvalid::MultipleReturn { index });
+      }
+    }
+    locked.ok_or(AssetLockInvalid::NoReturn)
+  }
+
+  /// Checks that the credits of the payload add up to the amount `tx` locks.
+  pub(crate) fn check_credits(&self, tx: &Transaction) -> Option<AssetLockInvalid> {
+    let locked = match Self::locked_amount(tx) {
+      Ok(locked) => locked,
+      Err(e) => return Some(e),
+    };
+    let sum = |total: SignedAmount, out: &TxOut| total.checked_add(out.value());
+    let credited = self.credit_outputs.iter().try_fold(SignedAmount::ZERO, sum);
+    // A sum past the money range equals no amount.
+    (credited != Some(locked)).then_some(AssetLockInvalid::CreditAmountMismatch {
+      credited: credited.unwrap_or(SignedAmount::MAX),
+      locked,
+    })
+  }
+}
+
 impl fmt::Display for AssetLock {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
@@ -102,6 +163,7 @@ impl fmt::Display for AssetLock {
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::TxType;
 
   use bitcoin_primitives::script::ScriptPubKeyBuf;
   use dash_dev::{assert_json_rt, assert_serde_rt, check_sptx, check_sptx_raw, vec_from_hex, Corpus};
@@ -162,5 +224,17 @@ mod tests {
       })
       .collect();
     assert_eq!(AssetLock::new(version, credit_outputs).check(), expected);
+  }
+
+  /// Credits past the money range do not match the most that a burn can lock.
+  #[rstest]
+  fn overflowing_credits_match_no_burn() {
+    let [most, duff] = [SignedAmount::MAX, SignedAmount::ONE_SAT];
+    let credit = |amount| TxOut::new(amount, ScriptPubKeyBuf::new());
+    let burn = TxOut::new(most, ScriptPubKeyBuf::from_bytes(vec![0x6a, 0]));
+    let tx = Transaction::new(3, TxType::AssetLock, Vec::new(), vec![burn], 0, Vec::new());
+    assert_eq!(AssetLock::new(1, vec![credit(most)]).check_credits(&tx), None);
+    let error = AssetLock::new(1, vec![credit(most), credit(duff)]).check_credits(&tx);
+    assert!(matches!(error, Some(AssetLockInvalid::CreditAmountMismatch { .. })));
   }
 }

@@ -116,7 +116,7 @@ impl fmt::Display for ProDisTx {
 
 #[cfg(all(test, feature = "serde"))]
 #[expect(clippy::unwrap_used, reason = "test code")]
-mod tests {
+pub(super) mod tests {
   use super::*;
   use crate::sign::tests::consent_signs_the_payload;
 
@@ -128,7 +128,7 @@ mod tests {
   /// Regtest transactions as txid and raw bytes, from functional tests of the
   /// reference implementation at v24.0.0-rc.4.
   /// `dash-cli -regtest decoderawtransaction <raw>` decodes each one.
-  const REGTEST: [(&str, &str); 4] = [
+  pub(crate) const REGTEST: [(&str, &str); 4] = [
     // feature_masternode_shares.py line 1072
     ("dd6370e67f7f35225d921c35b6adfccc5debd58a6954a55f275d16c65c4e9c14", "03000a00019c5ba0130c6200a5c7c357ebf13f7c008f75e718fdfd3a7a0a51f47347cc0bbe0100000000ffffffff02004a4d220f0000001976a914add27799695434616eb5e3082da1369de92a0c7588ac60172826080000001976a9144ff00c1437dfe8d85b6f90a67abe3fbf1de8742588ac000000006601009c5ba0130c6200a5c7c357ebf13f7c008f75e718fdfd3a7a0a51f47347cc0bbe0100011fd26ab9307834c21d66da1219a59732d674c41c51253e3ffd3b43456c2a500d410001044be39e9ccc9a80f85430b913acba980e26194c481df88fc5e1a00a0810"),
     // feature_masternode_shares.py line 1168

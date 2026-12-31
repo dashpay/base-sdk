@@ -10,6 +10,7 @@ use super::{PlatformNodeId, ProTxVersion};
 use crate::sptx::{MnType, ProTxInvalid};
 use crate::types::{NIError, NIPurpose, NITrait, NetInfo, NetInfoV1, NetInfoV2};
 
+use dash_params::Network;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::Checkable;
 
@@ -99,11 +100,13 @@ pub(super) fn encode_platform_fields(
 }
 
 /// Checks that only the platform fields `version` and `mn_type` carry are set,
-/// and that an Evo node's platform node ID is not null.
+/// that an Evo node's platform node ID is not null and that its ports differ
+/// from the mainnet Core port, each other and the Core port of `net_info`.
 pub(super) fn check_platform_fields(
   version: ProTxVersion,
   mn_type: MnType,
   (node_id, p2p_port, http_port): PlatformFields,
+  net_info: &NetInfo,
 ) -> Option<ProTxInvalid> {
   if mn_type == MnType::Evo && node_id.is_some_and(|id| id.is_null()) {
     return Some(ProTxInvalid::NullPlatformNodeId);
@@ -112,14 +115,27 @@ pub(super) fn check_platform_fields(
   let has_ports = has_node_id && version < ProTxVersion::CoreV24;
   let is_carried =
     node_id.is_some() == has_node_id && p2p_port.is_some() == has_ports && http_port.is_some() == has_ports;
-  (!is_carried).then_some(ProTxInvalid::BadPlatformFields)
+  if !is_carried {
+    return Some(ProTxInvalid::BadPlatformFields);
+  }
+
+  let (p2p, http) = p2p_port.zip(http_port)?;
+  let mainnet_port = Network::Main.chain().default_port;
+  if p2p == mainnet_port {
+    return Some(ProTxInvalid::BadPlatformP2pPort { port: p2p });
+  }
+  if http == mainnet_port {
+    return Some(ProTxInvalid::BadPlatformHttpPort { port: http });
+  }
+  let core = net_info.primary().map_or(0, |service| service.port());
+  (p2p == http || p2p == core || http == core).then_some(ProTxInvalid::DuplicatePlatformPorts)
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::prelude::*;
-  use crate::types::{AddrV2, NIEntry, ServiceV2};
+  use crate::types::{AddrV1, AddrV2, NIEntry, ServiceV1, ServiceV2};
 
   use rstest::rstest;
 
@@ -156,5 +172,20 @@ mod tests {
     #[case] expected: Option<ProTxInvalid>,
   ) {
     assert_eq!(check_net_info(mn_type, &extended(purposes)), expected);
+  }
+
+  #[rstest]
+  #[case::distinct(26_656, 443, None)]
+  #[case::p2p_mainnet_core(9_999, 443, Some(ProTxInvalid::BadPlatformP2pPort { port: 9_999 }))]
+  #[case::http_mainnet_core(26_656, 9_999, Some(ProTxInvalid::BadPlatformHttpPort { port: 9_999 }))]
+  #[case::equal(443, 443, Some(ProTxInvalid::DuplicatePlatformPorts))]
+  #[case::p2p_is_core(19_999, 443, Some(ProTxInvalid::DuplicatePlatformPorts))]
+  #[case::http_is_core(26_656, 19_999, Some(ProTxInvalid::DuplicatePlatformPorts))]
+  fn platform_ports_are_distinct(#[case] p2p: u16, #[case] http: u16, #[case] expected: Option<ProTxInvalid>) {
+    let service = ServiceV1::new(AddrV1::from([1, 1, 1, 1]), 19_999);
+    let net_info = NetInfo::Legacy(NetInfoV1::new(service));
+    let fields = (Some(PlatformNodeId::from([1; 20])), Some(p2p), Some(http));
+    let found = check_platform_fields(ProTxVersion::BasicBls, MnType::Evo, fields, &net_info);
+    assert_eq!(found, expected);
   }
 }
