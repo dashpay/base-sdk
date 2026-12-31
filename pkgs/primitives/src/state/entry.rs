@@ -20,7 +20,7 @@ use getset::{CopyGetters, Getters};
 use core::fmt;
 
 /// Longest encoding of a [`SimplifiedMnListEntry`].
-const MAX_ENTRY_SIZE: usize = 3 * 1024 * 1024;
+const MAX_ENTRY_SIZE: usize = 9 * 1024 * 1024;
 
 /// Whether an entry of `version` carries extended net info.
 fn is_extended(version: u16) -> bool {
@@ -167,8 +167,9 @@ impl fmt::Display for SimplifiedMnListEntry {
 #[expect(clippy::unwrap_used, reason = "test code")]
 pub(super) mod tests {
   use super::*;
-  use crate::ServiceV1;
+  use crate::{AddrV2, NIEntry, NIPurpose, ServiceV1, ServiceV2};
 
+  use bitcoin_consensus_encoding::{decode_from_slice, encode_to_vec};
   use dash_dev::{vec_from_hex, Corpus};
   use dash_pkc::bls::{BlsScChia, BlsSecretKey};
   use rstest::rstest;
@@ -200,6 +201,21 @@ pub(super) mod tests {
     let hashes: Vec<_> = (1..=15).map(|i| legacy_entry(i).hash()).collect();
     let corpus = Corpus::open(env!("CARGO_MANIFEST_DIR"), "mnlist");
     assert_eq!(hashes, corpus.value::<Vec<Hash256>>("legacyHashes"));
+  }
+
+  /// An entry with 500000 addresses takes more than 3 MiB.
+  #[rstest]
+  fn large_entries_are_read_back() {
+    let service = ServiceV2::new(AddrV2::Ipv4([1; 4]), 9_999);
+    let group = (NIPurpose::CoreP2p, vec![NIEntry::Service(service); 500_000]);
+    let entry = SimplifiedMnListEntry {
+      version: 3,
+      net_info: NetInfo::Extended(NetInfoV2::new(1, vec![group])),
+      ..legacy_entry(1)
+    };
+    let wire = encode_to_vec(&entry);
+    assert!(wire.len() > 3 * 1024 * 1024);
+    assert_eq!(decode_from_slice(&wire), Ok(entry));
   }
 
   /// Version 3 entries carry extended net info and leave out the platform HTTP
