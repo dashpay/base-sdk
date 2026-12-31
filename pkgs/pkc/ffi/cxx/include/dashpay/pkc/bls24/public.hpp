@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace dashpay::pkc {
 /** Bytes in a compressed public key, a point in G2. */
@@ -28,6 +29,7 @@ inline constexpr size_t kBls24SkLen{DASHPKC_BLS24_SK_SIZE};
 class Bls24EsEnvelope;
 class Bls24EsMultiEnvelope;
 class Bls24PkShare;
+class Bls24SecretKey;
 
 /** A public key, valid since it parsed. Copies share one value. */
 class Bls24PublicKey
@@ -108,6 +110,24 @@ public:
    * @return The recovered key, or the failure.
    */
   static BlsResult<Bls24PublicKey> recover_shares(std::span<const Bls24PkShare> shares);
+
+  /**
+   * Verifies the secret key shares that many dealers made for one participant.
+   * Each share is checked against its dealer's master public keys and gets its
+   * own result.
+   *
+   * @param[in] id         The nonzero participant id.
+   * @param[in] master_pks The master public keys of each dealer, constant term
+   *                       first.
+   * @param[in] shares     The shares, one from each dealer.
+   *
+   * @return The result of each share, or the failure of the call.
+   */
+  static BlsResult<std::vector<BlsResult<void>>> verify_batch_shares(
+    const BlsShareId& id,
+    std::span<const std::span<const Bls24PublicKey>> master_pks,
+    std::span<const Bls24SecretKey> shares
+  );
 
   /**
    * Encrypts one plaintext per recipient under one fresh ephemeral key, with
