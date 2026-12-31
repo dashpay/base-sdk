@@ -6,7 +6,7 @@
 
 //! What BLS12-381 operations take from the stack and leave on it.
 
-#![cfg(all(feature = "bls", any(target_os = "linux", target_os = "macos")))]
+#![cfg(all(feature = "bls12", any(target_os = "linux", target_os = "macos")))]
 #![expect(clippy::unwrap_used, unsafe_code, reason = "test code that reads the stack")]
 
 use dash_pkc::__deps::blst::blst_p1;

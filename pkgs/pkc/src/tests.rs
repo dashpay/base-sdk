@@ -10,7 +10,7 @@
 //! `dash_pkc` paths. Items under `lib_only!` reach crate internals, and
 //! benchmarks drop them.
 
-#[cfg(any(feature = "bls", feature = "bls24"))]
+#[cfg(any(feature = "bls12", feature = "bls24"))]
 pub mod bls {
   use dash_pkc::bls::BlsShareId;
   use dash_types::Numeric;
@@ -71,7 +71,7 @@ pub mod bls {
   }
 }
 
-#[cfg(feature = "bls")]
+#[cfg(feature = "bls12")]
 pub mod bls12 {
   lib_only! {
     use crate::bls::{BlsScChia, BlsScheme};

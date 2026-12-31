@@ -13,7 +13,7 @@ pub use byte_bags::{Bls12PkBytes, Bls12SigBytes, Bls12SkBytes, BLS12_PK_LEN, BLS
 pub use public_hash::{Bls12PkHash, BLS12_PK_HASH_LEN};
 
 cfg_if::cfg_if! {
-  if #[cfg(feature = "bls")] {
+  if #[cfg(feature = "bls12")] {
     mod batch;
     mod macros;
     mod public_ops;
