@@ -19,14 +19,15 @@ doctest = false
 [features]
 default = []
 std = ["dash-ffi-meta/std", "dash-pkc/std", "dash-types/std"]
-full = ["std"]
+bls12 = ["dash-pkc/bls12"]
+bls24 = ["dash-pkc/bls24"]
+full = ["bls12", "bls24", "std"]
 portable = ["dash-pkc/portable"]
 
 [dependencies]
 dash-ffi-meta = { version = "0.0.0", path = "../../../../meta/ffi", default-features = false }
 dash-pkc = { version = "0.5.0-beta", path = "../..", default-features = false, features = [
-  "bls12",
-  "bls24",
+  "rng",
   "std",
 ] }
 dash-types = { version = "0.3.1-beta", path = "../../../types", default-features = false }

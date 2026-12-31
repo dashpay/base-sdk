@@ -11,8 +11,11 @@
 extern crate alloc;
 extern crate std;
 
+#[cfg(any(feature = "bls12", feature = "bls24"))]
 mod bls;
+#[cfg(feature = "bls12")]
 mod bls12;
+#[cfg(feature = "bls24")]
 mod bls24;
 #[expect(unsafe_code, reason = "C ABI")]
 mod entropy;

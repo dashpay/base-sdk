@@ -630,7 +630,7 @@
           "FILE:@@//pkgs/pkc/Cargo.toml efd2c2a1d6ed28456ca6b71ee81cda29f9b6e57f8d67c349d612c5543d87c900",
           "FILE:@@//pkgs/script/Cargo.toml 0eec5a8e0a911e5ed40558dad6fbcb74390c899df795e94ea38c925894137bfa",
           "FILE:@@//pkgs/p2p_core/Cargo.toml 12c8b4cba5c2a94e620b49972ff95de1dce2f4972181d7c05580a341decf6e00",
-          "FILE:@@//pkgs/pkc/ffi/rust/Cargo.toml 090d51fe8fa7ad19d2adcdead80f0485eec50993b34694569314a1cc6730d18e",
+          "FILE:@@//pkgs/pkc/ffi/rust/Cargo.toml 71c5818e259dc741f9ce76f64610e6993bd222f946fcab99072316196bec7513",
           "FILE:@@//meta/ffi/Cargo.toml d22741d7778e32ce24a5201b224e67b938dcc1288d817275fb6322008bfe11f3",
           "FILE:@@//pkgs/pow/ffi/rust/Cargo.toml 2c454f1195a665ba02046eb52405516b7afac9a31415515e3e790bf01e193088"
         ],
@@ -5002,7 +5002,7 @@
       }
     },
     "@@rules_rust+//crate_universe:extensions.bzl%crate": {
-      "crates lockfile checksum": "ea5974e47bf5f4b48b93caee86caf3c14e0ca0f9882f70565698fb13e270d9b7"
+      "crates lockfile checksum": "0d163eb041746df4dfe5ebefae48783cc641374fe0acd7b449b0b733120e4299"
     },
     "@@rules_rust+//rust:extensions.bzl%rust": {
       "channel_manifests": {}

@@ -54,13 +54,14 @@ def crate_cfg(name, crate, default, without = []):
             visibility = ["//visibility:public"],
         )
 
-def enabled_cfg(crate, always = [], without = []):
+def enabled_cfg(crate, always = [], without = [], package = ""):
     """Return the values that a flag enables, as features of `crate`.
 
     Args:
       crate: Name of the crate.
       always: Features that every build enables.
       without: Values that the flag refuses.
+      package: Package that calls `crate_cfg`, the current one by default.
 
     Returns:
       The features, selected by the conditions of the package.
@@ -69,7 +70,7 @@ def enabled_cfg(crate, always = [], without = []):
     for feature in manifest_of(crate)["features"]:
         if feature not in always + without:
             enabled += select({
-                ":" + feature: [feature],
+                package + ":" + feature: [feature],
                 "//conditions:default": [],
             })
     return enabled
