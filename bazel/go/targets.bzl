@@ -60,7 +60,7 @@ def _module_of(dep):
     label = native.package_relative_label(dep)
     return label.same_package_label(label.name + ".module")
 
-def target_library_go(name, package, sources, module = None, deps = [], libraries = [], install = True):
+def target_library_go(name, package, sources, module = None, deps = [], libraries = [], install = True, needs = []):
     """A Go package.
 
     With `install`, `<name>.install` lays the package out as a Go module that
@@ -74,6 +74,7 @@ def target_library_go(name, package, sources, module = None, deps = [], librarie
       deps: Go packages this one imports.
       libraries: C libraries it calls through cgo.
       install: Whether the package installs.
+      needs: What the package asks of the build, as `target_compatible_with`.
     """
     go_library(
         name = name,
@@ -82,7 +83,7 @@ def target_library_go(name, package, sources, module = None, deps = [], librarie
         cgo = bool(libraries),
         importpath = package,
         # cgo links each package that calls C to learn what it imports.
-        target_compatible_with = GO + (LINKED if libraries else []),
+        target_compatible_with = GO + (LINKED if libraries else []) + needs,
         visibility = ["//visibility:public"],
         deps = deps,
     )
@@ -93,6 +94,7 @@ def target_library_go(name, package, sources, module = None, deps = [], librarie
             libraries = libraries,
             module = module,
             sources = sources,
+            target_compatible_with = needs,
             visibility = ["//visibility:public"],
             deps = [_module_of(dep) for dep in deps],
         )

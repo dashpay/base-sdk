@@ -1,1 +1,14 @@
+load("//bazel/library:library.bzl", "installer")
+
 exports_files(["go.mod"])
+
+installer(
+    name = "go.install",
+    files = select({
+        "//pkgs/pkc:bls12": ["//pkgs/pkc/ffi/go/pkgs/bls12:bls12.module"],
+        "//conditions:default": [],
+    }) + select({
+        "//pkgs/pkc:bls24": ["//pkgs/pkc/ffi/go/pkgs/bls24:bls24.module"],
+        "//conditions:default": [],
+    }),
+)

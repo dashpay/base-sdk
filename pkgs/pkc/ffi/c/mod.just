@@ -5,10 +5,12 @@
 zbuild *args:
     bazel build "$@" //pkgs/pkc/ffi/c/...
 
-# Run the C and C++ tests of the bindings with Bazel
+# Run the C and C++ tests of the bindings with Bazel, with the full cfg and with each curve alone
 [positional-arguments]
 ztest *args:
     bazel test "$@" //pkgs/pkc/ffi/c/...
+    bazel test "$@" --//pkgs/pkc:cfg=bls12 //pkgs/pkc/ffi/c/...
+    bazel test "$@" --//pkgs/pkc:cfg=bls24 //pkgs/pkc/ffi/c/...
 
 # Install the libraries and headers in `prefix`
 [positional-arguments]

@@ -12,6 +12,7 @@ WITHOUT = [
     "portable",
 ]
 
+# `--//pkgs/pkc:cfg=bls24` builds BLS24 alone, bindings included.
 crate_cfg(
     name = "cfg",
     crate = "dash-pkc",

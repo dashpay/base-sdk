@@ -19,6 +19,7 @@
  */
 static int smoke_bls12(void)
 {
+#if defined(DASHPKC_ENABLE_BLS12)
   uint8_t seed[32];
   dashpkc_bls12_sk sk;
 
@@ -34,6 +35,7 @@ static int smoke_bls12(void)
   if (dashpkc_bls12_sk_from_seed(DASHPKC_BLS_SCHEME_BASIC, seed, sizeof(seed), &sk) != DASHPKC_OK) {
     return 3;
   }
+#endif // defined(DASHPKC_ENABLE_BLS12)
   return 0;
 }
 
@@ -45,6 +47,7 @@ static int smoke_bls12(void)
  */
 static int smoke_bls24(void)
 {
+#if defined(DASHPKC_ENABLE_BLS24)
   uint8_t ikm[32];
   dashpkc_bls24_sk sk;
   dashpkc_bls24_pk* pk = NULL;
@@ -77,6 +80,9 @@ static int smoke_bls24(void)
   dashpkc_bls24_pk_free(NULL);
   dashpkc_bls24_sk_zeroize(&sk);
   return agree ? 0 : 13;
+#else
+  return 0;
+#endif // defined(DASHPKC_ENABLE_BLS24)
 }
 
 /**

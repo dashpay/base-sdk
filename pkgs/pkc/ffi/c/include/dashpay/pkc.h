@@ -6,10 +6,15 @@
 
 #pragma once
 
-#include <dashpay/pkc/bls.h>
-#include <dashpay/pkc/bls12.h>
-#include <dashpay/pkc/bls24.h>
 #include <dashpay/pkc/config.h>
 #include <dashpay/pkc/entropy.h>
 #include <dashpay/pkc/hash.h>
 #include <dashpay/pkc/status.h>
+
+#if defined(DASHPKC_ENABLE_BLS12)
+#include <dashpay/pkc/bls12.h>
+#endif // defined(DASHPKC_ENABLE_BLS12)
+
+#if defined(DASHPKC_ENABLE_BLS24)
+#include <dashpay/pkc/bls24.h>
+#endif // defined(DASHPKC_ENABLE_BLS24)

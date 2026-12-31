@@ -8,8 +8,18 @@
 
 #pragma once
 
+/** Defined when the library has BLS12. */
+#undef DASHPKC_ENABLE_BLS12
+
+/** Defined when the library has BLS24. */
+#undef DASHPKC_ENABLE_BLS24
+
 /** Defined when the C++ library has the stateful layer. */
 #undef DASHPKC_ENABLE_STATEFUL
+
+#if defined(DASHPKC_ENABLE_STATEFUL) && !defined(DASHPKC_ENABLE_BLS24)
+#error "the stateful layer needs BLS24"
+#endif // defined(DASHPKC_ENABLE_STATEFUL) && !defined(DASHPKC_ENABLE_BLS24)
 
 // TODO(kwvg): drop this in 0.6
 #if defined(DASHPKC_ENABLE_STATEFUL)
