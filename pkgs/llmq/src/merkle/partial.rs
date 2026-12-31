@@ -16,7 +16,7 @@ use dash_types::{impl_new, impl_type};
 use getset::{CopyGetters, Getters};
 
 /// Longest encoding of a [`PartialMerkleTree`].
-const MAX_TREE_SIZE: usize = 3 * 1024 * 1024;
+const MAX_TREE_SIZE: usize = 9 * 1024 * 1024;
 
 /// Failure to read the matches out of a partial merkle tree.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
@@ -221,6 +221,7 @@ mod tests {
   use super::*;
   use crate::merkle::merkle_root;
 
+  use dash_types::codec::{self, SerBound};
   use dash_types::Numeric;
   use rstest::rstest;
 
@@ -246,6 +247,13 @@ mod tests {
       }
     }
     assert_eq!(PartialMerkleTree::build(&[]), None);
+  }
+
+  /// The hashes alone take 3.2 MB when all of 100000 leaves match.
+  #[rstest]
+  fn large_trees_fit_the_limit() {
+    let tree = PartialMerkleTree::new(100_000, vec![true; 200_000], vec![Hash256::ZERO; 100_000]);
+    assert!(codec::encoded_size(&tree) <= PartialMerkleTree::MAX_SER_SIZE);
   }
 
   #[rstest]
