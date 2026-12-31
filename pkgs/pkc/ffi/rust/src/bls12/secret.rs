@@ -41,8 +41,12 @@ impl SecretKey {
   /// # Errors
   ///
   /// Fails as [`Bls12SecretKey::from_bytes`] does.
-  fn parse<S: Rules>(&self) -> Result<Bls12SecretKey<S>, Status> {
+  pub(crate) fn parse<S: Rules>(&self) -> Result<Bls12SecretKey<S>, Status> {
     Ok(Bls12SecretKey::from_bytes(&self.bytes)?)
+  }
+
+  pub(crate) const fn tag(&self) -> i32 {
+    self.scheme
   }
 
   /// Reads the scheme tag.

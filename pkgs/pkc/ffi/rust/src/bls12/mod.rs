@@ -6,6 +6,7 @@
 
 //! C bindings to the BLS12-381 keys, signatures and threshold shares.
 
+mod batch;
 #[expect(unsafe_code, reason = "C ABI")]
 mod exports;
 mod public;
