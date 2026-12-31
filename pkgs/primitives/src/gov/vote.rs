@@ -18,7 +18,7 @@ use dash_pkc::ecdsa::{EcdsaError, ECDSA_REC_SIG_LEN};
 use dash_script::PubKeyHash;
 use dash_types::codec::{BaseCodec, DecodeError, EncodeBuf};
 use dash_types::type_id::{TypeId, Unencodable};
-use dash_types::{enum_map, impl_num, impl_type, ArrayBuf, CompactSize, Hashable, Numeric, Signable};
+use dash_types::{enum_map, impl_num, impl_type, ArrayBuf, Checkable, CompactSize, Hashable, Numeric, Signable};
 use getset::CopyGetters;
 
 enum_map! {
@@ -316,6 +316,25 @@ impl BaseCodec for GovVote {
 
 impl_type!(GovVote);
 
+impl Checkable for GovVote {
+  type Error = GovVoteInvalid;
+
+  /// Checks that the signal and outcome are known.
+  ///
+  /// `VoteSignal::None` passes, although no object takes a vote with it. The
+  /// time is left unchecked.
+  fn check(&self) -> Option<GovVoteInvalid> {
+    let (_, _, outcome, signal, _) = self.parts();
+    if let VoteSignal::Unknown(signal) = signal {
+      return Some(GovVoteInvalid::BadSignal { signal });
+    }
+    if let VoteOutcome::Unknown(outcome) = outcome {
+      return Some(GovVoteInvalid::BadOutcome { outcome });
+    }
+    None
+  }
+}
+
 impl Hashable for GovVote {
   type Hash = Hash256;
 
@@ -334,6 +353,17 @@ impl Hashable for GovVote {
 
     Hash256::from_lendian(sha256d::Hash::hash(&buf.into_array()).to_byte_array())
   }
+}
+
+/// Governance vote failure.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error, Unencodable)]
+pub enum GovVoteInvalid {
+  /// The signal is unknown.
+  #[error("invalid signal: {signal}")]
+  BadSignal { signal: u32 },
+  /// The outcome is unknown.
+  #[error("invalid outcome: {outcome}")]
+  BadOutcome { outcome: u32 },
 }
 
 impl GovVote {
@@ -397,6 +427,22 @@ mod tests {
       vote.encode(&mut buf);
       assert_eq!(buf, wire);
     }
+  }
+
+  #[rstest]
+  #[case::last_known(4, 3, None)]
+  #[case::bad_signal(5, 3, Some(GovVoteInvalid::BadSignal { signal: 5 }))]
+  #[case::bad_outcome(4, 4, Some(GovVoteInvalid::BadOutcome { outcome: 4 }))]
+  #[case::signal_goes_first(5, 4, Some(GovVoteInvalid::BadSignal { signal: 5 }))]
+  fn vote_codes_are_known(
+    #[values(65, 96)] sig_len: usize,
+    #[case] signal: u8,
+    #[case] outcome: u8,
+    #[case] expected: Option<GovVoteInvalid>,
+  ) {
+    let mut wire = vote_wire(sig_len);
+    (wire[68], wire[72]) = (outcome, signal);
+    assert_eq!(GovVote::decode(&mut wire.as_slice()).unwrap().check(), expected);
   }
 
   #[rstest]

@@ -6,8 +6,11 @@
 
 //! Governance object and vote types.
 
+pub(crate) mod amount;
 mod object;
 mod vote;
 
-pub use object::{GovData, GovObject, GovObjectType, Proposal, ProposalInvalid, Trigger};
-pub use vote::{GovVote, GovVoteBls, GovVoteEcdsa, GovVoteEcdsaSer, VoteOutcome, VoteSignal};
+pub use object::{
+  GovData, GovObject, GovObjectType, Proposal, ProposalInvalid, SuperblockPayment, Trigger, TriggerInvalid,
+};
+pub use vote::{GovVote, GovVoteBls, GovVoteEcdsa, GovVoteEcdsaSer, GovVoteInvalid, VoteOutcome, VoteSignal};
