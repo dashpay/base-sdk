@@ -7,7 +7,7 @@
 //! Secret keys and the operations they start.
 
 use crate::bls::id::ShareId;
-use crate::bls24::parse_secrets;
+use crate::bls::parse_secrets;
 use crate::bls24::shared::Shared;
 use crate::prelude::*;
 use crate::status::Status;
