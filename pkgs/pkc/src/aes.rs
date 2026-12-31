@@ -9,15 +9,15 @@
 
 use crate::prelude::*;
 
-#[cfg(any(feature = "bls", feature = "ecdsa"))]
+#[cfg(any(feature = "bls12", feature = "ecdsa"))]
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
-#[cfg(any(feature = "bls", feature = "ecdsa"))]
+#[cfg(any(feature = "bls12", feature = "ecdsa"))]
 use aes::Aes256;
 #[cfg(any(feature = "bls24", feature = "hke"))]
 use aes_gcm::aead::{Aead, Payload};
 #[cfg(any(feature = "bls24", feature = "hke"))]
 use aes_gcm::Aes256Gcm;
-#[cfg(not(any(feature = "bls", feature = "ecdsa")))]
+#[cfg(not(any(feature = "bls12", feature = "ecdsa")))]
 use aes_gcm::KeyInit;
 #[cfg(any(feature = "bls24", feature = "hke"))]
 use hkdf::Hkdf;
@@ -25,12 +25,12 @@ use hkdf::Hkdf;
 use sha2::Sha256;
 #[cfg(feature = "ecdsa")]
 use subtle::{ConstantTimeEq, ConstantTimeLess};
-#[cfg(any(feature = "bls", feature = "ecdsa"))]
+#[cfg(any(feature = "bls12", feature = "ecdsa"))]
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
 
 /// AES block length in bytes.
-#[cfg(any(feature = "bls", feature = "ecdsa"))]
+#[cfg(any(feature = "bls12", feature = "ecdsa"))]
 pub(crate) const AES_BLOCK_LEN: usize = 16;
 
 /// AES-256 key length in bytes.
@@ -42,7 +42,7 @@ const GCM_NONCE_LEN: usize = 12;
 
 /// Encrypts under unpadded AES-256-CBC, or `None` when the input is not a
 /// whole number of blocks.
-#[cfg(feature = "bls")]
+#[cfg(feature = "bls12")]
 pub(crate) fn encrypt_cbc(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plaintext: &[u8]) -> Option<Vec<u8>> {
   if !plaintext.len().is_multiple_of(AES_BLOCK_LEN) {
     return None;
@@ -51,7 +51,7 @@ pub(crate) fn encrypt_cbc(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], pla
 }
 
 /// Encrypts whole blocks under AES-256-CBC, dropping a partial trailing one.
-#[cfg(any(feature = "bls", feature = "ecdsa"))]
+#[cfg(any(feature = "bls12", feature = "ecdsa"))]
 fn encrypt_cbc_blocks(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plaintext: &[u8]) -> Vec<u8> {
   let cipher = Aes256::new(key.into());
   let mut output = Vec::with_capacity(plaintext.len());
@@ -72,7 +72,7 @@ fn encrypt_cbc_blocks(key: &[u8; AES_KEY_LEN], iv: &[u8; AES_BLOCK_LEN], plainte
 
 /// Decrypts under unpadded AES-256-CBC, or `None` when the input is not a
 /// whole number of blocks.
-#[cfg(any(feature = "bls", feature = "ecdsa"))]
+#[cfg(any(feature = "bls12", feature = "ecdsa"))]
 pub(crate) fn decrypt_cbc(
   key: &[u8; AES_KEY_LEN],
   iv: &[u8; AES_BLOCK_LEN],
@@ -190,7 +190,7 @@ pub(crate) fn decrypt_gcm_hkdfsha256(
   Some(Zeroizing::new(plaintext))
 }
 
-#[cfg(all(test, any(feature = "bls", feature = "ecdsa")))]
+#[cfg(all(test, any(feature = "bls12", feature = "ecdsa")))]
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
@@ -231,7 +231,7 @@ mod tests {
   #[case::empty(vec![])]
   #[case::one_block(vec![0x11; 16])]
   #[case::many_blocks(vec![0x22; 64])]
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   fn cbc_roundtrips(#[case] plaintext: Vec<u8>) {
     let (key, iv) = key_and_iv();
     let ciphertext = encrypt_cbc(&key, &iv, &plaintext).unwrap();
@@ -240,7 +240,7 @@ mod tests {
 
   /// Identical plaintext blocks must not encrypt alike.
   #[rstest]
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   fn cbc_chains_ciphertext_blocks() {
     let (key, iv) = key_and_iv();
     let ciphertext = encrypt_cbc(&key, &iv, &[0x11u8; 32]).unwrap();
@@ -251,7 +251,7 @@ mod tests {
   #[rstest]
   #[case::one_over(17)]
   #[case::under_a_block(15)]
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   fn cbc_rejects_a_partial_trailing_block(#[case] len: usize) {
     let (key, iv) = key_and_iv();
     let input = vec![0x11u8; len];

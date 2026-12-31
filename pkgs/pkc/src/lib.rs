@@ -22,17 +22,17 @@ extern crate std;
 
 #[cfg(all(
   not(any(doc, feature = "portable")),
-  feature = "bls",
+  feature = "bls12",
   target_arch = "x86_64",
   not(target_feature = "adx")
 ))]
-compile_error!("dash-pkc requires ADX with `bls`, build with `-C target-feature=+adx` or enable `portable`");
+compile_error!("dash-pkc requires ADX with `bls12`, build with `-C target-feature=+adx` or enable `portable`");
 
-#[cfg(any(feature = "bls", feature = "bls24", feature = "ecdsa", feature = "hke"))]
+#[cfg(any(feature = "bls12", feature = "bls24", feature = "ecdsa", feature = "hke"))]
 mod aes;
 #[allow(unused_imports, reason = "ergonomic shim, exports may be unused")]
 mod prelude;
-#[cfg(any(feature = "bls", feature = "bls24", feature = "hke"))]
+#[cfg(any(feature = "bls12", feature = "bls24", feature = "hke"))]
 mod sealed {
   /// Sealing marker for traits only this crate implements.
   pub trait Sealed {}
@@ -41,7 +41,7 @@ mod sealed {
 #[cfg(all(
   test,
   any(
-    feature = "bls",
+    feature = "bls12",
     feature = "bls24",
     feature = "ecdsa",
     feature = "eddsa",
@@ -78,15 +78,15 @@ pub mod slhdsa;
 pub mod __deps {
   #[cfg(feature = "bls24")]
   pub use bells;
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   pub use blst;
   pub use dash_num;
   pub use dash_types;
   #[cfg(feature = "eddsa")]
   pub use ed25519_dalek;
-  #[cfg(any(feature = "bls", feature = "bls24"))]
+  #[cfg(any(feature = "bls12", feature = "bls24"))]
   pub use ff;
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   pub use group;
   #[cfg(feature = "slhdsa")]
   pub use hybrid_array;
@@ -100,7 +100,7 @@ pub mod __deps {
   pub use secp256k1;
   #[cfg(feature = "slhdsa")]
   pub use slh_dsa;
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   pub use subtle;
   pub use zeroize;
 }

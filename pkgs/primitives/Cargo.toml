@@ -63,7 +63,7 @@ dash-params = { version = "0.2.0-beta", path = "../params", default-features = f
   "codec",
 ] }
 dash-pkc = { version = "0.5.0-beta", path = "../pkc", default-features = false, features = [
-  "bls",
+  "bls12",
   "codec",
   "ecdsa",
 ] }
