@@ -6,8 +6,9 @@
 
 //! Verification of many signatures at once.
 
+use crate::bls::batch::statuses;
 use crate::prelude::*;
-use crate::status::{code, Status};
+use crate::status::Status;
 
 use dash_pkc::bls24::{Bls24PublicKey, Bls24Signature};
 use rand_core::TryCryptoRng;
@@ -25,12 +26,7 @@ pub(crate) fn verify_batch_digests(
   rng: &mut impl TryCryptoRng,
 ) -> Result<Vec<i32>, Status> {
   let results = Bls24Signature::verify_batch_digests(items, rng).map_err(|_| Status::EntropyUnavailable)?;
-  Ok(
-    results
-      .into_iter()
-      .map(|result| code(result.map_err(Status::from)))
-      .collect(),
-  )
+  Ok(statuses(results))
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 
 //! C bindings to the shared BLS definitions.
 
+pub(crate) mod batch;
 pub(crate) mod id;
 #[cfg(feature = "bls12")]
 pub(crate) mod scheme;
