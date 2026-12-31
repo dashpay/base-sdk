@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 using dashpay::pkc::Bls24PkShare;
@@ -130,6 +131,41 @@ BOOST_AUTO_TEST_CASE(derived_shares_agree_across_keys_and_signatures)
   BOOST_CHECK(fails(Bls24Signature::derive_share(sigs, share_id(0)), BlsError::ZeroScalar));
   BOOST_CHECK(fails(
     moved_from_key().split(2, std::array{share_id(1), share_id(2)}), BlsError::FfiInvalidInput
+  ));
+}
+
+BOOST_AUTO_TEST_CASE(a_batch_of_shares_reports_each_dealer)
+{
+  std::vector<Bls24PublicKey> pks;
+  for (const Bls24SecretKey& sk : keys_of({1, 2, 3})) {
+    pks.push_back(sk.public_key().value());
+  }
+  // The polynomials 1 + 2x and 1 + 2x + 3x^2 are 5 and 17 at 2.
+  const std::span<const Bls24PublicKey> all{pks};
+  const std::vector<std::span<const Bls24PublicKey>> dealers{all.first(2), all, all.first(1)};
+  std::vector<Bls24SecretKey> shares{keys_of({5, 17, 1})};
+
+  const auto good{Bls24PublicKey::verify_batch_shares(share_id(2), dealers, shares).value()};
+  BOOST_CHECK(good[0].has_value() && good[1].has_value());
+  BOOST_CHECK(fails(good[2], BlsError::InsufficientCoefficients));
+
+  std::swap(shares[0], shares[1]);
+  const auto swapped{Bls24PublicKey::verify_batch_shares(share_id(2), dealers, shares).value()};
+  BOOST_CHECK(fails(swapped[0], BlsError::VerifyFailed));
+  BOOST_CHECK(fails(swapped[1], BlsError::VerifyFailed));
+
+  BOOST_CHECK(fails(
+    Bls24PublicKey::verify_batch_shares(share_id(2), std::span{dealers}.first(2), shares),
+    BlsError::CountMismatch
+  ));
+  BOOST_CHECK(
+    fails(Bls24PublicKey::verify_batch_shares(share_id(0), dealers, shares), BlsError::ZeroScalar)
+  );
+  BOOST_CHECK(Bls24PublicKey::verify_batch_shares(share_id(2), {}, {}).value().empty());
+
+  const Bls24SecretKey taken{std::move(shares[0])};
+  BOOST_CHECK(fails(
+    Bls24PublicKey::verify_batch_shares(share_id(2), dealers, shares), BlsError::FfiInvalidInput
   ));
 }
 

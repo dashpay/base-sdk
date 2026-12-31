@@ -4,6 +4,7 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
+#include "bls/batch.h"
 #include "bls/shares.h"
 
 #include <dashpay/pkc/bls/error.hpp>
@@ -11,10 +12,13 @@
 #include <dashpay/pkc/bls24/public.hpp>
 #include <dashpay/pkc/bls24/secret.hpp>
 #include <dashpay/pkc/bls24/sign.hpp>
+#include <dashpay/pkc/status.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <utility>
 #include <vector>
@@ -74,6 +78,41 @@ BlsResult<Bls24PublicKey> Bls24PublicKey::recover_shares(std::span<const Bls24Pk
 BlsResult<Bls24SecretKey> Bls24SecretKey::recover_shares(std::span<const Bls24SkShare> shares)
 {
   return bls_recover(dashpkc_bls24_sk_recover_shares, shares, &Bls24SkShare::secret_key);
+}
+
+BlsResult<std::vector<BlsResult<void>>> Bls24PublicKey::verify_batch_shares(
+  const BlsShareId& id,
+  std::span<const std::span<const Bls24PublicKey>> master_pks,
+  std::span<const Bls24SecretKey> shares
+)
+{
+  if (master_pks.size() != shares.size()) {
+    return BlsUnexpected{BlsError::CountMismatch};
+  }
+  std::vector<const dashpkc_bls24_pk*> pks;
+  std::vector<size_t> lens;
+  lens.reserve(master_pks.size());
+  for (const std::span<const Bls24PublicKey> dealer : master_pks) {
+    std::ranges::copy(BlsFfi::pointers(dealer), std::back_inserter(pks));
+    lens.push_back(dealer.size());
+  }
+  return BlsFfi::raws(shares).and_then(
+    [&](const auto& raw) -> BlsResult<std::vector<BlsResult<void>>> {
+      std::vector<dashpkc_status> statuses(raw.size(), DASHPKC_ERR_VERIFY_FAILED);
+      const dashpkc_status status{dashpkc_bls24_pk_verify_batch_shares(
+        /*id=*/BlsFfi::raw(id),
+        /*master_pks=*/pks.data(),
+        /*master_lens=*/lens.data(),
+        /*shares=*/raw.data(),
+        /*n=*/raw.size(),
+        /*statuses=*/statuses.data()
+      )};
+      if (status != DASHPKC_OK) {
+        return BlsUnexpected{static_cast<BlsError>(status)};
+      }
+      return bls_results(statuses);
+    }
+  );
 }
 
 BlsResult<std::vector<Bls24SkShare>>

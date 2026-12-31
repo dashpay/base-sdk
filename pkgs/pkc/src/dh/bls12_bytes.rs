@@ -400,7 +400,7 @@ mod tests {
   }
 
   cfg_if! {
-    if #[cfg(feature = "bls")] {
+    if #[cfg(feature = "bls12")] {
       use crate::tests::bls12::RSEED;
       use crate::bls::{BlsScChia, BlsScIetf, BlsScheme};
       use crate::bls12::{Bls12PublicKey, Bls12SecretKey};

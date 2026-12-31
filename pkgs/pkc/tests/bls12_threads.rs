@@ -6,7 +6,7 @@
 
 //! BLS12-381 operations that stay on the calling thread.
 
-#![cfg(all(feature = "bls", target_os = "linux"))]
+#![cfg(all(feature = "bls12", target_os = "linux"))]
 #![expect(clippy::unwrap_used, reason = "test code")]
 
 use dash_pkc::bls::{BlsScChia, BlsScIetf};

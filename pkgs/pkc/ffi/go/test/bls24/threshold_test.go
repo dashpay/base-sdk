@@ -245,3 +245,40 @@ var _ = Describe("Threshold", func() {
 		}, bls24.ErrZeroScalar),
 	)
 })
+
+var _ = Describe("Bls24PublicKeyVerifyBatchShares", func() {
+	id := shareID(2)
+	dealt := func(masters ...*bls24.Bls24SecretKey) ([]*bls24.Bls24PublicKey, *bls24.Bls24SecretKey) {
+		pks := make([]*bls24.Bls24PublicKey, len(masters))
+		for i, sk := range masters {
+			pks[i] = pubOf(sk)
+		}
+		share, err := bls24.Bls24SecretKeyDeriveShare(masters, id)
+		Expect(err).NotTo(HaveOccurred())
+		return pks, share
+	}
+
+	It("reports each dealer, of any threshold", func() {
+		pks1, share1 := dealt(keyOf(1), keyOf(2))
+		pks2, share2 := dealt(keyOf(3), keyOf(4), keyOf(5))
+		results, err := bls24.Bls24PublicKeyVerifyBatchShares(
+			id, [][]*bls24.Bls24PublicKey{pks1, pks2, pks1, pks2[:1]},
+			[]*bls24.Bls24SecretKey{share1, share2, share2, share1},
+		)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(results).To(HaveExactElements(
+			BeNil(), BeNil(), MatchError(bls24.ErrVerifyFailed), MatchError(bls24.ErrInsufficientCoefficients),
+		))
+	})
+
+	It("refuses differing counts, a nil share and the id zero", func() {
+		pks, share := dealt(keyOf(1), keyOf(2))
+		masters := [][]*bls24.Bls24PublicKey{pks}
+		_, err := bls24.Bls24PublicKeyVerifyBatchShares(id, masters, nil)
+		Expect(err).To(MatchError(bls24.ErrCountMismatch))
+		_, err = bls24.Bls24PublicKeyVerifyBatchShares(id, masters, []*bls24.Bls24SecretKey{nil})
+		Expect(err).To(MatchError(bls24.ErrFFIInvalidInput))
+		_, err = bls24.Bls24PublicKeyVerifyBatchShares(shareID(0), masters, []*bls24.Bls24SecretKey{share})
+		Expect(err).To(MatchError(bls24.ErrZeroScalar))
+	})
+})

@@ -18,6 +18,7 @@ namespace {
  */
 int smoke_bls12()
 {
+#if defined(DASHPKC_ENABLE_BLS12)
   std::array<uint8_t, 32> seed{};
   dashpkc_bls12_sk sk{};
 
@@ -34,6 +35,7 @@ int smoke_bls12()
       DASHPKC_OK) {
     return 3;
   }
+#endif // defined(DASHPKC_ENABLE_BLS12)
   return 0;
 }
 
@@ -45,6 +47,7 @@ int smoke_bls12()
  */
 int smoke_bls24()
 {
+#if defined(DASHPKC_ENABLE_BLS24)
   std::array<uint8_t, 32> ikm{};
   dashpkc_bls24_sk sk{};
 
@@ -59,6 +62,7 @@ int smoke_bls24()
     return 6;
   }
   dashpkc_bls24_sk_zeroize(&sk);
+#endif // defined(DASHPKC_ENABLE_BLS24)
   return 0;
 }
 } // namespace

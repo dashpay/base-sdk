@@ -120,7 +120,8 @@ std = [
   "getrandom/std",
 ]
 
-bls = [
+bls = ["bls12"]
+bls12 = [
   "dep:aes",
   "dep:bells",
   "dep:blst",
@@ -155,7 +156,7 @@ eddsa = [
   "rng",
 ]
 full = [
-  "bls",
+  "bls12",
   "bls24",
   "codec",
   "ecdsa",

@@ -138,7 +138,7 @@ mod tests {
   #[cfg(feature = "bls24")]
   use crate::bls24::Bls24SecretKey;
   use crate::tests::bls::{make_id, test_ikm};
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   use crate::{
     bls::{scheme_ops::BlsScheme, BlsScIetf},
     bls12::Bls12SecretKey,
@@ -149,7 +149,7 @@ mod tests {
   #[cfg(feature = "bls24")]
   use zeroize::Zeroize;
 
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   type Ietf = Bls12SecretKey<BlsScIetf>;
 
   fn keys<K>(count: usize, from_ikm: impl Fn(&[u8]) -> Result<K, BlsError>) -> Vec<K> {
@@ -229,7 +229,7 @@ mod tests {
     assert_eq!(refused, Err(BlsError::EntropyUnavailable));
   }
 
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   #[rstest]
   fn bls12_batches() {
     let sks = keys(6, Ietf::from_ikm);

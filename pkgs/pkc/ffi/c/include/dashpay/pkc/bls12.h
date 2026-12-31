@@ -337,6 +337,54 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls12_verify_aggregate_a
   const size_t* msg_lens,
   const dashpkc_bls12_sig* sig
 );
+
+/**
+ * Verifies each signature by its key over its digest, under the rules of the
+ * basic scheme. The items are checked in one batch, and each gets its own
+ * status.
+ *
+ * @param[in]  pks      @p n public keys of the basic scheme.
+ * @param[in]  digests  @p n digests of 32 bytes, laid end to end.
+ * @param[in]  sigs     @p n signatures of the basic scheme.
+ * @param[in]  n        The number of items.
+ * @param[out] statuses @p n statuses, DASHPKC_OK for a valid signature.
+ *
+ * @return DASHPKC_OK when every status is written, or the status of the
+ *         failure of the call.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls12_sig_verify_batch_digests(
+  const dashpkc_bls12_pk* pks,
+  const uint8_t* digests,
+  const dashpkc_bls12_sig* sigs,
+  size_t n,
+  dashpkc_status* statuses
+);
+
+/**
+ * Verifies the secret key shares that many dealers made for one participant.
+ * Each share is checked against its dealer's master public keys and gets its
+ * own status.
+ *
+ * @param[in]  id          The participant id.
+ * @param[in]  master_pks  The master public keys of each dealer in turn,
+ *                         constant term first, of the basic scheme.
+ * @param[in]  master_lens The number of master public keys of each dealer.
+ * @param[in]  shares      @p n secret key shares of the basic scheme, one from
+ *                         each dealer.
+ * @param[in]  n           The number of dealers.
+ * @param[out] statuses    @p n statuses, DASHPKC_OK for a valid share.
+ *
+ * @return DASHPKC_OK when every status is written, or the status of the
+ *         failure of the call.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls12_pk_verify_batch_shares(
+  const dashpkc_bls_id* id,
+  const dashpkc_bls12_pk* master_pks,
+  const size_t* master_lens,
+  const dashpkc_bls12_sk* shares,
+  size_t n,
+  dashpkc_status* statuses
+);
 #if defined(__cplusplus)
 }
 #endif // defined(__cplusplus)

@@ -7,13 +7,15 @@
 //! The C exports `dashpay/pkc/bls12.h` declares, under the contracts it
 //! documents.
 
+use crate::bls::batch::total_len;
 use crate::bls::id::ShareId;
 use crate::bls12::public::PublicKey;
 use crate::bls12::secret::SecretKey;
 use crate::bls12::signature::Signature;
 use crate::status::code;
 
-use dash_ffi_meta::memops::{array, emit, many, messages, one, wipe};
+use dash_ffi_meta::memops::{array, emit, emit_all, many, messages, one, wipe};
+use dash_pkc::rng::RngOs;
 
 #[no_mangle]
 pub unsafe extern "C" fn dashpkc_bls12_sk_from_bytes(
@@ -224,5 +226,43 @@ pub unsafe extern "C" fn dashpkc_bls12_verify_aggregate_as(
   // SAFETY: the caller's guarantees for `pks`, `msgs`, `msg_lens` and `sig`.
   code((|| unsafe {
     one(sig)?.verify_aggregate_as(many(pks, n)?, &messages(msgs, msg_lens, n)?)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls12_sig_verify_batch_digests(
+  pks: *const PublicKey,
+  digests: *const u8,
+  sigs: *const Signature,
+  n: usize,
+  statuses: *mut i32,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `pks`, `digests`, `sigs` and
+  // `statuses`.
+  code((|| unsafe {
+    let digests = many(digests.cast::<[u8; 32]>(), n)?;
+    let verified = Signature::verify_batch_digests(many(pks, n)?, digests, many(sigs, n)?, &mut RngOs)?;
+    emit_all(statuses, &verified)
+  })())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dashpkc_bls12_pk_verify_batch_shares(
+  id: *const ShareId,
+  master_pks: *const PublicKey,
+  master_lens: *const usize,
+  shares: *const SecretKey,
+  n: usize,
+  statuses: *mut i32,
+) -> i32 {
+  // SAFETY: the caller's guarantees for `id`, `master_pks`, `master_lens`,
+  // `shares` and `statuses`.
+  code((|| unsafe {
+    let lens = many(master_lens, n)?;
+    let master_pks = many(master_pks, total_len(lens)?)?;
+    emit_all(
+      statuses,
+      &PublicKey::verify_batch_shares(one(id)?, master_pks, lens, many(shares, n)?, &mut RngOs)?,
+    )
   })())
 }

@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
 )
@@ -136,6 +137,28 @@ func ThresholdSignatureRecover(sigs []*G2Element, hashes []Hash) (*G2Element, er
 		return nil, err
 	}
 	return &sig, nil
+}
+
+// ThresholdVerifyBatchShares verifies the key shares that many dealers made for
+// the participant id hash. The master public keys of each dealer start with the
+// constant term. It returns an error for each share, nil when it is valid.
+func ThresholdVerifyBatchShares(hash Hash, masters [][]*G1Element, sks []*PrivateKey) ([]error, error) {
+	if len(masters) != len(sks) {
+		return nil, ErrCountMismatch
+	}
+	flat, lens := memops.Joined[C.size_t](masters)
+	if slices.Contains(flat, nil) || slices.Contains(sks, nil) {
+		return nil, ErrFFIInvalidInput
+	}
+	pks, in, id := pkList(flat), skList(sks), toID(hash)
+	defer clear(in)
+	statuses := make([]C.dashpkc_status, len(in))
+	if err := check(C.dashpkc_bls12_pk_verify_batch_shares(
+		&id, memops.First(pks), memops.First(lens), memops.First(in), C.size_t(len(in)), memops.First(statuses),
+	)); err != nil {
+		return nil, err
+	}
+	return results(statuses), nil
 }
 
 func toID(hash Hash) C.dashpkc_bls_id {

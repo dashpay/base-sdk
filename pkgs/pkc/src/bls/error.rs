@@ -77,7 +77,7 @@ pub enum BlsError {
   ZeroScalar,
 }
 
-#[cfg(any(feature = "bls", feature = "bls24"))]
+#[cfg(any(feature = "bls12", feature = "bls24"))]
 impl From<bells::util::threshold::ThresholdError> for BlsError {
   fn from(err: bells::util::threshold::ThresholdError) -> Self {
     use bells::util::threshold::ThresholdError;

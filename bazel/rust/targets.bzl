@@ -7,6 +7,7 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_proc_macro", "rust_shar
 load("//bazel/library:compat.bzl", "LINKED")
 load("//bazel/library:library.bzl", "library")
 load("//bazel/library:metadata.bzl", "abi", "manifest_of", "release", "resource_script", "shared_names")
+load("//bazel/rust:asks.bzl", "asks_met")
 
 # rules_rust ignores `[lints]`, so the workspace lints are restated here.
 # Clippy lints are omitted, as plain rustc rejects them.
@@ -73,11 +74,14 @@ def target_library_rust(name, crate_features = [], deps = [], proc_macro_deps = 
     resolves for the crate; the graph check holds them to it. A crate with a
     `portable` feature sets `portable`, which the portable profiles enable.
     """
+    crate = _crate(name, crate_features, deps, proc_macro_deps, portable)
+    asks_met(name = name + "-asks", crate = name, crate_features = crate["crate_features"], deps = deps)
     rust_library(
         name = name,
+        compile_data = [":" + name + "-asks"],
         rustc_flags = RUSTC_LINTS,
         visibility = ["//visibility:public"],
-        **_crate(name, crate_features, deps, proc_macro_deps, portable)
+        **crate
     )
 
 def target_macro_rust(name):
@@ -118,7 +122,10 @@ def target_library_ffi(name, library_name, version_from, copyright, product, cra
     static = name + "-static"
     shared = name + "-shared"
 
-    rust_static_library(name = static, rustc_flags = RUSTC_LINTS, **crate)
+    asks = name + "-asks"
+    asks_met(name = asks, crate = name, crate_features = crate["crate_features"], deps = deps)
+
+    rust_static_library(name = static, compile_data = [":" + asks], rustc_flags = RUSTC_LINTS, **crate)
 
     write_file(
         name = "rc",
@@ -148,7 +155,7 @@ def target_library_ffi(name, library_name, version_from, copyright, product, cra
     # `PATH`, so the environment's copy goes there.
     rust_shared_library(
         name = shared,
-        compile_data = select({
+        compile_data = [":" + asks] + select({
             "@platforms//os:macos": ["//bazel:dsymutil"],
             "@platforms//os:windows": [":resource"],
             "//conditions:default": [],
