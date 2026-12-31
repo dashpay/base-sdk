@@ -6,7 +6,7 @@
 
 #pragma once
 
-#if defined(ENABLE_DASHPKC_STATEFUL)
+#if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include <dashpay/_private/sync.hpp>
 #include <dashpay/_private/threadsafety.h>
@@ -294,4 +294,4 @@ private:
 };
 } // namespace dashpay::pkc
 
-#endif // defined(ENABLE_DASHPKC_STATEFUL)
+#endif // defined(DASHPKC_ENABLE_STATEFUL)

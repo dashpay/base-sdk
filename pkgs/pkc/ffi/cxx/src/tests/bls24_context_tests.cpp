@@ -4,7 +4,7 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-#if defined(ENABLE_DASHPKC_STATEFUL)
+#if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include "bls24/cache.h"
 #include "buildprefs.h"
@@ -747,4 +747,4 @@ BOOST_FIXTURE_TEST_CASE(callbacks_of_two_workers_may_stop_each_other, Bls24Worke
 
 BOOST_AUTO_TEST_SUITE_END()
 
-#endif // defined(ENABLE_DASHPKC_STATEFUL)
+#endif // defined(DASHPKC_ENABLE_STATEFUL)
