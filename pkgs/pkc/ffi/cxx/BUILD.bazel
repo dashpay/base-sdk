@@ -15,6 +15,10 @@ config_setting(
 target_library_cc(
     name = "dashpkc++",
     headers = glob(["include/**/*.hpp"]),
+    needs = select({
+        "//pkgs/pkc:bls24": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
     package = "dash-pkc++",
     sources = glob(
         [

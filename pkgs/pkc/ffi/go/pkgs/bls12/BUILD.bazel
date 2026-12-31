@@ -4,6 +4,10 @@ target_library_go(
     name = "bls12",
     libraries = ["//pkgs/pkc/ffi/c:dashpkc"],
     module = "//pkgs/pkc/ffi/go:go.mod",
+    needs = select({
+        "//pkgs/pkc:bls12": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
     package = "github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/pkgs/bls12",
     sources = glob(["*.go"]),
     deps = [

@@ -189,6 +189,8 @@ def _installer_impl(ctx):
                 modes[path] = info.attributes.get("mode", "0644")
         for info in [info for info, _ in groups.pkg_symlinks] if groups else []:
             links[info.destination] = info.target
+    if not files:
+        fail("{} has no files to install in this build".format(ctx.label))
 
     script = ctx.actions.declare_file(ctx.label.name + (".bat" if ctx.attr.windows_host else ".sh"))
     lines = _bat_lines(ctx, files, links) if ctx.attr.windows_host else _sh_lines(ctx, files, modes, links)
