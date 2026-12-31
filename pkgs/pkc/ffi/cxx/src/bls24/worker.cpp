@@ -4,6 +4,8 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
+#include <dashpay/pkc/config.h>
+
 #if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include "buildprefs.h"
