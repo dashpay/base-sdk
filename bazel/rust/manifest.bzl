@@ -49,6 +49,13 @@ def _asks(text):
         for feature in _strings(value.partition(" features = [")[2].partition("]")[0])
     ]}
 
+def _features(text):
+    """Return what each feature in `text` enables of its own crate."""
+    return {
+        feature: [item for item in _strings(value) if ":" not in item and "/" not in item]
+        for feature, value in _table(text, "features").items()
+    }
+
 def _check_description(description, manifest):
     """Fail on a character a resource script or pkg-config would alter."""
     for c in description.elems():
@@ -69,6 +76,7 @@ def _crate_manifests_impl(rctx):
             fail("{}: another manifest also names `{}`".format(manifest, name))
         crates[name] = {key: value for key, value in fields.items() if value} | {
             "asks": _asks(text),
+            "features": _features(text),
         }
         _check_description(crates[name].get("description", ""), manifest)
     rctx.file("BUILD.bazel", "")

@@ -49,3 +49,7 @@ def asks_met(name, crate, crate_features, deps):
         crate_features = crate_features,
         deps = deps,
     )
+
+def asked_features(crate, of):
+    """Return the features that every build of `crate` asks of the crate `of`."""
+    return [ask.partition("/")[2] for ask in manifest_of(crate)["asks"][""] if ask.startswith(of + "/")]
