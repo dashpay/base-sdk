@@ -22,3 +22,10 @@ impl ShareId {
     BlsShareId::from_lendian(self.bytes)
   }
 }
+
+#[cfg(test)]
+impl From<[u8; BLS_ID_LEN]> for ShareId {
+  fn from(bytes: [u8; BLS_ID_LEN]) -> Self {
+    Self { bytes }
+  }
+}
