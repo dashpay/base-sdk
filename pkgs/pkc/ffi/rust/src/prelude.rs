@@ -6,5 +6,6 @@
 
 //! Re-exports for no_std compatibility.
 
+#[cfg(feature = "bls24")]
 pub(crate) use alloc::boxed::Box;
 pub(crate) use alloc::vec::Vec;
