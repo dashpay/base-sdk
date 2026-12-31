@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <dashpay/pkc/config.h>
+
 #if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include <dashpay/_private/allocators.h>

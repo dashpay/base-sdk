@@ -7,6 +7,7 @@
 #include "bench/util/bench.h"
 
 #include <dashpay/pkc.hpp>
+#include <dashpay/pkc/config.h>
 #include <nanobench.h>
 
 #include <algorithm>

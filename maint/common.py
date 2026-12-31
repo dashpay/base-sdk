@@ -89,10 +89,10 @@ CXX_INCLUDES: dict[str, tuple[str, ...]] = {
   ),
 }
 
-# Macros a unit is checked with, keyed by the directory holding it. Each names
-# an optional layer, which the checks cover as if built.
-CXX_DEFINES: dict[str, tuple[str, ...]] = {
-  "pkgs/pkc/ffi/cxx": ("DASHPKC_ENABLE_STATEFUL",),
+# Headers that Bazel writes from a template beside them, keyed by the directory
+# holding the units that include them. Each is an include directory and a path.
+CXX_CONFIGS: dict[str, tuple[str, str]] = {
+  "pkgs/pkc/ffi": ("pkgs/pkc/ffi/c/include", "dashpay/pkc/config.h"),
 }
 
 # Directories of code copied from others, which every check leaves as it is.
@@ -485,6 +485,21 @@ def format_table(
   )
 
 
+def _cxx_config(repo_root: Path, include: str, header: str) -> str:
+  """Write *header* with every macro defined, and return where to include it."""
+  template = repo_root / include / f"{header}.in"
+  text = template.read_bytes().replace(b"#undef ", b"#define ")
+  held = repo_root / "target" / "lint" / "include"
+  out = held / header
+  if not out.is_file() or out.read_bytes() != text:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Linters run at once, so each writes a file of its own and moves it.
+    temp = out.with_name(f"{out.name}.{os.getpid()}")
+    temp.write_bytes(text)
+    temp.replace(out)
+  return str(held)
+
+
 def cxx_flags(repo_root: Path, unit: Path) -> list[str]:
   """Return the flags *unit* is compiled with.
 
@@ -516,15 +531,13 @@ def cxx_flags(repo_root: Path, unit: Path) -> list[str]:
         absent.append(include)
   if absent:
     raise FileNotFoundError(f"{', '.join(absent)} is absent")
-  defines = [
-    d
-    for holder, held in CXX_DEFINES.items()
+  includes.extend(
+    _cxx_config(repo_root, *config)
+    for holder, config in CXX_CONFIGS.items()
     if relative.is_relative_to(holder)
-    for d in held
-  ]
+  )
   return [
     f"-std={std}",
-    *(f"-D{d}" for d in defines),
     *(f"-I{i}" for i in includes),
   ]
 
