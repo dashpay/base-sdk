@@ -72,4 +72,39 @@ var _ = Describe("Share", func() {
 		_, err = bls12.ThresholdSignatureShare(q.sigs, bls12.Hash{})
 		Expect(err).To(MatchError(bls12.ErrZeroScalar))
 	})
+
+	It("reports each dealer of a batch, of any threshold", func() {
+		q := newQuorum(5, 3, msg)
+		id := q.ids[1]
+		of2, err := bls12.ThresholdPrivateKeyShare(q.sks[:2], id)
+		Expect(err).NotTo(HaveOccurred())
+		of3, err := bls12.ThresholdPrivateKeyShare(q.sks, id)
+		Expect(err).NotTo(HaveOccurred())
+		masters := [][]*bls12.G1Element{q.pks[:2], q.pks, q.pks[:2], q.pks[:1]}
+		shares := []*bls12.PrivateKey{of2, of3, of3, of2}
+		results, err := bls12.ThresholdVerifyBatchShares(id, masters, shares)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(results).To(HaveExactElements(
+			BeNil(), BeNil(), MatchError(bls12.ErrVerifyFailed), MatchError(bls12.ErrInsufficientCoefficients),
+		))
+
+		_, err = bls12.ThresholdVerifyBatchShares(id, masters[:1], shares)
+		Expect(err).To(MatchError(bls12.ErrCountMismatch))
+		_, err = bls12.ThresholdVerifyBatchShares(bls12.Hash{}, masters, shares)
+		Expect(err).To(MatchError(bls12.ErrZeroScalar))
+	})
+
+	It("refuses a batch that holds a nil or empty value", func() {
+		q := newQuorum(5, 3, msg)
+		verify := func(pk *bls12.G1Element, sk *bls12.PrivateKey) error {
+			masters := [][]*bls12.G1Element{{q.pks[0], pk}}
+			_, err := bls12.ThresholdVerifyBatchShares(q.ids[1], masters, []*bls12.PrivateKey{sk})
+			return err
+		}
+		Expect(verify(q.pks[1], q.sks[0])).To(Succeed())
+		Expect(verify(nil, q.sks[0])).To(MatchError(bls12.ErrFFIInvalidInput))
+		Expect(verify(q.pks[1], nil)).To(MatchError(bls12.ErrFFIInvalidInput))
+		Expect(verify(&bls12.G1Element{}, q.sks[0])).To(MatchError(bls12.ErrInvalidPublicKey))
+		Expect(verify(q.pks[1], &bls12.PrivateKey{})).To(MatchError(bls12.ErrInvalidSecretKey))
+	})
 })

@@ -9,7 +9,12 @@ package bls12
 // #include <dashpay/pkc.h>
 import "C"
 
-import "github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
+import (
+	"slices"
+	"unsafe"
+
+	"github.com/dashpay/base-sdk/pkgs/pkc/ffi/go/internal/memops"
+)
 
 // Signer signs messages.
 type Signer interface {
@@ -100,6 +105,27 @@ func (s *BasicSchemeMPL) AggregateVerify(pks []*G1Element, msgs [][]byte, sig *G
 	return C.dashpkc_bls12_verify_aggregate(
 		memops.First(keys), C.size_t(len(keys)), ptr(all), memops.First(lens), &sig.c,
 	) == C.DASHPKC_OK
+}
+
+// VerifyBatchDigests verifies each signature by the key and hash at its index,
+// in one batch. It returns an error for each signature, nil when the signature
+// is valid.
+func (s *BasicSchemeMPL) VerifyBatchDigests(pks []*G1Element, hashes []Hash, sigs []*G2Element) ([]error, error) {
+	if len(pks) != len(hashes) || len(pks) != len(sigs) {
+		return nil, ErrCountMismatch
+	}
+	if slices.Contains(pks, nil) || slices.Contains(sigs, nil) {
+		return nil, ErrFFIInvalidInput
+	}
+	keys, points := pkList(pks), sigList(sigs)
+	statuses := make([]C.dashpkc_status, len(points))
+	if err := check(C.dashpkc_bls12_sig_verify_batch_digests(
+		memops.First(keys), (*C.uint8_t)(unsafe.Pointer(memops.First(hashes))), memops.First(points),
+		C.size_t(len(points)), memops.First(statuses),
+	)); err != nil {
+		return nil, err
+	}
+	return results(statuses), nil
 }
 
 // must unwraps a result that fails only for a zero-value key, which no
