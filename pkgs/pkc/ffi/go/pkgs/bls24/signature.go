@@ -61,6 +61,28 @@ func Bls24SignatureAggregate(sigs []*Bls24Signature) (*Bls24Signature, error) {
 	return newBls24Signature(out), nil
 }
 
+// Bls24SignatureVerifyBatchDigests verifies each signature by the key and
+// digest at its index, in one batch. It returns an error for each signature,
+// nil when the signature is valid.
+func Bls24SignatureVerifyBatchDigests(
+	pks []*Bls24PublicKey, digests [][DigestSize]byte, sigs []*Bls24Signature,
+) ([]error, error) {
+	if len(pks) != len(digests) || len(pks) != len(sigs) {
+		return nil, ErrCountMismatch
+	}
+	keys, points := pkList(pks), sigList(sigs)
+	defer runtime.KeepAlive(pks)
+	defer runtime.KeepAlive(sigs)
+	statuses := make([]C.dashpkc_status, len(sigs))
+	if err := check(C.dashpkc_bls24_sig_verify_batch_digests(
+		memops.First(keys), (*C.uint8_t)(unsafe.Pointer(memops.First(digests))), memops.First(points),
+		C.size_t(len(points)), memops.First(statuses),
+	)); err != nil {
+		return nil, err
+	}
+	return results(statuses), nil
+}
+
 // ToBytes returns the 64-byte compressed encoding of sig, or nil for
 // the zero value.
 func (sig *Bls24Signature) ToBytes() []byte {
