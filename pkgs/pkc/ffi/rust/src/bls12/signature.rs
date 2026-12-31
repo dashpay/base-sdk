@@ -6,13 +6,15 @@
 
 //! Signatures and the operations they start.
 
+use crate::bls::batch::statuses;
 use crate::bls::id::ShareId;
-use crate::bls::scheme::{dispatch, dispatch_as, parse_public, Identity, Rules, Scheme};
+use crate::bls::scheme::{dispatch, dispatch_as, parse_public, Identity, PkcBasic, Rules, Scheme};
 use crate::bls12::public::PublicKey;
 use crate::prelude::*;
 use crate::status::Status;
 
 use dash_pkc::bls12::{Bls12PublicKey, Bls12SigShare, Bls12Signature, BLS12_SIG_LEN};
+use rand_core::TryCryptoRng;
 
 /// A signature and its scheme tag, laid out as `dashpkc_bls12_sig`.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -151,5 +153,58 @@ impl Signature {
       let refs: Vec<&Bls12PublicKey<R>> = keys.iter().collect();
       R::verify_aggregate(&self.parse::<S>()?.to_scheme::<R>()?, msgs, &refs)
     })
+  }
+
+  /// Verifies each signature by the key and digest at its index, in one batch.
+  ///
+  /// Returns the status of each item, zero for a valid signature.
+  ///
+  /// # Errors
+  ///
+  /// Returns `FfiInvalidInput` when a tag names a scheme other than `Basic`,
+  /// `InvalidPublicKey` or `InvalidSignature` when a value does not decode, or
+  /// `EntropyUnavailable` when `rng` fails.
+  pub(crate) fn verify_batch_digests(
+    pks: &[PublicKey],
+    digests: &[[u8; 32]],
+    sigs: &[Self],
+    rng: &mut impl TryCryptoRng,
+  ) -> Result<Vec<i32>, Status> {
+    Scheme::require_basic(pks.iter().map(PublicKey::tag).chain(sigs.iter().map(Self::tag)))?;
+    let pks = parse_public(pks, PublicKey::parse::<PkcBasic>)?;
+    let sigs = parse_public(sigs, Self::parse::<PkcBasic>)?;
+    let items: Vec<_> = pks
+      .iter()
+      .zip(digests)
+      .zip(&sigs)
+      .map(|((pk, digest), sig)| (pk, digest, sig))
+      .collect();
+    let results = Bls12Signature::verify_batch_digests(&items, rng).map_err(|_| Status::EntropyUnavailable)?;
+    Ok(statuses(results))
+  }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "test code")]
+mod tests {
+  use super::*;
+  use crate::bls12::secret::SecretKey;
+
+  use dash_dev::rng::RngSeeded;
+  use rstest::rstest;
+
+  #[rstest]
+  fn undecodable_signatures_fail_the_batch() {
+    let sk = SecretKey::from_seed(Scheme::Basic.tag(), &[7u8; 32]).unwrap();
+    let (pk, digest) = (sk.to_pk().unwrap(), [9u8; 32]);
+    let empty = Signature {
+      bytes: [0; BLS12_SIG_LEN],
+      scheme: Scheme::Basic.tag(),
+    };
+    let sigs = [sk.sign(&digest).unwrap(), empty];
+    assert_eq!(
+      Signature::verify_batch_digests(&[pk.clone(), pk], &[digest; 2], &sigs, &mut RngSeeded(1)),
+      Err(Status::InvalidSignature)
+    );
   }
 }

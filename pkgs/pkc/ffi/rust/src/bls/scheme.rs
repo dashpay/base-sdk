@@ -40,6 +40,20 @@ impl Scheme {
     Ok(found.unwrap_or(Self::Basic))
   }
 
+  /// Refuses a list unless every tag names `Basic`.
+  ///
+  /// # Errors
+  ///
+  /// Returns `FfiInvalidInput` when a tag is out of range or names `Legacy`.
+  pub(crate) fn require_basic(tags: impl IntoIterator<Item = i32>) -> Result<(), Status> {
+    match Self::of_list(tags)? {
+      Self::Basic => Ok(()),
+      // Legacy decoding admits points outside the prime-order subgroup, where
+      // the weights of a batch no longer expose a fault.
+      Self::Legacy => Err(Status::FfiInvalidInput),
+    }
+  }
+
   /// The tag `dashpkc_bls_scheme` gives the scheme.
   pub(crate) const fn tag(self) -> i32 {
     match self {
