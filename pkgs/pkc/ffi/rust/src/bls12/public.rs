@@ -7,7 +7,7 @@
 //! Public keys and the operations they start.
 
 use crate::bls::id::ShareId;
-use crate::bls::scheme::{dispatch, dispatch_as, parse_all, Identity, Rules, Scheme};
+use crate::bls::scheme::{dispatch, dispatch_as, parse_public, Identity, Rules, Scheme};
 use crate::bls12::signature::Signature;
 use crate::prelude::*;
 use crate::status::Status;
@@ -77,7 +77,7 @@ impl PublicKey {
   /// fails as [`Bls12PublicKey::aggregate`] does.
   pub(crate) fn aggregate(pks: &[Self]) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(pks.iter().map(Self::tag))?, S => {
-      let keys = parse_all(pks, Self::parse::<S>)?;
+      let keys = parse_public(pks, Self::parse::<S>)?;
       let refs: Vec<&Bls12PublicKey<S>> = keys.iter().collect();
       Self::checked(&Bls12PublicKey::aggregate(&refs)?)
     })
@@ -92,7 +92,7 @@ impl PublicKey {
   /// fails as [`Bls12PublicKey::derive_share`] does.
   pub(crate) fn share(pks: &[Self], id: &ShareId) -> Result<Self, Status> {
     dispatch!(Scheme::of_list(pks.iter().map(Self::tag))?, S => {
-      let keys = parse_all(pks, Self::parse::<S>)?;
+      let keys = parse_public(pks, Self::parse::<S>)?;
       let refs: Vec<&Bls12PublicKey<S>> = keys.iter().collect();
       Self::checked(&Bls12PublicKey::derive_share(&refs, &id.to_pkc())?)
     })

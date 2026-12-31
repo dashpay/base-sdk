@@ -194,11 +194,11 @@ macro_rules! dispatch_as {
 
 pub(crate) use {dispatch, dispatch_as};
 
-/// Parses every item of a list, for operations that take references.
+/// Parses every public item of a list.
 ///
 /// # Errors
 ///
 /// Returns the first error `parse` returns.
-pub(crate) fn parse_all<T, U>(items: &[T], parse: impl Fn(&T) -> Result<U, Status>) -> Result<Vec<U>, Status> {
+pub(crate) fn parse_public<T, U>(items: &[T], parse: impl Fn(&T) -> Result<U, Status>) -> Result<Vec<U>, Status> {
   items.iter().map(parse).collect()
 }
