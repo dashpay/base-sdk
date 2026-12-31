@@ -54,7 +54,7 @@ dash-llmq = { version = "0.0.0", path = "../llmq", default-features = false }
 dash-num = { version = "0.3.2-beta", path = "../num", default-features = false, features = [
   "codec",
 ] }
-dash-pkc = { version = "0.5.0-beta", path = "../pkc", default-features = false, features = [
+dash-pkc = { version = "0.5.1-beta", path = "../pkc", default-features = false, features = [
   "codec",
 ] }
 dash-script = { version = "0.0.0", path = "../script", default-features = false, features = [
