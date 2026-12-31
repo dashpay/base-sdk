@@ -65,6 +65,15 @@ func check(status C.dashpkc_status) error {
 	return Error(status)
 }
 
+// results converts the statuses of a batch to errors, nil for a valid item.
+func results(statuses []C.dashpkc_status) []error {
+	out := make([]error, len(statuses))
+	for i, status := range statuses {
+		out[i] = check(status)
+	}
+	return out
+}
+
 // ptr is the address of a buffer's first byte, or nil when it has none.
 func ptr(b []byte) *C.uint8_t {
 	if len(b) == 0 {
