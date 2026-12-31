@@ -120,6 +120,7 @@ std = [
   "getrandom/std",
 ]
 
+bls = ["bls12"]
 bls12 = [
   "dep:aes",
   "dep:bells",

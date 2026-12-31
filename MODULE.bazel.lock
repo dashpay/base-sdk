@@ -627,7 +627,7 @@
           "FILE:@@//pkgs/pow/Cargo.toml dbf8ea5b976dc8513f8cd2b1a5d30c62c1f78c19145144357e50d123fb1ba6d8",
           "FILE:@@//pkgs/primitives/Cargo.toml a16db7973d5e8f968a63b2f802c95478ed1533761c4d761b39692cb014b35147",
           "FILE:@@//pkgs/llmq/Cargo.toml 26d76e957b288c2cba5022241bb5142a745afdee5cf8b997fa2ab0d19623b926",
-          "FILE:@@//pkgs/pkc/Cargo.toml de093777424f7b2497760c029533f0786e759f0ca5fac28864208705c106904c",
+          "FILE:@@//pkgs/pkc/Cargo.toml efd2c2a1d6ed28456ca6b71ee81cda29f9b6e57f8d67c349d612c5543d87c900",
           "FILE:@@//pkgs/script/Cargo.toml 0eec5a8e0a911e5ed40558dad6fbcb74390c899df795e94ea38c925894137bfa",
           "FILE:@@//pkgs/p2p_core/Cargo.toml 12c8b4cba5c2a94e620b49972ff95de1dce2f4972181d7c05580a341decf6e00",
           "FILE:@@//pkgs/pkc/ffi/rust/Cargo.toml 090d51fe8fa7ad19d2adcdead80f0485eec50993b34694569314a1cc6730d18e",

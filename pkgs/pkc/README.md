@@ -65,6 +65,7 @@ This crate is `#![no_std]` + `alloc` by default.
 
 | Feature | Default | Description |
 | --- | --- | --- |
+| `bls` | | Enables `bls12`, under its former name. |
 | `bls12` | | Enables support for BLS12-381 operations backed by [`blst`](https://docs.rs/blst). Byte types are available without enabling this feature. |
 | `bls24` | | Enables support for BLS24-509 operations. Byte types are available without enabling this feature. |
 | `codec` | ✅ | Enables support for encoding and decoding types using [`bitcoin-consensus-encoding`](https://docs.rs/bitcoin-consensus-encoding) |
