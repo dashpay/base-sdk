@@ -4,13 +4,14 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-//! Verification of many signatures at once.
+//! Verification of many signatures or secret key shares at once.
 
-use crate::bls::batch::statuses;
+use crate::bls::batch::{by_dealer, statuses};
+use crate::bls::id::ShareId;
 use crate::prelude::*;
 use crate::status::Status;
 
-use dash_pkc::bls24::{Bls24PublicKey, Bls24Signature};
+use dash_pkc::bls24::{Bls24PublicKey, Bls24SecretKey, Bls24Signature};
 use rand_core::TryCryptoRng;
 
 /// Verifies each item of a key, a digest and a signature, with one pairing
@@ -26,6 +27,28 @@ pub(crate) fn verify_batch_digests(
   rng: &mut impl TryCryptoRng,
 ) -> Result<Vec<i32>, Status> {
   let results = Bls24Signature::verify_batch_digests(items, rng).map_err(|_| Status::EntropyUnavailable)?;
+  Ok(statuses(results))
+}
+
+/// Verifies the secret key shares that many dealers made for `id`. `master_pks`
+/// lists the master public keys dealer by dealer, and `lens` holds the number
+/// of keys of each dealer.
+///
+/// Returns the status of each share, zero for a valid share.
+///
+/// # Errors
+///
+/// Returns `FfiInvalidInput` when `lens` counts more keys than `master_pks`
+/// holds, `ZeroScalar` when `id` is zero, or `EntropyUnavailable` when `rng`
+/// fails.
+pub(crate) fn verify_batch_shares(
+  id: &ShareId,
+  master_pks: &[Bls24PublicKey],
+  lens: &[usize],
+  shares: &[Bls24SecretKey],
+  rng: &mut impl TryCryptoRng,
+) -> Result<Vec<i32>, Status> {
+  let results = Bls24PublicKey::verify_batch_shares(&id.to_pkc(), &by_dealer(master_pks, lens, shares)?, rng)?;
   Ok(statuses(results))
 }
 
