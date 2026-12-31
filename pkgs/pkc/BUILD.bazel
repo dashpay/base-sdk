@@ -4,6 +4,8 @@ load("//bazel/rust:targets.bzl", "target_library_rust")
 
 # Values that the flag refuses.
 WITHOUT = [
+    # Former name of `bls12`.
+    "bls",
     # The flag has a default of its own.
     "default",
     # Set by `//bazel:portable`.
