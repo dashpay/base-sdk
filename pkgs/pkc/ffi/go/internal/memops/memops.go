@@ -6,7 +6,10 @@
 
 package memops
 
-import "bytes"
+import (
+	"bytes"
+	"slices"
+)
 
 // First is the address of a list's first item, or nil when it has none.
 func First[T any](items []T) *T {
@@ -16,20 +19,14 @@ func First[T any](items []T) *T {
 	return &items[0]
 }
 
-// Joined lays items end to end in one buffer of their total size, returning
-// the bytes and each item's length.
-func Joined[L ~uint32 | ~uint64](items [][]byte) ([]byte, []L) {
-	lens := make([]L, len(items))
-	total := 0
-	for i, item := range items {
-		lens[i] = L(len(item))
-		total += len(item)
+// Joined concatenates lists, and returns the result with the length of each
+// list.
+func Joined[L ~uint32 | ~uint64, T any](lists [][]T) ([]T, []L) {
+	lens := make([]L, len(lists))
+	for i, list := range lists {
+		lens[i] = L(len(list))
 	}
-	all := make([]byte, 0, total)
-	for _, item := range items {
-		all = append(all, item...)
-	}
-	return all, lens
+	return slices.Concat(lists...), lens
 }
 
 // CloneAll copies each of items into a list of its own.
