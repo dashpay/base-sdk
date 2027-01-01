@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -18,9 +19,11 @@ import tempfile
 from pathlib import Path
 
 from common import (
+  CXX_CONFIGS,
   RETCODE_ERR,
   RETCODE_PASS,
   RETCODE_SKIP,
+  cxx_config,
   repo_files,
   require_bin,
   root_dir,
@@ -39,6 +42,9 @@ def header_env(repo_root: Path, pc_dir: Path) -> dict[str, str]:
   definition in *pc_dir* is empty and stands in for an installed library.
   Go caches a package by `CGO_CFLAGS` but not by what pkg-config returns, so
   the headers go there and a later build links the library.
+
+  Go also misses changes to the headers, so a macro holds their digest and any
+  change has the packages checked again.
   """
   includes = [repo_root / "meta" / "ffi" / "include"]
   for include in sorted(repo_root.glob("pkgs/*/ffi/c/include")):
@@ -50,9 +56,16 @@ def header_env(repo_root: Path, pc_dir: Path) -> dict[str, str]:
       "Version: 0.0.0\n",
       encoding="latin-1",
     )
+  includes.extend(
+    Path(cxx_config(repo_root, *config)) for config in CXX_CONFIGS.values()
+  )
+  digest = hashlib.sha256()
+  for header in sorted(h for i in includes for h in i.rglob("*.h*")):
+    digest.update(str(header).encode() + header.read_bytes())
+  flags = [*(f"-I{i}" for i in includes), f"-DHEADERS_{digest.hexdigest()}"]
   return {
     **os.environ,
-    "CGO_CFLAGS": " ".join(_quote(f"-I{include}") for include in includes),
+    "CGO_CFLAGS": " ".join(_quote(flag) for flag in flags),
     "PKG_CONFIG_PATH": str(pc_dir),
   }
 
