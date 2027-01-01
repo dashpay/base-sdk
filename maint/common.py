@@ -485,7 +485,7 @@ def format_table(
   )
 
 
-def _cxx_config(repo_root: Path, include: str, header: str) -> str:
+def cxx_config(repo_root: Path, include: str, header: str) -> str:
   """Write *header* with every macro defined, and return where to include it."""
   template = repo_root / include / f"{header}.in"
   text = template.read_bytes().replace(b"#undef ", b"#define ")
@@ -532,7 +532,7 @@ def cxx_flags(repo_root: Path, unit: Path) -> list[str]:
   if absent:
     raise FileNotFoundError(f"{', '.join(absent)} is absent")
   includes.extend(
-    _cxx_config(repo_root, *config)
+    cxx_config(repo_root, *config)
     for holder, config in CXX_CONFIGS.items()
     if relative.is_relative_to(holder)
   )
