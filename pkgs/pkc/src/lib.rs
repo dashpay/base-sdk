@@ -8,7 +8,7 @@
 
 #![no_std]
 #![cfg_attr(
-  target_pointer_width = "32",
+  any(cpubits = "32", target_pointer_width = "32"),
   allow(
     long_running_const_eval,
     reason = "32-bit limbs make the curve constants slow to evaluate"
@@ -24,9 +24,34 @@ extern crate std;
   not(any(doc, feature = "portable")),
   feature = "bls12",
   target_arch = "x86_64",
-  not(target_feature = "adx")
+  not(all(
+    target_feature = "adx",
+    target_feature = "aes",
+    target_feature = "avx",
+    target_feature = "avx2",
+    target_feature = "bmi1",
+    target_feature = "bmi2",
+    target_feature = "f16c",
+    target_feature = "fma",
+    target_feature = "lzcnt",
+    target_feature = "movbe",
+    target_feature = "xsave",
+  ))
 ))]
-compile_error!("dash-pkc requires ADX with `bls12`, build with `-C target-feature=+adx` or enable `portable`");
+compile_error!(concat!(
+  "dash-pkc requires x86-64-v3, ADX and AES with `bls12`, build with ",
+  "`-C target-cpu=x86-64-v3 -C target-feature=+adx,+aes` or enable `portable`",
+));
+#[cfg(all(
+  not(any(doc, feature = "portable")),
+  feature = "bls12",
+  target_arch = "aarch64",
+  not(all(target_feature = "neon", target_feature = "aes"))
+))]
+compile_error!(concat!(
+  "dash-pkc requires NEON and AES with `bls12`, build with ",
+  "`-C target-feature=+neon,+aes` or enable `portable`",
+));
 
 #[cfg(any(feature = "bls12", feature = "bls24", feature = "ecdsa", feature = "hke"))]
 mod aes;

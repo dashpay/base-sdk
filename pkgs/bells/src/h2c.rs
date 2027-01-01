@@ -7,7 +7,7 @@
 //! Hashing to G1.
 
 use crate::curve::Projective;
-use crate::field::Element;
+use crate::field::{batch_invert, Element};
 use crate::group::{G1Curve, Point, G1};
 use crate::params::{BaseField, Bls24Params, Svdw};
 use crate::prelude::*;
@@ -83,58 +83,41 @@ pub(crate) fn hash_to_field<P: Bls24Params>(message: &[u8], dst: &[u8]) -> [P::F
   [first, second].map(P::Fp::from_be_bytes_reduced)
 }
 
-/// `map_to_curve_svdw` for `A = 0`. The map runs in constant time and its
-/// point may lie outside G1.
+/// `map_to_curve_svdw` for `A = 0`, for each of `u`. One inversion serves
+/// every `inv0`. The map runs in constant time and its points may lie outside
+/// G1.
 ///
 /// # References
 ///
 /// - Appendix F.1, "Shallue-van de Woestijne Method", RFC 9380 <https://datatracker.ietf.org/doc/rfc9380>
-/// - Section 2.1, "The Shallue-van de Woestijne map", "An explicit, generic parameterization for the Shallue-van de Woestijne map" <https://github.com/cfrg/draft-irtf-cfrg-hash-to-curve/blob/664b1359/doc/svdw_params.pdf>
-pub(crate) fn map_to_curve<P: Bls24Params>(u: P::Fp) -> Projective<G1Curve<P>> {
-  let Svdw {
-    z,
-    c1,
-    c2,
-    c3,
-    c4,
-    c5,
-    c6,
-  } = P::Fp::SVDW;
+pub(crate) fn map_to_curve<P: Bls24Params, const N: usize>(u: [P::Fp; N]) -> [Projective<G1Curve<P>>; N] {
+  let tv = u.map(|u| {
+    let tv1 = u.square() * P::Fp::SVDW.c1;
+    (P::Fp::ONE - tv1, P::Fp::ONE + tv1)
+  });
+  // `inv0` of each product, zero where the product is zero.
+  let mut tv3 = tv.map(|(tv1, tv2)| tv1 * tv2);
+  batch_invert(&mut tv3);
+  core::array::from_fn(|i| map_with_inverse::<P>(u[i], tv[i], tv3[i]))
+}
+
+/// Returns the point of `map_to_curve` for `u`, from its `tv1` and `tv2` and
+/// from `tv3`, the `inv0` of their product.
+fn map_with_inverse<P: Bls24Params>(u: P::Fp, (tv1, tv2): (P::Fp, P::Fp), tv3: P::Fp) -> Projective<G1Curve<P>> {
+  let Svdw { z, c2, c3, c4, .. } = P::Fp::SVDW;
   let g = |x: P::Fp| x.square() * x + P::Fp::B;
 
-  let tv1 = u.square() * c1;
-  let tv2 = P::Fp::ONE + tv1;
-  let tv1 = P::Fp::ONE - tv1;
-  let tv3 = (tv1 * tv2).invert().unwrap_or(P::Fp::ZERO);
   let tv4 = u * tv1 * tv3 * c3;
   let (x1, x2) = (c2 - tv4, c2 + tv4);
-  let (gx1, gx2) = (g(x1), g(x2));
   // `tv2 / tv1`, zero where `inv0` saw zero. There `x3` is `Z`.
   let ratio = tv2.square() * tv3;
   let x3 = ratio.square() * c4 + z;
-  // Returns the first for `e1`, the second for `e2` and else the third.
-  let pick = |third: P::Fp, first: P::Fp, second: P::Fp, e1, e2| {
-    P::Fp::conditional_select(&P::Fp::conditional_select(&third, &first, e1), &second, e2)
-  };
-  // On words of 64 bits, two powers decide the squares `g(x1)` and `g(x2)`
-  // and give their roots. Each power is a root of its base or of its negative.
-  let (x, y) = if cfg!(target_pointer_width = "64") {
-    let (y1, y2) = (gx1.sqrt_or_of_negative(), gx2.sqrt_or_of_negative());
-    let e1 = y1.square().ct_eq(&gx1);
-    let e2 = y2.square().ct_eq(&gx2) & !e1;
-    // Where both are roots of negatives, their product is a root of the
-    // product of `g(x1)` and `g(x2)`, and `g(x3)` is that product times the
-    // square of `c5 * ratio^3`.
-    let y3 = P::Fp::conditional_select(&(y1 * y2 * ratio.square() * ratio * c5), &c6, tv3.is_zero());
-    (pick(x3, x1, x2, e1, e2), pick(y3, y1, y2, e1, e2))
-  } else {
-    // On shorter words a power takes longer than two Jacobi symbols, so the
-    // symbols decide the squares and one power gives the root.
-    let e1 = gx1.is_square();
-    let e2 = gx2.is_square() & !e1;
-    let x = pick(x3, x1, x2, e1, e2);
-    (x, g(x).sqrt().unwrap_or(P::Fp::ZERO))
-  };
+  // The quadratic characters of `g(x1)` and `g(x2)` decide the squares, and
+  // one power gives the root.
+  let e1 = g(x1).is_square();
+  let e2 = g(x2).is_square() & !e1;
+  let x = P::Fp::conditional_select(&P::Fp::conditional_select(&x3, &x1, e1), &x2, e2);
+  let y = g(x).sqrt().unwrap_or(P::Fp::ZERO);
   let y = P::Fp::conditional_select(&-y, &y, u.is_odd().ct_eq(&y.is_odd()));
   Projective::from_affine(x, y)
 }
@@ -145,10 +128,10 @@ pub(crate) fn map_to_curve<P: Bls24Params>(u: P::Fp) -> Projective<G1Curve<P>> {
 ///
 /// - Section 3, "Encoding Byte Strings to Elliptic Curves", RFC 9380 <https://datatracker.ietf.org/doc/rfc9380>
 pub fn hash_to_g1<P: Bls24Params>(message: &[u8], dst: &[u8]) -> G1<P> {
-  let [u0, u1] = hash_to_field::<P>(message, dst);
+  let [q0, q1] = map_to_curve::<P, 2>(hash_to_field::<P>(message, dst));
   // The two points lie on the whole curve, where their difference can have
   // order 2. The message is public.
-  let sum = map_to_curve::<P>(u0).add_vartime(&map_to_curve::<P>(u1));
+  let sum = q0.add_vartime(&q1);
   Point(G1Curve::<P>::clear_cofactor(&sum))
 }
 
@@ -193,19 +176,23 @@ mod tests {
   }
 
   /// The map lands on the curve with the parity of `u`, the inputs where
-  /// `inv0` sees zero included. Such an input may take the root of `g(Z)`.
+  /// `inv0` sees zero included.
   fn assert_svdw<P: Bls24Params>() {
     let c1 = P::Fp::SVDW.c1;
-    assert_eq!(P::Fp::SVDW.c6.square(), c1);
     let exceptional = [c1, -c1]
       .into_iter()
       .filter_map(|c| Option::from(c.invert().and_then(|inverse| inverse.sqrt())));
     let edges = [P::Fp::ZERO, P::Fp::ONE, -P::Fp::ONE].into_iter().chain(exceptional);
-    for u in sample_fp::<P>(16).into_iter().chain(edges) {
-      let point = map_to_curve::<P>(u);
+    let inputs: Vec<_> = sample_fp::<P>(16).into_iter().chain(edges).collect();
+    for (&u, &other) in inputs.iter().zip(inputs.iter().rev()) {
+      let [point] = map_to_curve::<P, 1>([u]);
       assert!(bool::from(point.is_on_curve()), "{u:?}");
       let y = point.affine().unwrap().y;
       assert_eq!(bool::from(y.is_odd()), bool::from(u.is_odd()), "{u:?}");
+      // A shared inversion leaves each point as it is alone, on either side
+      // of an input where `inv0` sees zero.
+      let [alone] = map_to_curve::<P, 1>([other]);
+      assert_eq!(map_to_curve::<P, 2>([u, other]), [point, alone], "{u:?} {other:?}");
     }
   }
 
@@ -231,7 +218,7 @@ mod tests {
     use crate::p509::{Fp, Params};
 
     let order_two = Projective::<G1Curve<Params>>::from_affine(-Fp::ONE, Fp::ZERO);
-    let q0 = map_to_curve::<Params>(Fp::ONE);
+    let [q0] = map_to_curve::<Params, 1>([Fp::ONE]);
     let q1 = q0.add(&order_two);
     let sum = q0.add_vartime(&q1);
     assert!(bool::from(q0.add(&q1).is_identity()));
