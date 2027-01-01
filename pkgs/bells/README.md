@@ -22,7 +22,7 @@ Signatures over BLS24 pairing-friendly curves.
 To import `bells` to your project, add the following to the `[dependencies]` section in `Cargo.toml`
 
 ```toml
-bells = { version = "0.2.0-beta", features = ["p509"] }
+bells = { version = "0.2.1-beta", features = ["p509"] }
 ```
 
 To use an unpublished revision of this crate, identify the commit hash to pin against and use the following replacing
