@@ -1,6 +1,6 @@
 [package]
 name = "bells"
-version = "0.2.0-beta"
+version = "0.2.1-beta"
 description = "Signatures over BLS24 pairing-friendly curves"
 keywords = ["bls", "bls24", "pairing", "signature", "threshold"]
 categories = [

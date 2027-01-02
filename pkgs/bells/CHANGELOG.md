@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1-beta] - 2027-01-01
+
 ### Added
 
 - The `portable` feature, which builds the curves for hosts below the system requirements.
@@ -42,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial release.
 
-[unreleased]: https://github.com/dashpay/base-sdk/compare/bells-0.2.0-beta...HEAD
+[unreleased]: https://github.com/dashpay/base-sdk/compare/bells-0.2.1-beta...HEAD
+[0.2.1-beta]: https://github.com/dashpay/base-sdk/compare/bells-0.2.0-beta...bells-0.2.1-beta
 [0.2.0-beta]: https://github.com/dashpay/base-sdk/compare/bells-0.1.0-beta...bells-0.2.0-beta
 [0.1.0-beta]: https://github.com/dashpay/base-sdk/releases/tag/bells-0.1.0-beta
