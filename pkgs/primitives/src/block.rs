@@ -11,8 +11,8 @@ use crate::sptx::{SpecialPayload, TxType};
 use crate::transaction::{OutPoint, Transaction, TxHash, TxIn, TxInvalid, TxOut};
 use crate::{codec_base, codec_type, hash_impl};
 
-use bitcoin_hashes::sha256d;
 use bitcoin_primitives::script::{ScriptPubKeyBuf, ScriptSigBuf};
+use dash_llmq::merkle::merkle_root;
 use dash_num::{make_hash, Arith256, CompactTarget, Hash256};
 use dash_params::GenesisParams;
 use dash_pow::__deps::digest::Digest;
@@ -43,13 +43,6 @@ make_hash! {
 }
 
 hash_impl!(MerkleRoot);
-
-make_hash! {
-  /// A transaction or inner node hash in a partial merkle tree.
-  TxMerkleNode, 32
-}
-
-hash_impl!(TxMerkleNode);
 
 codec_base! {
 /// A block header.
@@ -214,33 +207,11 @@ impl Checkable for Block {
 /// Computes the merkle root from a list of transaction hashes.
 ///
 /// Returns `(root, mutated)` where `mutated` is `true` when a
-/// duplicated last-element pair was detected (CVE-2012-2459).
+/// pair of equal nodes was hashed (CVE-2012-2459).
 fn compute_merkle_root(leaves: &[TxHash]) -> (MerkleRoot, bool) {
-  if leaves.is_empty() {
-    return (MerkleRoot::default(), false);
-  }
-
-  let mut hashes: Vec<Hash256> = leaves.iter().map(|h| Hash256::from_lendian(*h.as_bytes())).collect();
-  let mut mutated = false;
-
-  while hashes.len() > 1 {
-    let len = hashes.len();
-    let half = len.div_ceil(2);
-    for i in 0..half {
-      let left = i * 2;
-      let right = if left + 1 < len { left + 1 } else { left };
-      if left != right && hashes[left] == hashes[right] {
-        mutated = true;
-      }
-      let mut combined = [0u8; 64];
-      combined[..32].copy_from_slice(hashes[left].as_bytes());
-      combined[32..].copy_from_slice(hashes[right].as_bytes());
-      hashes[i] = Hash256::from_lendian(sha256d::Hash::hash(&combined).to_byte_array());
-    }
-    hashes.truncate(half);
-  }
-
-  (MerkleRoot::from_lendian(*hashes[0].as_bytes()), mutated)
+  let leaves: Vec<_> = leaves.iter().copied().map(Hash256::from).collect();
+  let (root, mutated) = merkle_root(&leaves);
+  (root.into(), mutated)
 }
 
 impl Block {
