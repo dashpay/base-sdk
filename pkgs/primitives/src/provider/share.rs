@@ -80,7 +80,7 @@ pub struct CollateralShare {
 
 /// Reads a payout script, which must pay to a key hash or a script hash.
 pub(super) fn payee(script: &ScriptPubKeyBuf) -> Option<Recipient> {
-  Recipient::from_script(script.as_bytes())
+  Recipient::from_script(script)
     .filter(|recipient| matches!(recipient, Recipient::PubKeyHash(_) | Recipient::ScriptHash(_)))
 }
 
@@ -201,7 +201,7 @@ pub(super) fn check_shares(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
   use super::*;
   use crate::prelude::*;
 
@@ -216,18 +216,12 @@ pub(crate) mod tests {
     PubKeyHash::from([id; 20])
   }
 
-  pub(crate) fn script(recipient: Recipient) -> ScriptPubKeyBuf {
-    let mut buf = Vec::new();
-    recipient.to_script(&mut buf);
-    ScriptPubKeyBuf::from_bytes(buf)
-  }
-
   fn p2pkh(id: u8) -> ScriptPubKeyBuf {
-    script(Recipient::PubKeyHash(key(id)))
+    Recipient::PubKeyHash(key(id)).to_script()
   }
 
   fn p2sh(id: u8) -> ScriptPubKeyBuf {
-    script(Recipient::ScriptHash(ScriptHash::from([id; 20])))
+    Recipient::ScriptHash(ScriptHash::from([id; 20])).to_script()
   }
 
   fn op_true() -> ScriptPubKeyBuf {
