@@ -364,15 +364,11 @@ impl BaseCodec for NetInfoV2 {
       });
     }
     let purpose_count = CompactSize::decode_len(data, MAX_SER_SIZE)?;
-    let mut groups: Vec<(NIPurpose, Vec<NIEntry>)> = Vec::with_capacity(purpose_count);
+    // Purposes ascend, so few groups are read however large the count is.
+    let mut groups: Vec<(NIPurpose, Vec<NIEntry>)> = Vec::new();
     for _ in 0..purpose_count {
       let purpose = read_purpose(data, groups.last().map(|(last, _)| *last))?;
-      let entry_count = CompactSize::decode_len(data, MAX_SER_SIZE)?;
-      let mut group = Vec::with_capacity(entry_count);
-      for _ in 0..entry_count {
-        group.push(NIEntry::decode(data)?);
-      }
-      groups.push((purpose, group));
+      groups.push((purpose, codec::decode_vec(data, MAX_SER_SIZE)?));
     }
     Ok(Self { version, groups })
   }

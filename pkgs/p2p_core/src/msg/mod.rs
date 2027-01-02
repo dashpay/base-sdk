@@ -37,7 +37,7 @@ use dash_types::type_id::Unencodable;
 
 pub use addr::{Addr, AddrV2Entry, AddrV2Msg, TimestampedAddr};
 pub use blocks::{GetBlocks, SendCmpct};
-pub use bloom::{BloomFlags, FilterAdd, FilterLoad, MerkleBlock, PartialMerkleTree};
+pub use bloom::{BloomFlags, FilterAdd, FilterLoad, MerkleBlock, MerkleBlockInvalid};
 pub use cfilter::{CFCheckpt, CFHeaders, CFilter, FilterHash, FilterHeader, GetCFCheckpt, GetCFHeaders, GetCFilters};
 pub use chainlock::ClSig;
 pub use coinjoin::SendDsq;
@@ -48,7 +48,7 @@ pub use headers2::{CompressedHeader, GetHeaders2, Headers2};
 pub use instantsend::IsdLock;
 pub use inv::{GetData, Inv, InvType, Inventory, NotFound};
 pub use masternode::{MnAuth, PlatformBan};
-pub use mn_list::{DeletedQuorum, GetMnListDiff, MnListDiff, MnListDiffPayload, QuorumClSig, SimplifiedMnListEntry};
+pub use mn_list::{DeletedQuorum, GetMnListDiff, MnListDiff, MnListDiffInvalid, MnListDiffPayload, QuorumClSig};
 pub use ping::{Ping, Pong};
 pub use quorum_sigs::QSendRecSigs;
 pub use spork::Spork;

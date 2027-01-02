@@ -19,6 +19,8 @@ mod prelude;
 mod qr_type;
 mod sign;
 
+pub mod merkle;
+
 pub use bitset::{DynBitset, DynBitsetError, DynBitsetIterator};
 pub use commitment::{QrCommitment, QrHash, QrVvecHash};
 pub use qr_type::QrType;
