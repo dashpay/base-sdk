@@ -6,7 +6,9 @@
 
 #pragma once
 
-#if defined(ENABLE_DASHPKC_STATEFUL)
+#include <dashpay/pkc/config.h>
+
+#if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include "buildprefs.h"
 
@@ -178,4 +180,4 @@ struct Bls24Caches {
 };
 } // namespace dashpay::pkc::_details
 
-#endif // defined(ENABLE_DASHPKC_STATEFUL)
+#endif // defined(DASHPKC_ENABLE_STATEFUL)

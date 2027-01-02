@@ -7,6 +7,7 @@
 #include "bench/util/bench.h"
 
 #include <dashpay/pkc.hpp>
+#include <dashpay/pkc/config.h>
 #include <nanobench.h>
 
 #include <algorithm>
@@ -19,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(ENABLE_DASHPKC_STATEFUL)
+#if defined(DASHPKC_ENABLE_STATEFUL)
 
 using dashpay::pkc::Bls24Context;
 using dashpay::pkc::BlsResult;
@@ -331,11 +332,11 @@ std::span<const BenchCase> bls24_stateful_benches()
   return kStatefulBenches;
 }
 
-#else // defined(ENABLE_DASHPKC_STATEFUL)
+#else // defined(DASHPKC_ENABLE_STATEFUL)
 
 std::span<const BenchCase> bls24_stateful_benches()
 {
   return {};
 }
 
-#endif // defined(ENABLE_DASHPKC_STATEFUL)
+#endif // defined(DASHPKC_ENABLE_STATEFUL)

@@ -20,8 +20,7 @@ ztest *args:
 # Install the bindings in `directory`, as a Go module that holds the library it links
 [positional-arguments]
 install directory *args:
-    shift && bazel run -c opt "$@" //pkgs/pkc/ffi/go/pkgs/bls12:bls12.install -- --destdir={{ quote(join(invocation_directory(), directory)) }}
-    shift && bazel run -c opt "$@" //pkgs/pkc/ffi/go/pkgs/bls24:bls24.install -- --destdir={{ quote(join(invocation_directory(), directory)) }}
+    shift && bazel run -c opt "$@" //pkgs/pkc/ffi/go:go.install -- --destdir={{ quote(join(invocation_directory(), directory)) }}
 
 # Install the portable static library with Bazel and build the bindings against it
 [positional-arguments]

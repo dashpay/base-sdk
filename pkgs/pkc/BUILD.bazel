@@ -1,22 +1,32 @@
+load("//bazel/rust:asks.bzl", "asked_features")
+load("//bazel/rust:cfg.bzl", "crate_cfg", "enabled_cfg")
 load("//bazel/rust:targets.bzl", "target_library_rust")
+
+# Values that the flag refuses.
+WITHOUT = [
+    # Former name of `bls12`.
+    "bls",
+    # The flag has a default of its own.
+    "default",
+    # Set by `//bazel:portable`.
+    "portable",
+]
+
+# `--//pkgs/pkc:cfg=bls24` builds BLS24 alone, bindings included.
+crate_cfg(
+    name = "cfg",
+    crate = "dash-pkc",
+    default = ["full"],
+    without = WITHOUT,
+)
 
 target_library_rust(
     name = "dash-pkc",
-    crate_features = [
-        "bls",
-        "bls24",
-        "codec",
-        "ecdsa",
-        "eddsa",
-        "full",
-        "hke",
-        "mldsa",
-        "mlkem",
-        "rng",
-        "serde",
-        "slhdsa",
-        "std",
-    ],
+    crate_features = enabled_cfg(
+        "dash-pkc",
+        always = asked_features("dash-pkc-ffi", "dash-pkc"),
+        without = WITHOUT,
+    ),
     portable = True,
     deps = [
         "//pkgs/bells",

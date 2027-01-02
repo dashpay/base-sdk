@@ -4,7 +4,9 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-#if defined(ENABLE_DASHPKC_STATEFUL)
+#include <dashpay/pkc/config.h>
+
+#if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include "buildprefs.h"
 
@@ -400,4 +402,4 @@ std::future<std::vector<BlsResult<Bls24PublicKey>>> Bls24Worker::async_derive_sh
 }
 } // namespace dashpay::pkc
 
-#endif // defined(ENABLE_DASHPKC_STATEFUL)
+#endif // defined(DASHPKC_ENABLE_STATEFUL)

@@ -227,8 +227,7 @@ impl<S: BlsScheme> Bls12SecretKey<S> {
   /// given, `ZeroScalar` on a zero-reducing id, or `InvalidSecretKey`
   /// when the result is not a valid scalar.
   pub fn derive_share(master_sks: &[&Self], id: &BlsShareId) -> Result<Self, BlsError> {
-    let inner_refs: Vec<&S::InnerSk> = master_sks.iter().map(|sk| &sk.0).collect();
-    S::derive_sk_share(&inner_refs, id).map(Self::from_inner)
+    S::derive_sk_share(&master_sks.iter().map(|sk| &sk.0).collect::<Vec<_>>(), id).map(Self::from_inner)
   }
 
   /// Recover the master secret key from threshold secret key shares via

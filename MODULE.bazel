@@ -113,15 +113,26 @@ crate.annotation(
 )
 use_repo(crate, "crates")
 
-# A binding takes the description and version of the crate it wraps, which that
-# crate's manifest holds.
+# The bindings take descriptions and versions from these manifests. Every crate
+# takes the features that it needs of other crates.
 crate_manifests = use_repo_rule("//bazel/rust:manifest.bzl", "crate_manifests")
 
 crate_manifests(
     name = "crate_manifests",
     manifests = [
+        "//meta/ffi:Cargo.toml",
+        "//pkgs/bells:Cargo.toml",
+        "//pkgs/llmq:Cargo.toml",
+        "//pkgs/num:Cargo.toml",
+        "//pkgs/p2p_core:Cargo.toml",
+        "//pkgs/params:Cargo.toml",
         "//pkgs/pkc:Cargo.toml",
+        "//pkgs/pkc/ffi/rust:Cargo.toml",
         "//pkgs/pow:Cargo.toml",
+        "//pkgs/pow/ffi/rust:Cargo.toml",
+        "//pkgs/primitives:Cargo.toml",
+        "//pkgs/script:Cargo.toml",
+        "//pkgs/types:Cargo.toml",
     ],
 )
 

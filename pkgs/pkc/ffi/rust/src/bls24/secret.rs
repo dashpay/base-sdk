@@ -7,7 +7,7 @@
 //! Secret keys and the operations they start.
 
 use crate::bls::id::ShareId;
-use crate::bls24::parse_all;
+use crate::bls::parse_secrets;
 use crate::bls24::shared::Shared;
 use crate::prelude::*;
 use crate::status::Status;
@@ -150,7 +150,7 @@ impl SecretKey {
   ///
   /// Fails as [`Bls24SecretKey::aggregate`] does, or as the parser does.
   pub(crate) fn aggregate(sks: &[Self]) -> Result<Self, Status> {
-    let keys = parse_all(sks, Self::parse)?;
+    let keys = parse_secrets(sks, Self::parse)?;
     let refs: Vec<_> = keys.iter().collect();
     Ok(Self::new(&Bls24SecretKey::aggregate(&refs)?))
   }
@@ -185,7 +185,7 @@ impl SecretKey {
   ///
   /// Fails as [`Bls24SecretKey::derive_share`] does, or as the parser does.
   pub(crate) fn derive_share(sks: &[Self], id: &ShareId) -> Result<Self, Status> {
-    let keys = parse_all(sks, Self::parse)?;
+    let keys = parse_secrets(sks, Self::parse)?;
     let refs: Vec<_> = keys.iter().collect();
     Ok(Self::new(&Bls24SecretKey::derive_share(&refs, &id.to_pkc())?))
   }

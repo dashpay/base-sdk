@@ -6,8 +6,10 @@
 
 //! Exports declared in headers for downstream use.
 
+use crate::bls::batch::total_len;
 use crate::bls::id::ShareId;
-use crate::bls24::batch::verify_batch_digests;
+use crate::bls::parse_secrets;
+use crate::bls24::batch::{verify_batch_digests, verify_batch_shares};
 use crate::bls24::envelope::{check_recipients, envelope, multi_envelope};
 use crate::bls24::handle::{Bls24Handle, Bls24PkHandle, Bls24SigHandle};
 use crate::bls24::secret::SecretKey;
@@ -332,6 +334,20 @@ export! {
     give(out, Bls24PublicKey::recover_shares(&refs)?)
   }
 
+  fn dashpkc_bls24_pk_verify_batch_shares(
+    id: *const ShareId,
+    master_pks: *const *const Bls24PkHandle,
+    master_lens: *const usize,
+    shares: *const SecretKey,
+    n: usize,
+    statuses: *mut i32,
+  ) {
+    let lens = many(master_lens, n)?;
+    let master_pks: Vec<_> = points(master_pks, total_len(lens)?)?.into_iter().copied().collect();
+    let shares = parse_secrets(many(shares, n)?, SecretKey::parse)?;
+    emit_all(statuses, &verify_batch_shares(one(id)?, &master_pks, lens, &shares, &mut RngOs)?)
+  }
+
   fn dashpkc_bls24_sig_derive_share(sigs: *const *const Bls24SigHandle, n: usize, id: *const ShareId, out: *mut *mut Bls24SigHandle) {
     give(out, Bls24Signature::derive_share(&points(sigs, n)?, &one(id)?.to_pkc())?)
   }
@@ -505,6 +521,7 @@ unsafe fn emit_envelope(
 mod tests {
   use super::*;
 
+  use dash_pkc::bls::BLS_ID_LEN;
   use dash_pkc::bls24::{BLS24_PK_LEN, BLS24_SK_LEN};
   use dash_pkc::dh::{BLS24_MAX_ENVELOPE_LEN, BLS24_MAX_MULTI_RECIPIENTS};
   use rstest::rstest;
@@ -562,6 +579,34 @@ mod tests {
     assert_eq!(status, 0);
     let failed = Status::VerifyFailed as i32;
     assert_eq!(statuses, [0, failed, 0, failed]);
+  }
+
+  /// The polynomials 1 + 2x and 2 + x + x^2 are 5 and 8 at 2.
+  #[test]
+  fn share_batch_reports_each_dealer() {
+    let [(sk5, _), (sk7, _), (sk8, _)] = [5, 7, 8].map(key);
+    let [(_, pk1), (_, pk2)] = [1, 2].map(key);
+    let mut bytes = [0u8; BLS_ID_LEN];
+    bytes[BLS_ID_LEN - 1] = 2;
+    let id = bytes.as_ptr().cast::<ShareId>();
+    let master_pks = [&pk1, &pk2, &pk2, &pk1, &pk1, &pk1, &pk1, &pk2].map(|pk| &raw const **pk);
+    let lens = [2, 3, 1, 2];
+    let shares = [sk5, sk8.clone(), sk8, sk7];
+    let verify = |lens: &[usize; 4], statuses: *mut i32| {
+      // SAFETY: the id holds its bytes, each list holds the items its count
+      // names, and `statuses` is null or holds four slots.
+      unsafe {
+        dashpkc_bls24_pk_verify_batch_shares(id, master_pks.as_ptr(), lens.as_ptr(), shares.as_ptr(), 4, statuses)
+      }
+    };
+    let mut statuses = [-1; 4];
+    assert_eq!(verify(&lens, statuses.as_mut_ptr()), 0);
+    let (few, failed) = (Status::InsufficientCoefficients as i32, Status::VerifyFailed as i32);
+    assert_eq!(statuses, [0, 0, few, failed]);
+
+    let refused = Status::FfiInvalidInput as i32;
+    assert_eq!(verify(&lens, ptr::null_mut()), refused);
+    assert_eq!(verify(&[usize::MAX, 1, 0, 0], statuses.as_mut_ptr()), refused);
   }
 
   #[test]

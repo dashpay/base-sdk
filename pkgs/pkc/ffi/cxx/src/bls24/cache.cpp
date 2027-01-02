@@ -4,7 +4,9 @@
 // See the accompanying file LICENSE or https://opensource.org/license/MIT
 //
 
-#if defined(ENABLE_DASHPKC_STATEFUL)
+#include <dashpay/pkc/config.h>
+
+#if defined(DASHPKC_ENABLE_STATEFUL)
 
 #include "bls24/cache.h"
 
@@ -38,4 +40,4 @@ void Bls24CacheSet::clear()
 }
 } // namespace dashpay::pkc::_details
 
-#endif // defined(ENABLE_DASHPKC_STATEFUL)
+#endif // defined(DASHPKC_ENABLE_STATEFUL)

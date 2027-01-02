@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1-beta] - 2027-01-01
+
+### Changed
+
+- The `bls` feature is now `bls12`. `bls` remains and enables `bls12`.
+- **Builds of `bls12` and `bls24` without `portable` require x86-64-v3, ADX and AES on x86_64, and NEON and AES on
+  AArch64.**
+- `portable` extends to BLS24-509. Other builds run its field arithmetic in assembly on x86_64 and AArch64.
+- `Bls12SecretKey::dh_exchange` and the ephemeral-static encryption and decryption of BLS12-381 wipe the shared point
+  from the stack, of which they take 33 KiB.
+- The sums of products of BLS12-381 under 32 terms stay on the calling thread and build their tables on the heap. They
+  took up to 140 KiB of stack and started the thread pool of blst.
+
 ## [0.5.0-beta] - 2026-12-28
 
 ### Added
@@ -210,7 +223,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial release.
 
-[unreleased]: https://github.com/dashpay/base-sdk/compare/dash-pkc-0.5.0-beta...HEAD
+[unreleased]: https://github.com/dashpay/base-sdk/compare/dash-pkc-0.5.1-beta...HEAD
+[0.5.1-beta]: https://github.com/dashpay/base-sdk/compare/dash-pkc-0.5.0-beta...dash-pkc-0.5.1-beta
 [0.5.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-pkc-0.4.0-beta...dash-pkc-0.5.0-beta
 [0.4.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-pkc-0.3.0-beta...dash-pkc-0.4.0-beta
 [0.3.0-beta]: https://github.com/dashpay/base-sdk/compare/dash-pkc-0.2.0-beta...dash-pkc-0.3.0-beta

@@ -20,7 +20,7 @@ def _copts():
         "//conditions:default": ["-fPIC"],
     })
 
-def target_library_cc(name, sources = [], headers = [], deps = [], package = None, version_from = None, install = True, **kwargs):
+def target_library_cc(name, sources = [], headers = [], deps = [], package = None, version_from = None, install = True, needs = [], **kwargs):
     """A C or C++ library.
 
     With `install`, `<name>.install` lays the library out in a directory with
@@ -35,6 +35,7 @@ def target_library_cc(name, sources = [], headers = [], deps = [], package = Non
       package: Name the library installs under, which pkg-config finds it by.
       version_from: Crate whose manifest gives the version and description, `package` by default.
       install: Whether the library installs by itself.
+      needs: What the library asks of the build, as `target_compatible_with`.
       **kwargs: Further arguments of `cc_library`.
     """
     package = package or name
@@ -50,7 +51,7 @@ def target_library_cc(name, sources = [], headers = [], deps = [], package = Non
         # An archive on every target, Windows included.
         linkstatic = True,
         strip_include_prefix = "include",
-        target_compatible_with = _compat(sources),
+        target_compatible_with = _compat(sources) + needs,
         deps = deps,
         **kwargs
     )

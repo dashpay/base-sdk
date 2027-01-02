@@ -172,3 +172,37 @@ var _ = Describe("Aggregate", func() {
 		}, bls24.ErrFFIInvalidInput),
 	)
 })
+
+var _ = Describe("Bls24SignatureVerifyBatchDigests", func() {
+	first := func() [bls24.DigestSize]byte { return digestOf(digestCases()[0]) }
+
+	It("reports a result for each item", func() {
+		second := first()
+		second[0] ^= 1
+		a, b := keyOf(1), keyOf(2)
+		pks := []*bls24.Bls24PublicKey{pubOf(a), pubOf(b), pubOf(a)}
+		digests := [][bls24.DigestSize]byte{first(), second, second}
+		sigs := []*bls24.Bls24Signature{signed(a, first()), signed(b, first()), signed(a, second)}
+		results, err := bls24.Bls24SignatureVerifyBatchDigests(pks, digests, sigs)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(results).To(HaveExactElements(BeNil(), MatchError(bls24.ErrVerifyFailed), BeNil()))
+	})
+
+	It("reports nothing for no items", func() {
+		Expect(bls24.Bls24SignatureVerifyBatchDigests(nil, nil, nil)).To(BeEmpty())
+	})
+
+	DescribeTable("refuses",
+		func(digests int, sig func() *bls24.Bls24Signature, want error) {
+			results, err := bls24.Bls24SignatureVerifyBatchDigests(
+				[]*bls24.Bls24PublicKey{pubOf(keyOf(1))}, make([][bls24.DigestSize]byte, digests),
+				[]*bls24.Bls24Signature{sig()},
+			)
+			Expect(results).To(BeNil())
+			Expect(err).To(MatchError(want))
+		},
+		Entry("differing counts", 2, func() *bls24.Bls24Signature { return signed(keyOf(1), first()) },
+			bls24.ErrCountMismatch),
+		Entry("a nil signature", 1, func() *bls24.Bls24Signature { return nil }, bls24.ErrFFIInvalidInput),
+	)
+})

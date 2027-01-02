@@ -19,17 +19,19 @@ pub use share_id::{BlsShareId, BLS_ID_LEN};
 pub use sig_id::BlsSigId;
 
 cfg_if::cfg_if! {
-  if #[cfg(any(feature = "bls", feature = "bls24"))] {
+  if #[cfg(any(feature = "bls12", feature = "bls24"))] {
     mod batch;
+    mod wipe;
 
     pub(crate) use batch::{admit_share, impl_batch, verify_admitted, SharePoints};
+    pub(crate) use wipe::wiped;
 
     pub use batch::BlsBatch;
   }
 }
 
 cfg_if::cfg_if! {
-  if #[cfg(feature = "bls")] {
+  if #[cfg(feature = "bls12")] {
     mod scheme_chia;
     mod scheme_ietf;
     pub(crate) mod scheme_ops;
@@ -46,7 +48,7 @@ mod alias {
     BLS12_PK_HASH_LEN as BLS_PK_HASH_LEN, BLS12_PK_LEN as BLS_PK_LEN, BLS12_SIG_LEN as BLS_SIG_LEN,
     BLS12_SK_LEN as BLS_SK_LEN,
   };
-  #[cfg(feature = "bls")]
+  #[cfg(feature = "bls12")]
   pub use crate::bls12::{
     Bls12PkShare as BlsPkShare, Bls12PointRepr as BlsPointRepr, Bls12PublicKey as BlsPublicKey,
     Bls12SecretKey as BlsSecretKey, Bls12SigShare as BlsSigShare, Bls12Signature as BlsSignature,

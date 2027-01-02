@@ -590,6 +590,31 @@ DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_pk_recover_shares(
 );
 
 /**
+ * Verifies the secret key shares that many dealers made for one participant.
+ * Each share is checked against its dealer's master public keys and gets its
+ * own status.
+ *
+ * @param[in]  id          The nonzero participant id.
+ * @param[in]  master_pks  The master public keys of each dealer in turn,
+ *                         constant term first.
+ * @param[in]  master_lens The number of master public keys of each dealer.
+ * @param[in]  shares      @p n secret key shares, one from each dealer.
+ * @param[in]  n           The number of dealers.
+ * @param[out] statuses    @p n statuses, DASHPKC_OK for a valid share.
+ *
+ * @return DASHPKC_OK when every status is written, or the status of the
+ *         failure of the call.
+ */
+DASHPAY_NODISCARD DASHPAY_EXPORT dashpkc_status dashpkc_bls24_pk_verify_batch_shares(
+  const dashpkc_bls_id* id,
+  const dashpkc_bls24_pk* const* master_pks,
+  const size_t* master_lens,
+  const dashpkc_bls24_sk* shares,
+  size_t n,
+  dashpkc_status* statuses
+);
+
+/**
  * Evaluates the polynomial with coefficients @p sigs at @p id in G1. When
  * every signature covers one message, the result is the signature the
  * matching secret key share makes over it.

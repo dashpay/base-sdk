@@ -13,10 +13,19 @@ use crate::prelude::*;
 use bells::util::MultiScalarMul;
 use blst::*;
 use dash_types::type_cvrt;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{zeroize_stack, Zeroize, Zeroizing};
 
 use core::ops::{Add, Mul, Neg, Sub};
 use core::ptr::{null, null_mut};
+
+/// Stack bytes wiped after a secret product, which in debug takes at most
+/// 23 KiB.
+const STACK_WIPE_LEN: usize = 32 * 1024;
+
+/// Overwrites the stack that the secret products of the curve use.
+pub(crate) fn wipe_stack() {
+  zeroize_stack::<STACK_WIPE_LEN>();
+}
 
 /// Serialize a scalar to its 32-byte big-endian encoding.
 pub(crate) fn bendian_from_scalar(scalar: &blst_scalar) -> [u8; 32] {
@@ -117,17 +126,44 @@ fn pack_scalars(scalars: &[Fr]) -> (Vec<u8>, usize) {
 /// work in total than one sum on the calling thread.
 const POOLED_TERMS: usize = 32;
 
-/// Defines a sum of products on the calling thread, over one point or more.
+/// Bits of a scalar that a sum on the calling thread takes at a time.
+const WINDOW_BITS: usize = 4;
+
+/// Points that one call of blst builds tables for. It takes 3 KiB of stack for
+/// each point of G2.
+const TABLED_POINTS: usize = 4;
+
+/// Defines a sum of products on the calling thread, over one point or more of
+/// the prime-order subgroup.
+///
+/// The Pippenger routine of blst puts the tables of a short sum on the stack,
+/// so they are built here on the heap. The affine conversions of `p1_affines`
+/// and `p2_affines` are out too, as they start the pool even for one point.
 macro_rules! impl_sum {
-  ($name:ident, $point:ident, $affines:ident, $mult:ident, $scratch_size:ident) => {
-    fn $name(affines: &$affines, packed: &[u8], bits: usize) -> $point {
-      let points = affines.as_slice();
+  (
+    $name:ident, $point:ident, $affine:ident, $to_affine:ident,
+    $precompute:ident, $table_size:ident, $mult:ident, $scratch_size:ident
+  ) => {
+    fn $name(points: &[$point], packed: &[u8], bits: usize) -> $point {
+      let mut affines = vec![$affine::default(); points.len()];
+      let row = unsafe { $table_size(WINDOW_BITS, 1) } / size_of::<$affine>();
+      let mut table = vec![$affine::default(); points.len() * row];
       let mut out = $point::default();
       unsafe {
+        $to_affine(affines.as_mut_ptr(), [points.as_ptr(), null()].as_ptr(), points.len());
+        for (rows, part) in table.chunks_mut(TABLED_POINTS * row).zip(affines.chunks(TABLED_POINTS)) {
+          $precompute(
+            rows.as_mut_ptr(),
+            WINDOW_BITS,
+            [part.as_ptr(), null()].as_ptr(),
+            part.len(),
+          );
+        }
         let mut scratch: Vec<limb_t> = vec![0; $scratch_size(points.len()).div_ceil(size_of::<limb_t>())];
         $mult(
           &mut out,
-          [points.as_ptr(), null()].as_ptr(),
+          table.as_ptr(),
+          WINDOW_BITS,
           points.len(),
           [packed.as_ptr(), null()].as_ptr(),
           bits,
@@ -142,16 +178,23 @@ macro_rules! impl_sum {
 impl_sum!(
   sum_p1,
   blst_p1,
-  p1_affines,
-  blst_p1s_mult_pippenger,
-  blst_p1s_mult_pippenger_scratch_sizeof
+  blst_p1_affine,
+  blst_p1s_to_affine,
+  blst_p1s_mult_wbits_precompute,
+  blst_p1s_mult_wbits_precompute_sizeof,
+  blst_p1s_mult_wbits,
+  blst_p1s_mult_wbits_scratch_sizeof
 );
+
 impl_sum!(
   sum_p2,
   blst_p2,
-  p2_affines,
-  blst_p2s_mult_pippenger,
-  blst_p2s_mult_pippenger_scratch_sizeof
+  blst_p2_affine,
+  blst_p2s_to_affine,
+  blst_p2s_mult_wbits_precompute,
+  blst_p2s_mult_wbits_precompute_sizeof,
+  blst_p2s_mult_wbits,
+  blst_p2s_mult_wbits_scratch_sizeof
 );
 
 impl MultiScalarMul for G1 {
@@ -162,7 +205,7 @@ impl MultiScalarMul for G1 {
     }
     let (packed, bits) = pack_scalars(&scalars[..points.len()]);
     if points.len() < POOLED_TERMS {
-      return Self(sum_p1(&p1_affines::from(&points), &packed, bits));
+      return Self(sum_p1(&points, &packed, bits));
     }
     Self(p1_affines::from(&points).mult(&packed, bits))
   }
@@ -176,7 +219,7 @@ impl MultiScalarMul for G2 {
     }
     let (packed, bits) = pack_scalars(&scalars[..points.len()]);
     if points.len() < POOLED_TERMS {
-      return Self(sum_p2(&p2_affines::from(&points), &packed, bits));
+      return Self(sum_p2(&points, &packed, bits));
     }
     Self(p2_affines::from(&points).mult(&packed, bits))
   }

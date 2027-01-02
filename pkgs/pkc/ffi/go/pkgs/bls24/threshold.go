@@ -197,6 +197,32 @@ func Bls24PublicKeyRecoverShares(shares []*Bls24PkShare) (*Bls24PublicKey, error
 	return newBls24PublicKey(out), nil
 }
 
+// Bls24PublicKeyVerifyBatchShares verifies the secret key shares that many
+// dealers made for id. The master public keys of each dealer start with the
+// constant term. It returns an error for each share, nil when it is valid.
+func Bls24PublicKeyVerifyBatchShares(
+	id BlsShareID, masters [][]*Bls24PublicKey, shares []*Bls24SecretKey,
+) ([]error, error) {
+	if len(masters) != len(shares) {
+		return nil, ErrCountMismatch
+	}
+	in, err := skList(shares)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(in)
+	flat, lens := memops.Joined[C.size_t](masters)
+	pks, cid := pkList(flat), id.native()
+	defer runtime.KeepAlive(masters)
+	statuses := make([]C.dashpkc_status, len(shares))
+	if err := check(C.dashpkc_bls24_pk_verify_batch_shares(
+		&cid, memops.First(pks), memops.First(lens), memops.First(in), C.size_t(len(in)), memops.First(statuses),
+	)); err != nil {
+		return nil, err
+	}
+	return results(statuses), nil
+}
+
 // Bls24SignatureDeriveShare evaluates the polynomial with coefficients masters,
 // constant term first, at id. When every master covers one message, the
 // result is the signature the matching secret key share makes over it.

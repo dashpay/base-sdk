@@ -7,11 +7,13 @@
 //! Status codes the C interface returns.
 
 use dash_ffi_meta::FfiInvalidInput;
+#[cfg(any(feature = "bls12", feature = "bls24"))]
 use dash_pkc::bls::BlsError;
 
 /// A failed call, numbered as its `dashpkc_status` enumerator.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(i32)]
+#[allow(dead_code, reason = "retval struct independent of build cfg")]
 pub(crate) enum Status {
   /// The caller broke the C contract rather than a dash-pkc rule.
   FfiInvalidInput = 1,
@@ -46,6 +48,7 @@ impl From<FfiInvalidInput> for Status {
   }
 }
 
+#[cfg(any(feature = "bls12", feature = "bls24"))]
 impl From<BlsError> for Status {
   fn from(err: BlsError) -> Self {
     match err {
