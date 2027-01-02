@@ -6,9 +6,8 @@
 
 //! Batch verification over any BLS curve.
 
-use super::{BlsError, BlsShareId};
+use super::BlsError;
 use crate::prelude::*;
-use crate::sealed::Sealed;
 
 use bells::util::batch;
 use bells::util::MultiScalarMul;
@@ -66,75 +65,11 @@ where
   Ok(results.collect())
 }
 
-/// A public key type whose curve verifies signatures and secret key shares in
-/// batches.
-///
-/// The output of `rng` must be unpredictable to whoever made the items, as a
-/// maker who knows the weights of a batch can have it accept failing items.
-pub trait BlsBatch: Sealed + Sized {
-  /// Secret key of the curve.
-  type SecretKey;
-  /// Signature of the curve.
-  type Signature;
-
-  /// Verifies each item of a key, a 32-byte hashed message and its signature.
-  ///
-  /// # Errors
-  ///
-  /// Returns the failure of `rng`.
-  fn verify_digests<R: TryCryptoRng + ?Sized>(
-    items: &[(&Self, &[u8; 32], &Self::Signature)],
-    rng: &mut R,
-  ) -> Result<Vec<Result<(), BlsError>>, R::Error>;
-
-  /// Verifies secret key shares made for `id`, each against the master public
-  /// keys of its dealer.
-  ///
-  /// # Errors
-  ///
-  /// Returns `ZeroScalar` on an id that is zero in the scalar field, or
-  /// `EntropyUnavailable` when `rng` fails.
-  fn verify_shares<R: TryCryptoRng + ?Sized>(
-    id: &BlsShareId,
-    items: &[(&[Self], &Self::SecretKey)],
-    rng: &mut R,
-  ) -> Result<Vec<Result<(), BlsError>>, BlsError>;
-}
-
-/// Implements [`BlsBatch`] for a public key, over the batch methods of its
-/// curve.
-macro_rules! impl_batch {
-  ($pk:ty, $sk:ty, $sig:ty) => {
-    impl $crate::sealed::Sealed for $pk {}
-
-    impl $crate::bls::BlsBatch for $pk {
-      type SecretKey = $sk;
-      type Signature = $sig;
-
-      fn verify_digests<R: $crate::__deps::rand_core::TryCryptoRng + ?Sized>(
-        items: &[(&Self, &[u8; 32], &$sig)],
-        rng: &mut R,
-      ) -> Result<$crate::prelude::Vec<Result<(), $crate::bls::BlsError>>, R::Error> {
-        <$sig>::verify_batch_digests(items, rng)
-      }
-
-      fn verify_shares<R: $crate::__deps::rand_core::TryCryptoRng + ?Sized>(
-        id: &$crate::bls::BlsShareId,
-        items: &[(&[Self], &$sk)],
-        rng: &mut R,
-      ) -> Result<$crate::prelude::Vec<Result<(), $crate::bls::BlsError>>, $crate::bls::BlsError> {
-        <$pk>::verify_batch_shares(id, items, rng)
-      }
-    }
-  };
-}
-
-pub(crate) use impl_batch;
-
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
   use super::*;
+  use crate::bls::{BlsKey, BlsShareId};
   #[cfg(feature = "bls24")]
   use crate::bls24::Bls24SecretKey;
   use crate::tests::bls::{make_id, test_ikm};
@@ -158,7 +93,7 @@ mod tests {
 
   /// Items share keys and messages. Swapping the signatures of two items keeps
   /// the plain sum of the batch, which the weights tell apart.
-  fn assert_digests<K: BlsBatch>(keys: &[K], sign: impl Fn(usize, &[u8; 32]) -> K::Signature) {
+  fn assert_digests<K: BlsKey>(keys: &[K], sign: impl Fn(usize, &[u8; 32]) -> K::Signature) {
     let digests = [[1u8; 32], [2u8; 32]];
     let picks = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)];
     let sigs: Vec<K::Signature> = picks.iter().map(|(k, d)| sign(*k, &digests[*d])).collect();
@@ -184,7 +119,7 @@ mod tests {
 
   /// Three dealers of two coefficients each. A share handed to the wrong
   /// dealer fails for both dealers it touches.
-  fn assert_shares<K: BlsBatch>(
+  fn assert_shares<K: BlsKey>(
     keys: &[K],
     derive: impl Fn(usize, &BlsShareId) -> K::SecretKey,
     wipe: impl Fn(&mut K::SecretKey),

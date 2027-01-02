@@ -18,7 +18,8 @@ impl<S: BlsScheme> Bls12Signature<S> {
   /// # Errors
   ///
   /// Returns `EmptyAggregation` when no signatures are given, or
-  /// `InvalidSignature` when a signature fails to aggregate.
+  /// `InvalidSignature` when a signature fails to aggregate or, under
+  /// [`BlsScIetf`](crate::bls::BlsScIetf), when the signatures cancel.
   pub fn aggregate(sigs: &[&Self]) -> Result<Self, BlsError> {
     let inner_refs: Vec<&S::InnerSig> = sigs.iter().map(|s| &s.0).collect();
     S::aggregate_sig(&inner_refs).map(Self::from_inner)
@@ -596,7 +597,9 @@ mod tests {
     neg_pk_bytes[0] ^= sign_bit;
     let neg_pk = Bls12PublicKey::<S>::from_bytes(&neg_pk_bytes).unwrap();
 
-    let identity = Bls12Signature::<S>::aggregate(&[&sig, &neg_sig]).unwrap();
+    let identity = Bls12Signature::<S>::aggregate(&[&sig, &neg_sig]);
+    assert_eq!(identity.is_ok(), accepted, "identity aggregate");
+    let Ok(identity) = identity else { return };
     // The outcome must not depend on the message, signed or otherwise.
     for msg in [signed, MSG_DEADBEEF] {
       let res = identity.fast_verify_aggregates_digest(&msg, &[&pk, &neg_pk]);
